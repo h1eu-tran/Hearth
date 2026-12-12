@@ -14,6 +14,8 @@
   --cols: 6;
   --rows: 3;
 }
+/* Thuộc tính hidden phải thắng các rule display bên dưới (vd. #modal dùng display:flex). */
+[hidden] { display: none !important; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden;
