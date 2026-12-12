@@ -827,10 +827,12 @@ function openModal(content, onClose) {
   box.innerHTML = '';
   box.appendChild(content);
   $('#modal').hidden = false;
+  $('#modal').style.display = 'flex';
   modalOnClose = onClose || null;
 }
 function closeModal() {
   $('#modal').hidden = true;
+  $('#modal').style.display = 'none';
   $('#modalBox').innerHTML = '';
   const cb = modalOnClose; modalOnClose = null;
   if (cb) cb();

@@ -18,7 +18,7 @@ control-deck/
 
 ## 0. Xem thử trên PC trước khi cài
 
-**Chế độ demo (không cần cài gì thêm ngoài Python):** chạy `preview_demo.bat` ở thư mục gốc. Trình duyệt mở `http://localhost:8000/?demo=1`, thông số PC và trạng thái thiết bị là dữ liệu giả, bấm nút chỉ hiện thông báo, không gửi lệnh đi đâu.
+**Chế độ demo (không cần cài gì thêm ngoài Python):** chạy `preview_demo.bat` ở thư mục gốc. Trình duyệt mở `http://localhost:8010/?demo=1`, thông số PC và trạng thái thiết bị là dữ liệu giả, bấm nút chỉ hiện thông báo, không gửi lệnh đi đâu.
 
 **Xem đúng kích thước tablet:** trong Chrome bấm F12, rồi Ctrl+Shift+M (Device toolbar), chọn *Dimensions: Responsive* và nhập kích thước màn tablet theo chiều ngang (vd. 1280 × 800).
 
