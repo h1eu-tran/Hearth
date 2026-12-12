@@ -1,0 +1,52 @@
+name: Build Hearth
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "hearth-app/**"
+      - "hearth-agent/**"
+      - ".github/workflows/build-hearth.yml"
+  pull_request:
+    paths:
+      - "hearth-app/**"
+      - "hearth-agent/**"
+  workflow_dispatch:
+
+jobs:
+  tablet:
+    name: Tablet app (APK + screenshots)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: hearth-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build, test and record screenshots
+        run: ./gradlew --no-daemon assembleDebug testDebugUnitTest recordRoborazziDebug
+      - name: Upload APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hearth-debug-apk
+          path: hearth-app/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: ignore
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hearth-screenshots
+          path: hearth-app/app/build/outputs/roborazzi/
+          if-no-files-found: ignore
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hearth-test-reports
+          path: hearth-app/**/build/reports/tests/
+          if-no-files-found: ignore

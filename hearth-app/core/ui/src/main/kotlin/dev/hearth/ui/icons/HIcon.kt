@@ -1,0 +1,55 @@
+package dev.hearth.ui.icons
+
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import dev.hearth.ui.theme.HearthColors
+
+/** Lucide-style stroke icons, looked up by name. Config files store icon names, so unknown names fall back to a dot. */
+object HearthIcons {
+    private val aliases = mapOf(
+        "home" to "house", "gamepad" to "gamepad-2", "door" to "door-open", "code" to "code-xml",
+        "message" to "message-circle", "alert-triangle" to "triangle-alert", "alert" to "triangle-alert",
+        "alert-circle" to "circle-alert", "check-circle" to "circle-check", "x-circle" to "circle-x",
+        "loader" to "loader-circle", "tablet" to "tablet-smartphone", "key" to "key-round",
+        "mouse-pointer" to "mouse-pointer-2", "maximize" to "maximize-2", "brightness" to "sun-medium",
+        "bulb" to "lightbulb", "light" to "lightbulb", "strip" to "audio-lines", "climate" to "snowflake",
+        "purifier" to "wind", "sensor" to "thermometer", "scene" to "wand-sparkles", "pc" to "monitor",
+        "info" to "info", "undo" to "undo-2", "trash-2" to "trash", "utensils" to "utensils",
+    )
+    private val cache = HashMap<String, ImageVector>()
+
+    fun get(name: String): ImageVector {
+        val key = aliases[name] ?: name
+        return cache.getOrPut(key) { build(key, LucidePaths.all[key] ?: LucidePaths.all.getValue("circle-dot")) }
+    }
+
+    private fun build(name: String, paths: List<String>): ImageVector {
+        val b = ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+        for (d in paths) {
+            b.addPath(
+                pathData = addPathNodes(d),
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.7f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }
+        return b.build()
+    }
+}
+
+@Composable
+fun HIcon(name: String, modifier: Modifier = Modifier, tint: Color = HearthColors.Text, size: Dp = 20.dp, contentDescription: String? = null) {
+    Icon(HearthIcons.get(name), contentDescription, modifier.size(size), tint = tint)
+}

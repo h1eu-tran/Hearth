@@ -1,0 +1,347 @@
+package dev.hearth.domain.fake
+
+import dev.hearth.domain.ActionRunner
+import dev.hearth.domain.AgentPowerAction
+import dev.hearth.domain.AlertCenter
+import dev.hearth.domain.Clock
+import dev.hearth.domain.ConfigRepository
+import dev.hearth.domain.CurlBuilder
+import dev.hearth.domain.HomeRepository
+import dev.hearth.domain.MediaCmd
+import dev.hearth.domain.MouseButton
+import dev.hearth.domain.NetworkRepository
+import dev.hearth.domain.PcRepository
+import dev.hearth.domain.SecretVault
+import dev.hearth.domain.SystemClock
+import dev.hearth.domain.TabletControl
+import dev.hearth.domain.WeatherRepository
+import dev.hearth.model.ActionResult
+import dev.hearth.model.ActivityEntry
+import dev.hearth.model.Alert
+import dev.hearth.model.AlertLevel
+import dev.hearth.model.AudioState
+import dev.hearth.model.BootStep
+import dev.hearth.model.CustomAction
+import dev.hearth.model.DeviceCommand
+import dev.hearth.model.DeviceState
+import dev.hearth.model.DeviceType
+import dev.hearth.model.HearthConfig
+import dev.hearth.model.Health
+import dev.hearth.model.LanDevice
+import dev.hearth.model.Link
+import dev.hearth.model.MediaState
+import dev.hearth.model.MonitorStatus
+import dev.hearth.model.NetState
+import dev.hearth.model.PcPower
+import dev.hearth.model.PcState
+import dev.hearth.model.PcStats
+import dev.hearth.model.Peer
+import dev.hearth.model.Route
+import dev.hearth.model.ServiceStatus
+import dev.hearth.model.SpeedProgress
+import dev.hearth.model.SpeedResult
+import dev.hearth.model.StepStatus
+import dev.hearth.model.Weather
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.UUID
+import kotlin.random.Random
+
+class InMemoryConfigRepository(initial: HearthConfig) : ConfigRepository {
+    private val flow = MutableStateFlow(initial)
+    override val config: StateFlow<HearthConfig> = flow.asStateFlow()
+    override suspend fun update(transform: (HearthConfig) -> HearthConfig) = flow.update(transform)
+}
+
+class InMemorySecretVault(initial: Map<String, String> = emptyMap()) : SecretVault {
+    private val map = initial.toMutableMap()
+    override fun get(name: String) = map[name]
+    override fun put(name: String, value: String) { map[name] = value }
+    override fun remove(name: String) { map.remove(name) }
+    override fun names() = map.keys.toSet()
+}
+
+class InMemoryAlertCenter(private val clock: Clock = SystemClock) : AlertCenter {
+    private val _alerts = MutableStateFlow<List<Alert>>(emptyList())
+    private val _activity = MutableStateFlow<List<ActivityEntry>>(emptyList())
+    override val alerts = _alerts.asStateFlow()
+    override val activity = _activity.asStateFlow()
+    override fun raise(title: String, level: AlertLevel, detail: String?, source: String?) {
+        _alerts.update { (listOf(Alert(UUID.randomUUID().toString(), title, detail, level, clock.nowMs(), source = source)) + it).take(100) }
+        log(title, if (level == AlertLevel.INFO) "info" else "alert-triangle")
+    }
+    override fun log(text: String, icon: String) = _activity.update { (listOf(ActivityEntry(text, clock.nowMs(), icon)) + it).take(80) }
+    override fun markAllRead() = _alerts.update { l -> l.map { it.copy(read = true) } }
+    override fun dismiss(id: String) = _alerts.update { l -> l.filterNot { it.id == id } }
+    override fun clear() { _alerts.value = emptyList() }
+
+    fun seed(alerts: List<Alert>, activity: List<ActivityEntry>) { _alerts.value = alerts; _activity.value = activity }
+}
+
+object NoTabletControl : TabletControl {
+    override fun setBrightness(percent: Int) = Unit
+}
+
+private fun walk(v: Float, target: Float, jitter: Float, lo: Float, hi: Float) =
+    (v + (target - v) * 0.25f + Random.nextFloat() * jitter * 2 - jitter).coerceIn(lo, hi)
+
+/** A PC that behaves like the real one, including the boot sequence. */
+class FakePcRepository(
+    private val scope: CoroutineScope,
+    private val launchNames: () -> Map<String, String> = { emptyMap() },
+    startOn: Boolean = true,
+) : PcRepository {
+    private val tracks = listOf("Low Tide" to "Northbound", "Paper Lanterns" to "Hana Sato", "Signal Fires" to "The Marrow", "Glasshouse" to "Ivo & the Lakes")
+    private var track = 0
+    private val _state = MutableStateFlow(
+        PcState(
+            power = if (startOn) PcPower.ON else PcPower.OFF,
+            agent = if (startOn) Link.CONNECTED else Link.OFFLINE,
+            route = Route.LAN,
+            hostname = "DESKTOP-HIEU",
+            audio = AudioState(38, false, "Loa"),
+            media = MediaState(tracks[0].first, tracks[0].second, "Spotify", true, 41, 214),
+            foreground = "VS Code",
+            cpuHistory = List(40) { Random.nextFloat() * 16 + 10 },
+            gpuHistory = List(40) { Random.nextFloat() * 6 + 4 },
+            lastSeenMs = System.currentTimeMillis(),
+            screenPreviewAllowed = true,
+        ),
+    )
+    override val state = _state.asStateFlow()
+    private var cpu = 18f; private var gpu = 7f; private var ram = 14f
+
+    init {
+        scope.launch {
+            while (isActive) {
+                delay(1000)
+                tick()
+            }
+        }
+    }
+
+    private fun tick() {
+        val s = _state.value
+        if (s.power != PcPower.ON) { _state.update { it.copy(stats = null, powerDrawW = if (it.power == PcPower.OFF) 2 else it.powerDrawW) }; return }
+        val gaming = s.foreground == "Steam"
+        cpu = walk(cpu, if (gaming) 52f else 16f, 6f, 2f, 99f)
+        gpu = walk(gpu, if (gaming) 81f else 6f, 5f, 0f, 99f)
+        ram = walk(ram, if (gaming) 21f else 14f, 0.3f, 6f, 31f)
+        val media = s.media?.let { m ->
+            if (!m.playing) m else {
+                val pos = (m.positionSec ?: 0) + 1
+                if (pos >= (m.durationSec ?: 200)) { track = (track + 1) % tracks.size; MediaState(tracks[track].first, tracks[track].second, "Spotify", true, 0, 180 + Random.nextInt(80)) }
+                else m.copy(positionSec = pos)
+            }
+        }
+        _state.update {
+            it.copy(
+                stats = PcStats(cpu, 36 + cpu * 0.45f, gpu, 34 + gpu * 0.42f, ram, 32f, 62f, 3200f + Random.nextFloat() * 900, 400f, 3600L * 5 + 1234),
+                cpuHistory = (it.cpuHistory + cpu).takeLast(60),
+                gpuHistory = (it.gpuHistory + gpu).takeLast(60),
+                powerDrawW = (95 + cpu * 0.9f + gpu * 2.4f).toInt(),
+                media = media,
+                lastSeenMs = System.currentTimeMillis(),
+            )
+        }
+    }
+
+    override suspend fun powerOn(): Result<Unit> {
+        if (_state.value.power == PcPower.ON) return Result.success(Unit)
+        val labels = listOf("Gửi lệnh bật qua Blynk V0", "ESP gửi Wake-on-LAN", "Windows đang khởi động", "Agent Hearth đã kết nối")
+        fun steps(done: Int, detail: String? = null) = labels.mapIndexed { i, l ->
+            BootStep(l, when { i < done -> StepStatus.DONE; i == done -> StepStatus.RUNNING; else -> StepStatus.PENDING }, if (i == done - 1) detail else null)
+        }
+        _state.update { it.copy(power = PcPower.BOOTING, agent = Link.CONNECTING, bootSteps = steps(0)) }
+        delay(900); _state.update { it.copy(bootSteps = steps(1), powerDrawW = 2) }
+        delay(1400); _state.update { it.copy(bootSteps = steps(2, "68 W"), powerDrawW = 68) }
+        delay(2600); _state.update { it.copy(bootSteps = steps(3), powerDrawW = 120) }
+        delay(1600)
+        _state.update { it.copy(power = PcPower.ON, agent = Link.CONNECTED, bootSteps = steps(4), foreground = "Desktop") }
+        delay(2500)
+        _state.update { it.copy(bootSteps = emptyList()) }
+        return Result.success(Unit)
+    }
+
+    override suspend fun power(action: AgentPowerAction, delaySec: Int): Result<Unit> {
+        if (!_state.value.isOn) return Result.failure(IllegalStateException("PC đang tắt"))
+        when (action) {
+            AgentPowerAction.SHUTDOWN, AgentPowerAction.RESTART -> {
+                _state.update { it.copy(power = PcPower.SHUTTING_DOWN, agent = Link.OFFLINE) }
+                scope.launch {
+                    delay(3000)
+                    _state.update { it.copy(power = PcPower.OFF, stats = null, media = it.media?.copy(playing = false)) }
+                    if (action == AgentPowerAction.RESTART) { delay(1200); powerOn() }
+                }
+            }
+            AgentPowerAction.SLEEP, AgentPowerAction.HIBERNATE -> _state.update { it.copy(power = PcPower.SLEEPING, agent = Link.OFFLINE, stats = null, powerDrawW = 6) }
+            AgentPowerAction.LOCK, AgentPowerAction.LOGOFF, AgentPowerAction.MONITOR_OFF -> Unit
+        }
+        return Result.success(Unit)
+    }
+
+    private fun requireOn(): Result<Unit>? = if (_state.value.isOn) null else Result.failure(IllegalStateException("PC đang tắt"))
+
+    override suspend fun setVolume(level: Int) = requireOn() ?: Result.success(_state.update { it.copy(audio = it.audio.copy(volume = level.coerceIn(0, 100), muted = false)) })
+    override suspend fun setMuted(muted: Boolean) = requireOn() ?: Result.success(_state.update { it.copy(audio = it.audio.copy(muted = muted)) })
+    override suspend fun media(cmd: MediaCmd) = requireOn() ?: Result.success(
+        _state.update { s ->
+            val m = s.media ?: return@update s
+            when (cmd) {
+                MediaCmd.PLAY_PAUSE -> s.copy(media = m.copy(playing = !m.playing))
+                MediaCmd.NEXT, MediaCmd.PREV -> {
+                    track = (track + if (cmd == MediaCmd.NEXT) 1 else tracks.size - 1) % tracks.size
+                    s.copy(media = MediaState(tracks[track].first, tracks[track].second, "Spotify", true, 0, 200))
+                }
+                MediaCmd.STOP -> s.copy(media = m.copy(playing = false, positionSec = 0))
+            }
+        },
+    )
+
+    override suspend fun launch(id: String): Result<Unit> {
+        requireOn()?.let { return it }
+        delay(300)
+        val name = launchNames()[id] ?: id
+        _state.update { it.copy(foreground = name) }
+        return Result.success(Unit)
+    }
+
+    override suspend fun sendText(text: String) = requireOn() ?: Result.success(Unit)
+    override suspend fun sendKeys(combo: String) = requireOn() ?: Result.success(Unit)
+    override fun mouseMove(dx: Float, dy: Float) = Unit
+    override fun click(button: MouseButton, double: Boolean) = Unit
+    override fun scroll(dy: Float) = Unit
+    override fun screenFrames(fps: Int): Flow<ByteArray> = emptyFlow()
+    override suspend fun pair(host: String, port: Int, code: String, certSha256: String, deviceName: String): Result<Unit> {
+        delay(800)
+        return if (code.length == 6) Result.success(Unit) else Result.failure(IllegalArgumentException("Mã ghép nối gồm 6 chữ số"))
+    }
+    override suspend fun refresh() = Unit
+    override suspend fun awaitAgent(timeoutSec: Int): Boolean =
+        withTimeoutOrNull(timeoutSec * 1000L) { state.first { it.agent == Link.CONNECTED } } != null
+}
+
+/** Devices that respond instantly, with believable values. */
+class FakeHomeRepository(config: () -> HearthConfig) : HomeRepository {
+    override val link = MutableStateFlow(Link.CONNECTED).asStateFlow()
+    private val _devices = MutableStateFlow(seed(config()))
+    override val devices = _devices.asStateFlow()
+
+    private fun seed(c: HearthConfig): Map<String, DeviceState> = c.devices.associate { d ->
+        val s = when (d.type) {
+            DeviceType.LIGHT -> DeviceState(d.id, on = d.id in setOf("desk_lamp", "porch"), brightness = 80, colorTempK = if (d.id == "porch") 2700 else 4200)
+            DeviceType.STRIP -> DeviceState(d.id, on = d.id == "desk_strip", brightness = 55, colorRgb = if (d.id == "desk_strip") 0xFF7A59 else 0x93B8FF,
+                effect = "Solid", effects = listOf("Solid", "Breathe", "Rainbow", "Fire", "Candle"))
+            DeviceType.PLUG -> DeviceState(d.id, on = d.id == "speaker_plug", powerW = if (d.id == "speaker_plug") 14.0 else 0.0)
+            DeviceType.FAN -> DeviceState(d.id, on = false, speed = 40, mode = "Thường", modes = listOf("Thường", "Gió tự nhiên"))
+            DeviceType.PURIFIER -> DeviceState(d.id, on = true, speed = 30, mode = "Tự động", modes = listOf("Tự động", "Ngủ", "Yêu thích"), pm25 = 12)
+            DeviceType.CLIMATE -> DeviceState(d.id, on = false, targetTempC = 26.0, currentTempC = 29.5, mode = "Làm mát", modes = listOf("Làm mát", "Quạt", "Khô"))
+            DeviceType.CAMERA -> DeviceState(d.id, available = d.id != "garage_cam", on = true, lastChangedMs = System.currentTimeMillis() - 4 * 60_000)
+            DeviceType.SENSOR -> DeviceState(d.id, currentTempC = 27.4, humidity = 61)
+            DeviceType.SCENE_BUTTON -> DeviceState(d.id, on = false, mode = null)
+        }
+        d.id to s.copy(lastChangedMs = if (s.lastChangedMs == 0L) System.currentTimeMillis() - 30 * 60_000 else s.lastChangedMs)
+    }
+
+    override suspend fun send(deviceId: String, command: DeviceCommand): Result<Unit> {
+        val cur = _devices.value[deviceId] ?: return Result.failure(IllegalArgumentException("Không có thiết bị"))
+        if (!cur.available) return Result.failure(IllegalStateException("Thiết bị không phản hồi"))
+        delay(120)
+        val next = when (command) {
+            is DeviceCommand.Power -> cur.copy(on = command.on)
+            DeviceCommand.Toggle -> cur.copy(on = !cur.on)
+            is DeviceCommand.Brightness -> cur.copy(on = command.percent > 0, brightness = command.percent)
+            is DeviceCommand.ColorTemp -> cur.copy(on = true, colorTempK = command.kelvin, colorRgb = null)
+            is DeviceCommand.Color -> cur.copy(on = true, colorRgb = command.rgb)
+            is DeviceCommand.Effect -> cur.copy(on = true, effect = command.name)
+            is DeviceCommand.Speed -> cur.copy(on = command.percent > 0, speed = command.percent)
+            is DeviceCommand.Mode -> cur.copy(on = true, mode = command.name)
+            is DeviceCommand.Temperature -> cur.copy(on = true, targetTempC = command.celsius)
+            is DeviceCommand.Press -> cur.copy(on = !command.buttonLabel.contains("Tắt", true) && !command.buttonLabel.contains("off", true), mode = command.buttonLabel)
+        }.let { if (it.powerW != null) it.copy(powerW = if (it.on) 14.0 + Random.nextInt(4) else 0.0) else it }
+        _devices.update { it + (deviceId to next.copy(lastChangedMs = System.currentTimeMillis())) }
+        return Result.success(Unit)
+    }
+
+    override suspend fun refresh() = Unit
+}
+
+class FakeNetworkRepository(private val scope: CoroutineScope, config: () -> HearthConfig) : NetworkRepository {
+    private val cfg = config
+    private val _state = MutableStateFlow(
+        NetState(
+            internet = Health.UP, latencyMs = 17, latencyHistory = List(40) { 13 + Random.nextInt(9) },
+            tailscale = Link.CONNECTED, atHome = true, wifiName = "Hieu-5G", publicIp = "113.161.x.x",
+            peers = listOf(
+                Peer("desktop-hieu", "100.101.4.12", "windows", true),
+                Peer("hall-tablet", "100.88.20.3", "android", true, self = true),
+                Peer("nas-01", "100.92.7.41", "linux", true),
+                Peer("pixel-phone", "100.77.1.9", "android", true),
+                Peer("old-laptop", "100.70.3.18", "windows", false, lastSeen = "3 ngày trước"),
+            ),
+            lan = listOf(
+                LanDevice("Router", "192.168.1.1", null, true), LanDevice("DESKTOP-HIEU", "192.168.1.20", null, true),
+                LanDevice("nas-01", "192.168.1.30", null, true), LanDevice("Tablet", "192.168.1.41", null, true),
+                LanDevice("ESP32 relay", "192.168.1.60", null, true), LanDevice("Camera nhà xe", "192.168.1.72", null, false),
+            ),
+            services = config().services.associate { s ->
+                s.id to ServiceStatus(s.id, Health.UP, 6 + Random.nextInt(50), when (s.id) {
+                    "adguard" -> "Chặn 18,4% hôm nay"; "syncthing" -> "4 thư mục đã đồng bộ"; "portainer" -> "14 container chạy"
+                    "n8n" -> "9 workflow đang bật"; else -> null
+                }, System.currentTimeMillis())
+            },
+            monitors = config().monitors.associate { m ->
+                val hist = List(48) { Random.nextInt(60) != 0 }
+                m.id to MonitorStatus(m.id, Health.UP, 140 + Random.nextInt(80), 0, hist, hist.count { it } * 100f / hist.size)
+            },
+            lastSpeed = SpeedResult(212.4, 96.1, 9, System.currentTimeMillis() - 3 * 3600_000),
+        ),
+    )
+    override val state = _state.asStateFlow()
+
+    init {
+        scope.launch {
+            while (isActive) {
+                delay(2000)
+                val l = 14 + Random.nextInt(8) + if (Random.nextInt(16) == 0) 20 + Random.nextInt(40) else 0
+                _state.update { it.copy(latencyMs = l, latencyHistory = (it.latencyHistory + l).takeLast(60)) }
+            }
+        }
+    }
+
+    override fun speedTest(): Flow<SpeedProgress> = flow {
+        var mbps = 0.0
+        for (i in 1..20) { delay(150); mbps = 150 + Random.nextDouble(90.0); emit(SpeedProgress.Running("down", mbps, i / 40f)) }
+        val down = mbps
+        for (i in 1..20) { delay(150); mbps = 80 + Random.nextDouble(25.0); emit(SpeedProgress.Running("up", mbps, 0.5f + i / 40f)) }
+        val r = SpeedResult(down, mbps, 9 + Random.nextInt(5), System.currentTimeMillis())
+        _state.update { it.copy(lastSpeed = r) }
+        emit(SpeedProgress.Done(r))
+    }
+
+    override suspend fun checkNow() { delay(400) }
+}
+
+class FakeActionRunner : ActionRunner {
+    override suspend fun run(action: CustomAction): ActionResult {
+        delay(450L + Random.nextInt(300))
+        return ActionResult(true, 200, 312, action.successMessage, "{\"ok\":true}")
+    }
+    override fun curl(action: CustomAction, revealSecrets: Boolean) = CurlBuilder.build(action) { "<${it}>" }
+}
+
+class FakeWeatherRepository : WeatherRepository {
+    override val weather = MutableStateFlow<Weather?>(Weather(31, 2, "Có mây", 33, 26)).asStateFlow()
+    override suspend fun refresh() = Unit
+}

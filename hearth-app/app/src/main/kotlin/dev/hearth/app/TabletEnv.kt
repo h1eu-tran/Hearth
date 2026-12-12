@@ -1,0 +1,139 @@
+package dev.hearth.app
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.wifi.WifiInfo
+import dev.hearth.domain.AlertCenter
+import dev.hearth.domain.TabletControl
+import dev.hearth.domain.fake.InMemoryAlertCenter
+import dev.hearth.model.ActivityEntry
+import dev.hearth.model.Alert
+import dev.hearth.model.AlertLevel
+import dev.hearth.model.HearthConfig
+import dev.hearth.model.Step
+import dev.hearth.model.DeviceCommand
+import dev.hearth.domain.StepLabeler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.time.LocalTime
+
+/**
+ * What the tablet knows about itself: Wi-Fi name (so it knows it's at home), last touch,
+ * and the screen brightness the schedule or a scene asks for.
+ */
+class TabletEnv(private val context: Context, private val scope: CoroutineScope) {
+    private val _wifi = MutableStateFlow<String?>(null)
+    val wifiName: StateFlow<String?> = _wifi.asStateFlow()
+    private val _atHome = MutableStateFlow(true)
+    val atHome: StateFlow<Boolean> = _atHome.asStateFlow()
+    private val _lastTouch = MutableStateFlow(System.currentTimeMillis())
+    val lastInteractionMs: StateFlow<Long> = _lastTouch.asStateFlow()
+
+    /** Brightness 1..100 the window should use, or null to leave it to the system. */
+    private val _brightness = MutableStateFlow<Int?>(null)
+    val brightness: StateFlow<Int?> = _brightness.asStateFlow()
+    private var manualUntil = 0L
+
+    val tabletControl = object : TabletControl {
+        override fun setBrightness(percent: Int) {
+            _brightness.value = percent.coerceIn(1, 100)
+            manualUntil = System.currentTimeMillis() + 60 * 60_000L
+        }
+    }
+
+    fun touched() { _lastTouch.value = System.currentTimeMillis() }
+
+    fun start(config: () -> HearthConfig) {
+        watchWifi(config)
+        scope.launch {
+            while (isActive) {
+                val b = config().tablet.brightness
+                if (b.enabled && System.currentTimeMillis() > manualUntil) {
+                    val m = LocalTime.now().let { it.hour * 60 + it.minute }
+                    _brightness.value = when {
+                        m >= b.nightStartMinute || m < b.dayStartMinute -> b.night
+                        m >= b.eveningStartMinute -> b.evening
+                        else -> b.day
+                    }
+                } else if (!b.enabled && System.currentTimeMillis() > manualUntil) _brightness.value = null
+                delay(30_000)
+            }
+        }
+    }
+
+    private fun watchWifi(config: () -> HearthConfig) {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return
+        val cb = object : ConnectivityManager.NetworkCallback(FLAG_INCLUDE_LOCATION_INFO) {
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                val info = caps.transportInfo as? WifiInfo
+                val ssid = info?.ssid?.trim('"')?.takeUnless { it == "<unknown ssid>" || it.isBlank() }
+                _wifi.value = ssid
+                val homes = config().connections.homeSsids
+                // With no home Wi-Fi names set, any Wi-Fi counts as home.
+                _atHome.value = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && (homes.isEmpty() || ssid == null || ssid in homes)
+            }
+            override fun onLost(network: Network) { _wifi.value = null; _atHome.value = false }
+        }
+        runCatching {
+            cm.registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), cb)
+        }
+    }
+}
+
+/** Vietnamese labels for scene steps. */
+class ViStepLabeler(private val cfg: () -> HearthConfig) : StepLabeler {
+    override fun label(step: Step): String = when (step) {
+        is Step.PcPower -> when (step.action) {
+            dev.hearth.model.PcPowerAction.ON -> "Bật PC"
+            dev.hearth.model.PcPowerAction.SHUTDOWN -> "Tắt PC"
+            dev.hearth.model.PcPowerAction.RESTART -> "Khởi động lại PC"
+            dev.hearth.model.PcPowerAction.SLEEP -> "Cho PC ngủ"
+            dev.hearth.model.PcPowerAction.LOCK -> "Khóa PC"
+        }
+        is Step.DeviceSet -> "${cfg().device(step.deviceId)?.name ?: step.deviceId}: ${describe(step.command)}"
+        is Step.OpenOnPc -> "Mở ${cfg().launch.firstOrNull { it.id == step.launchId }?.name ?: step.launchId}"
+        is Step.RunAction -> cfg().action(step.actionId)?.name ?: step.actionId
+        is Step.Delay -> "Chờ ${step.seconds} giây"
+        is Step.PcVolume -> "Âm lượng PC ${step.level}%"
+        is Step.TabletBrightness -> "Độ sáng tablet ${step.percent}%"
+    }
+
+    private fun describe(c: DeviceCommand) = when (c) {
+        is DeviceCommand.Power -> if (c.on) "bật" else "tắt"
+        DeviceCommand.Toggle -> "đảo trạng thái"
+        is DeviceCommand.Brightness -> "sáng ${c.percent}%"
+        is DeviceCommand.ColorTemp -> "${c.kelvin}K"
+        is DeviceCommand.Color -> "đổi màu"
+        is DeviceCommand.Effect -> "hiệu ứng ${c.name}"
+        is DeviceCommand.Speed -> "tốc độ ${c.percent}%"
+        is DeviceCommand.Mode -> "chế độ ${c.name}"
+        is DeviceCommand.Temperature -> "${c.celsius}°C"
+        is DeviceCommand.Press -> c.buttonLabel
+    }
+}
+
+/** A few alerts and activity lines so demo mode looks lived-in. */
+object DemoSeed {
+    fun seed(a: AlertCenter) {
+        val now = System.currentTimeMillis()
+        (a as? InMemoryAlertCenter)?.seed(
+            listOf(
+                Alert("d1", "Camera gara mất kết nối", "Không phản hồi từ 14 phút trước", AlertLevel.WARN, now - 14 * 60_000L, source = "garage_cam"),
+                Alert("d2", "Sao lưu NAS xong", "412 MB, 3 phút 12 giây", AlertLevel.INFO, now - 2 * 3600_000L, read = true),
+            ),
+            listOf(
+                ActivityEntry("Cảnh Làm việc đã chạy", now - 40 * 60_000L, "wand-sparkles"),
+                ActivityEntry("Đèn phòng khách bật", now - 55 * 60_000L, "lightbulb"),
+                ActivityEntry("PC đã bật qua Blynk", now - 3 * 3600_000L, "power"),
+            ),
+        )
+    }
+}

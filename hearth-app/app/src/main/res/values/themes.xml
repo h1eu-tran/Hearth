@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.Hearth" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/hearth_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
+    <color name="hearth_bg">#0A0E13</color>
+    <color name="hearth_mint">#8EE6B5</color>
+</resources>

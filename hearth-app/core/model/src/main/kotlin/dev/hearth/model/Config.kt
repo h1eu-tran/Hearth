@@ -1,0 +1,397 @@
+package dev.hearth.model
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/**
+ * The whole user configuration. Stored as one JSON file and also used as the backup format.
+ * Secrets are never stored here, only [SecretRef] names that point into the tablet's vault.
+ */
+@Serializable
+data class HearthConfig(
+    val schema: Int = SCHEMA,
+    val rooms: List<Room> = emptyList(),
+    val devices: List<Device> = emptyList(),
+    val scenes: List<Scene> = emptyList(),
+    val automations: List<Automation> = emptyList(),
+    val actions: List<CustomAction> = emptyList(),
+    val services: List<Service> = emptyList(),
+    val monitors: List<Monitor> = emptyList(),
+    val home: HomeLayout = HomeLayout(),
+    val launch: List<LaunchItem> = emptyList(),
+    val pc: PcConfig = PcConfig(),
+    val connections: Connections = Connections(),
+    val tablet: TabletSettings = TabletSettings(),
+) {
+    fun room(id: String) = rooms.firstOrNull { it.id == id }
+    fun device(id: String) = devices.firstOrNull { it.id == id }
+    fun scene(id: String) = scenes.firstOrNull { it.id == id }
+    fun action(id: String) = actions.firstOrNull { it.id == id }
+    fun devicesIn(roomId: String) = devices.filter { it.roomId == roomId }
+
+    companion object {
+        const val SCHEMA = 1
+    }
+}
+
+/** A name that points at a secret kept in the tablet's encrypted vault. */
+@Serializable
+@JvmInline
+value class SecretRef(val name: String)
+
+@Serializable
+data class Room(
+    val id: String,
+    val name: String,
+    val icon: String = "home",
+)
+
+@Serializable
+enum class DeviceType { LIGHT, STRIP, PLUG, FAN, PURIFIER, CLIMATE, CAMERA, SENSOR, SCENE_BUTTON }
+
+@Serializable
+sealed interface DeviceSource {
+    /** A Home Assistant entity, for example `light.desk_lamp`. Tuya, Xiaomi, WLED and Zigbee come through HA. */
+    @Serializable @SerialName("ha")
+    data class Ha(val entityId: String) : DeviceSource
+
+    /** A Blynk virtual pin. */
+    @Serializable @SerialName("blynk")
+    data class Blynk(val pin: String) : DeviceSource
+
+    /** A Frigate camera by name, reached through the Frigate HTTP API. */
+    @Serializable @SerialName("frigate")
+    data class Frigate(val camera: String, val baseUrl: String) : DeviceSource
+
+    /** Only exists in demo mode. */
+    @Serializable @SerialName("demo")
+    data object Demo : DeviceSource
+}
+
+@Serializable
+data class Device(
+    val id: String,
+    val name: String,
+    val roomId: String,
+    val type: DeviceType,
+    val source: DeviceSource = DeviceSource.Demo,
+    val favourite: Boolean = false,
+    /** For SCENE_BUTTON devices, the label of each button (for example an IR AC: "Cool 24", "Off"). */
+    val buttons: List<SceneButton> = emptyList(),
+)
+
+@Serializable
+data class SceneButton(val label: String, val entityId: String)
+
+// ---------- Scenes ----------
+
+@Serializable
+data class Scene(
+    val id: String,
+    val name: String,
+    val icon: String = "sparkles",
+    val tint: Tint = Tint.MINT,
+    val steps: List<Step> = emptyList(),
+    val schedule: Schedule? = null,
+    val conditions: List<Condition> = emptyList(),
+    val skipOnFail: Boolean = true,
+)
+
+@Serializable
+enum class Tint { MINT, SKY, AMBER, ROSE }
+
+@Serializable
+sealed interface Step {
+    val timeoutSec: Int
+
+    @Serializable @SerialName("pc_power")
+    data class PcPower(val action: PcPowerAction, override val timeoutSec: Int = 120) : Step
+
+    @Serializable @SerialName("device_set")
+    data class DeviceSet(val deviceId: String, val command: DeviceCommand, override val timeoutSec: Int = 10) : Step
+
+    @Serializable @SerialName("open_on_pc")
+    data class OpenOnPc(val launchId: String, override val timeoutSec: Int = 15) : Step
+
+    @Serializable @SerialName("run_action")
+    data class RunAction(val actionId: String, override val timeoutSec: Int = 20) : Step
+
+    @Serializable @SerialName("delay")
+    data class Delay(val seconds: Int, override val timeoutSec: Int = seconds + 5) : Step
+
+    @Serializable @SerialName("pc_volume")
+    data class PcVolume(val level: Int, override val timeoutSec: Int = 10) : Step
+
+    @Serializable @SerialName("tablet_brightness")
+    data class TabletBrightness(val percent: Int, override val timeoutSec: Int = 2) : Step
+}
+
+/** Steps that can safely run twice. Used to resume a scene run after the app restarts. */
+val Step.idempotent: Boolean
+    get() = when (this) {
+        is Step.DeviceSet, is Step.PcVolume, is Step.TabletBrightness, is Step.Delay -> true
+        is Step.PcPower -> action == PcPowerAction.ON || action == PcPowerAction.LOCK
+        is Step.OpenOnPc, is Step.RunAction -> false
+    }
+
+@Serializable
+enum class PcPowerAction { ON, SHUTDOWN, RESTART, SLEEP, LOCK }
+
+@Serializable
+sealed interface DeviceCommand {
+    @Serializable @SerialName("power") data class Power(val on: Boolean) : DeviceCommand
+    @Serializable @SerialName("toggle") data object Toggle : DeviceCommand
+    @Serializable @SerialName("brightness") data class Brightness(val percent: Int) : DeviceCommand
+    @Serializable @SerialName("color_temp") data class ColorTemp(val kelvin: Int) : DeviceCommand
+    @Serializable @SerialName("color") data class Color(val rgb: Int) : DeviceCommand
+    @Serializable @SerialName("effect") data class Effect(val name: String) : DeviceCommand
+    @Serializable @SerialName("speed") data class Speed(val percent: Int) : DeviceCommand
+    @Serializable @SerialName("mode") data class Mode(val name: String) : DeviceCommand
+    @Serializable @SerialName("temperature") data class Temperature(val celsius: Double) : DeviceCommand
+    @Serializable @SerialName("press") data class Press(val buttonLabel: String) : DeviceCommand
+}
+
+@Serializable
+data class Schedule(
+    val enabled: Boolean = true,
+    /** Minutes after midnight, local time. Ignored when [sun] is set. */
+    val minuteOfDay: Int = 8 * 60,
+    /** ISO days of week, 1 = Monday. */
+    val days: Set<Int> = (1..7).toSet(),
+    val sun: SunEvent? = null,
+    val sunOffsetMin: Int = 0,
+)
+
+@Serializable
+enum class SunEvent { SUNRISE, SUNSET }
+
+@Serializable
+sealed interface Condition {
+    @Serializable @SerialName("pc_is") data class PcIs(val on: Boolean) : Condition
+    @Serializable @SerialName("time_between") data class TimeBetween(val fromMinute: Int, val toMinute: Int) : Condition
+    @Serializable @SerialName("device_is") data class DeviceIs(val deviceId: String, val on: Boolean) : Condition
+    @Serializable @SerialName("internet_up") data class InternetUp(val up: Boolean = true) : Condition
+    @Serializable @SerialName("at_home") data class AtHome(val home: Boolean = true) : Condition
+}
+
+// ---------- Automations ----------
+
+@Serializable
+data class Automation(
+    val id: String,
+    val name: String,
+    val enabled: Boolean = true,
+    val trigger: Trigger,
+    val conditions: List<Condition> = emptyList(),
+    val action: AutomationAction,
+    /** Do not fire again within this many minutes. */
+    val cooldownMin: Int = 5,
+)
+
+@Serializable
+sealed interface Trigger {
+    @Serializable @SerialName("time") data class Time(val minuteOfDay: Int, val days: Set<Int> = (1..7).toSet()) : Trigger
+    @Serializable @SerialName("sun") data class Sun(val event: SunEvent, val offsetMin: Int = 0) : Trigger
+    @Serializable @SerialName("device_offline") data class DeviceOffline(val deviceId: String, val forMin: Int = 2) : Trigger
+    @Serializable @SerialName("service_down") data class ServiceDown(val serviceId: String) : Trigger
+    @Serializable @SerialName("pc_power") data class PcPowerChanged(val on: Boolean) : Trigger
+    @Serializable @SerialName("person") data class PersonDetected(val cameraDeviceId: String) : Trigger
+    @Serializable @SerialName("idle") data class TabletIdle(val minutes: Int) : Trigger
+    @Serializable @SerialName("internet_down") data class InternetDown(val forMin: Int = 1) : Trigger
+}
+
+@Serializable
+sealed interface AutomationAction {
+    @Serializable @SerialName("scene") data class RunScene(val sceneId: String) : AutomationAction
+    @Serializable @SerialName("steps") data class RunSteps(val steps: List<Step>) : AutomationAction
+    @Serializable @SerialName("alert") data class Alert(val title: String, val level: AlertLevel = AlertLevel.WARN) : AutomationAction
+}
+
+// ---------- Custom actions ----------
+
+@Serializable
+enum class HttpMethod { GET, POST, PUT, PATCH, DELETE }
+
+@Serializable
+sealed interface ActionAuth {
+    @Serializable @SerialName("none") data object None : ActionAuth
+    @Serializable @SerialName("bearer") data class Bearer(val secret: SecretRef) : ActionAuth
+    @Serializable @SerialName("basic") data class Basic(val user: String, val secret: SecretRef) : ActionAuth
+    @Serializable @SerialName("header") data class ApiKeyHeader(val header: String, val secret: SecretRef) : ActionAuth
+}
+
+@Serializable
+enum class Confirm { NONE, ASK, HOLD_1S }
+
+@Serializable
+enum class Requirement { PC_ON, TAILSCALE, INTERNET }
+
+@Serializable
+data class CustomAction(
+    val id: String,
+    val name: String,
+    val icon: String = "zap",
+    val tint: Tint = Tint.SKY,
+    val method: HttpMethod = HttpMethod.POST,
+    val url: String,
+    val headers: Map<String, String> = emptyMap(),
+    val auth: ActionAuth = ActionAuth.None,
+    val body: String? = null,
+    val confirm: Confirm = Confirm.NONE,
+    val successMessage: String = "Done",
+    val failMessage: String = "Failed",
+    val requires: Set<Requirement> = emptySet(),
+    val timeoutSec: Int = 10,
+)
+
+// ---------- Network ----------
+
+@Serializable
+enum class ServiceKind { ADGUARD, SYNCTHING, PORTAINER, N8N, JELLYFIN, HOME_ASSISTANT, FRIGATE, GENERIC }
+
+@Serializable
+data class Service(
+    val id: String,
+    val name: String,
+    val kind: ServiceKind,
+    val url: String,
+    val auth: ActionAuth = ActionAuth.None,
+    val icon: String = "server",
+)
+
+@Serializable
+data class Monitor(
+    val id: String,
+    val name: String,
+    val url: String,
+    val method: HttpMethod = HttpMethod.GET,
+    val expectStatus: Int = 200,
+    val intervalSec: Int = 60,
+    /** Raise an alert after this many failures in a row. */
+    val alertAfter: Int = 3,
+    val enabled: Boolean = true,
+)
+
+// ---------- Home and PC ----------
+
+@Serializable
+enum class WidgetKind { PC, SCENES, CLOCK, ROOMS, MEDIA, NETWORK, ACTIONS, CAMERA, CALENDAR, CLIMATE, NOTE, ACTIVITY }
+
+@Serializable
+data class WidgetSlot(
+    val kind: WidgetKind,
+    /** Width in grid columns, 1 or 2. */
+    val span: Int = 1,
+    /** Optional target, for example a camera device id or a note's text. */
+    val arg: String? = null,
+)
+
+@Serializable
+data class HomeLayout(
+    val pages: List<List<WidgetSlot>> = listOf(
+        listOf(
+            WidgetSlot(WidgetKind.PC, 2), WidgetSlot(WidgetKind.SCENES), WidgetSlot(WidgetKind.CLOCK),
+            WidgetSlot(WidgetKind.ROOMS), WidgetSlot(WidgetKind.MEDIA),
+        ),
+        listOf(
+            WidgetSlot(WidgetKind.NETWORK), WidgetSlot(WidgetKind.ACTIONS), WidgetSlot(WidgetKind.CAMERA),
+            WidgetSlot(WidgetKind.CLIMATE), WidgetSlot(WidgetKind.NOTE, arg = ""), WidgetSlot(WidgetKind.ACTIVITY),
+        ),
+    ),
+    val tilesPerPage: Int = 6,
+)
+
+@Serializable
+enum class LaunchKind { APP, URL, SCRIPT }
+
+@Serializable
+data class LaunchItem(
+    val id: String,
+    val name: String,
+    val kind: LaunchKind = LaunchKind.APP,
+    val icon: String = "app-window",
+    val tint: Tint = Tint.SKY,
+)
+
+@Serializable
+enum class PowerSource { AGENT, BLYNK_STATE, PLUG_WATTS, PING }
+
+@Serializable
+enum class BlynkPowerMethod {
+    /** Write 1 to turn on and 0 to turn off; the ESP sends Wake-on-LAN or a shutdown packet and writes the live state back. */
+    SWITCH,
+    /** Write 1 then 0 after [PcConfig.pulseMs], for an ESP wired to the power button through a relay. */
+    RELAY_PULSE,
+}
+
+@Serializable
+data class PcConfig(
+    val name: String = "PC",
+    val blynkMethod: BlynkPowerMethod = BlynkPowerMethod.SWITCH,
+    /** Datastream that turns the PC on and off, and that the ESP updates with the live state (1 on, 0 off). */
+    val blynkPowerPin: String = "V0",
+    /** Datastream with the ESP's network status text. */
+    val blynkStatusPin: String? = "V2",
+    val pulseMs: Int = 400,
+    /** HA entity of a smart plug that reports watts, when present. */
+    val plugPowerEntity: String? = null,
+    val plugOnWatts: Int = 25,
+    /** The PC's static LAN IP, used for ping and the tablet's own Wake-on-LAN. */
+    val lanIp: String? = null,
+    val wolMac: String? = null,
+    val wolBroadcast: String = "255.255.255.255",
+    val wolPort: Int = 9,
+    val powerSources: List<PowerSource> = listOf(PowerSource.AGENT, PowerSource.BLYNK_STATE, PowerSource.PLUG_WATTS, PowerSource.PING),
+    val bootTimeoutSec: Int = 180,
+    /** Blynk Free allows 30k messages a month, so the state is read at most this often. */
+    val blynkPollSec: Int = 60,
+)
+
+@Serializable
+data class Connections(
+    /** Home Assistant runs on a cloud VM reached over Tailscale, so one address works at home and away. */
+    val haUrl: String = "http://hearth-ha:8123",
+    val haToken: SecretRef = SecretRef("ha_token"),
+    val agentLanHost: String = "",
+    val agentTailscaleHost: String = "",
+    val agentPort: Int = 7710,
+    val agentCertSha256: String = "",
+    val agentToken: SecretRef = SecretRef("agent_token"),
+    val blynkServer: String = "https://blynk.cloud",
+    val blynkToken: SecretRef = SecretRef("blynk_token"),
+    /** Wi-Fi names that mean the tablet is at home, so it uses LAN addresses. */
+    val homeSsids: List<String> = emptyList(),
+    val latitude: Double = 10.7769,
+    val longitude: Double = 106.7009,
+    val pingHost: String = "1.1.1.1",
+)
+
+@Serializable
+enum class ReconnectPolicy { GENTLE, AGGRESSIVE }
+
+@Serializable
+enum class Language { VI, EN }
+
+@Serializable
+data class BrightnessSchedule(
+    val enabled: Boolean = true,
+    val dayStartMinute: Int = 7 * 60,
+    val eveningStartMinute: Int = 18 * 60,
+    val nightStartMinute: Int = 22 * 60,
+    val day: Int = 100,
+    val evening: Int = 60,
+    val night: Int = 15,
+)
+
+@Serializable
+data class TabletSettings(
+    val language: Language = Language.VI,
+    val screensaverAfterMin: Int = 5,
+    val screensaverDimPercent: Int = 30,
+    val keepAwakeWhileCharging: Boolean = true,
+    val brightness: BrightnessSchedule = BrightnessSchedule(),
+    val reconnect: ReconnectPolicy = ReconnectPolicy.GENTLE,
+    val reduceMotion: Boolean = false,
+    val screenPreviewEnabled: Boolean = false,
+    val use24h: Boolean = true,
+)
