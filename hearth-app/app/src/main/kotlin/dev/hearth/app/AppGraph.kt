@@ -76,6 +76,13 @@ class AppGraph(private val context: Context, val demo: Boolean) {
     /** Camera snapshots: real HA in real mode, nothing in demo mode. */
     val snapshot: StateFlow<(suspend (String) -> ByteArray?)?> = _haSnapshot.asStateFlow()
 
+    /** Reads Home Assistant's entity list: the real one in real mode, a sample in demo mode. */
+    private var haStates: suspend () -> List<dev.hearth.integrations.ha.HaState> = { dev.hearth.integrations.ha.DemoHaStates.list }
+
+    /** Home Assistant entities that could be added as tiles and aren't in a room yet. */
+    suspend fun haCandidates(): List<dev.hearth.integrations.ha.HaEntity> =
+        dev.hearth.integrations.ha.HaImport.candidates(haStates(), config.config.value.devices)
+
     init {
         if (demo) {
             val cfg = InMemoryConfigRepository(DemoConfig.config)
@@ -102,6 +109,7 @@ class AppGraph(private val context: Context, val demo: Boolean) {
             )
             home = ha
             _haSnapshot.value = { id -> ha.snapshot(id) }
+            haStates = { ha.entities() }
             val blynk = BlynkClient(http, { config.config.value.connections.blynkServer }, { vault.get(config.config.value.connections.blynkToken.name) })
             val realPc = RealPcRepository(scope, config, vault, blynk, env.atHome, { plugWatts() }, policy)
             pc = realPc

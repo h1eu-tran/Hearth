@@ -191,6 +191,9 @@ class HaHomeRepository(
         runCatching { client.states().forEach { raw[it.entity_id] = it }; rebuild() }
     }
 
+    /** Every entity Home Assistant knows, for adding devices to rooms. Fetched fresh so new devices show up. */
+    suspend fun entities(): List<HaState> = client.states().also { list -> list.forEach { raw[it.entity_id] = it }; rebuild() }
+
     suspend fun snapshot(deviceId: String): ByteArray? {
         val d = config.config.value.device(deviceId) ?: return null
         val e = (d.source as? DeviceSource.Ha)?.entityId ?: return null

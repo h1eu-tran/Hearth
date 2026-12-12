@@ -73,7 +73,7 @@ fun RoomsScreen() {
     val rooms = cfg.rooms
     if (rooms.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Unreachable(tr("Chưa có phòng nào", "No rooms yet"), tr("Thêm phòng và thiết bị trong file cấu hình hoặc phần Tablet.", "Add rooms and devices in the config file or the Tablet section."), tr("Mở Tablet", "Open Tablet"), { shell.section = Section.TABLET }, icon = "sofa")
+            Unreachable(tr("Chưa có phòng nào", "No rooms yet"), tr("Thêm phòng và thiết bị ở Tablet → Phòng & thiết bị.", "Add rooms and devices in Tablet → Rooms & devices."), tr("Mở Tablet", "Open Tablet"), { shell.section = Section.TABLET }, icon = "sofa")
         }
         return
     }

@@ -67,13 +67,14 @@ fun TabletScreen(onRestart: () -> Unit, activity: Activity?) {
     var pin by remember { mutableStateOf<PinMode?>(null) }
     Box(Modifier.fillMaxSize()) {
         HearthPager(
-            listOf(tr("Hiển thị", "Display"), tr("Kết nối", "Connections"), tr("PC & Blynk", "PC & Blynk"), tr("Bảo mật & sao lưu", "Security & backup")),
+            listOf(tr("Hiển thị", "Display"), tr("Kết nối", "Connections"), tr("Phòng & thiết bị", "Rooms & devices"), tr("PC & Blynk", "PC & Blynk"), tr("Bảo mật & sao lưu", "Security & backup")),
             header = { ind -> PageHeader(tr("Cài đặt trên máy này", "Settings on this tablet"), tr("Tablet", "Tablet"), Modifier.padding(bottom = 18.dp)) { ind() } },
         ) { p ->
             when (p) {
                 0 -> DisplayPage()
                 1 -> ConnectionsPage()
-                2 -> PcPage()
+                2 -> DevicesPage()
+                3 -> PcPage()
                 else -> SecurityPage(onRestart, activity) { pin = it }
             }
         }
