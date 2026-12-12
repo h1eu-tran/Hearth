@@ -50,3 +50,32 @@ jobs:
           name: hearth-test-reports
           path: hearth-app/**/build/reports/tests/
           if-no-files-found: ignore
+
+  agent:
+    name: Windows agent (tests + HearthAgent.exe)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: hearth-agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Test
+        run: dotnet test tests/Hearth.Agent.Tests -c Release --logger "trx;LogFileName=results.trx"
+      - name: Publish one-file exe
+        run: dotnet publish src/Hearth.Agent -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
+      - name: Upload HearthAgent.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: hearth-agent-win-x64
+          path: hearth-agent/publish/HearthAgent.exe
+          if-no-files-found: error
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hearth-agent-test-results
+          path: hearth-agent/tests/**/TestResults/
+          if-no-files-found: ignore

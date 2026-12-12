@@ -1,0 +1,310 @@
+using System.Net;
+using System.Net.WebSockets;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace Hearth.Agent.Core;
+
+/**
+ * The agent's HTTPS + WebSocket server on port 7710. Every route except /v1/health and /v1/pair needs
+ * "Authorization: Bearer <token>" from a paired tablet. With [cert] null it serves plain HTTP (tests only).
+ */
+public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBridge os, X509Certificate2? cert, Action<string>? log = null) : IAsyncDisposable
+{
+    public const string Version = "0.1.0";
+    private WebApplication? _app;
+    private int _clients;
+
+    public int Port { get; private set; }
+    public int ConnectedClients => _clients;
+    public event Action? ClientsChanged;
+
+    private void Log(string m) => log?.Invoke(m);
+
+    public async Task StartAsync(int? portOverride = null, bool localhostOnly = false)
+    {
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = AppContext.BaseDirectory });
+        builder.Logging.ClearProviders();
+        var port = portOverride ?? settings.Port;
+        builder.WebHost.ConfigureKestrel(k =>
+        {
+            k.AddServerHeader = false;
+            k.Limits.MaxRequestBodySize = 64 * 1024;
+            void Configure(Microsoft.AspNetCore.Server.Kestrel.Core.ListenOptions l) { if (cert != null) l.UseHttps(cert); }
+            if (localhostOnly) k.Listen(IPAddress.Loopback, port, Configure); else k.ListenAnyIP(port, Configure);
+        });
+        builder.Services.ConfigureHttpJsonOptions(o =>
+        {
+            o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+            o.SerializerOptions.DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull;
+        });
+        var app = builder.Build();
+        app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
+        app.Use(Guard);
+        Map(app);
+        await app.StartAsync();
+        _app = app;
+        var addr = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()?.Addresses.FirstOrDefault();
+        Port = addr != null ? new Uri(addr.Replace("[::]", "localhost").Replace("0.0.0.0", "localhost")).Port : port;
+        Log($"Listening on {(cert != null ? "https" : "http")} port {Port}");
+    }
+
+    private static IResult Error(int status, string code, string message) => Results.Json(new ErrorDto(new ErrorBody(code, message)), Wire.Json, statusCode: status);
+
+    private async Task Guard(HttpContext ctx, Func<Task> next)
+    {
+        var path = ctx.Request.Path.Value ?? "";
+        if (path is "/v1/health" or "/v1/pair") { await next(); return; }
+        var header = ctx.Request.Headers.Authorization.ToString();
+        var token = header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header[7..].Trim() : null;
+        if (!pairing.IsValid(token))
+        {
+            await Error(401, "unauthorized", "Tablet chưa ghép nối hoặc mã đã bị xóa. Ghép nối lại trong mục Tablet.").ExecuteAsync(ctx);
+            return;
+        }
+        try { await next(); }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            Log($"Error on {path}: {e.Message}");
+            if (!ctx.Response.HasStarted) await Error(500, "failed", e.Message).ExecuteAsync(ctx);
+        }
+    }
+
+    private void Map(WebApplication app)
+    {
+        app.MapGet("/v1/health", () => Results.Json(new HealthDto(true, os.Hostname, Version), Wire.Json));
+
+        app.MapPost("/v1/pair", (PairRequestDto req) =>
+        {
+            var (result, token) = pairing.TryPair(req.Code, req.DeviceName);
+            return result switch
+            {
+                Pairing.Result.Ok => Results.Json(new PairResponseDto(token!, os.Hostname), Wire.Json),
+                Pairing.Result.Locked => Error(429, "locked", "Sai mã quá nhiều lần. Đợi 1 phút rồi thử lại."),
+                _ => Error(403, "wrong_code", "Mã ghép nối không đúng hoặc đã hết hạn."),
+            };
+        });
+
+        app.MapGet("/v1/info", () => Results.Json(Info(), Wire.Json));
+        app.MapGet("/v1/stats", () => Results.Json(os.ReadStats(), Wire.Json));
+
+        app.MapPost("/v1/power", (PowerDto p) =>
+        {
+            if (!settings.AllowPower) return Error(403, "disabled", "Điều khiển nguồn đang tắt trong Hearth Agent.");
+            if (!PowerActions.All.Contains(p.Action)) return Error(400, "bad_action", $"Không biết lệnh '{p.Action}'.");
+            Log($"Power: {p.Action} in {p.DelaySec}s");
+            var state = p.Action switch { "shutdown" or "restart" or "logoff" => "shutting_down", "sleep" or "hibernate" => "sleeping", _ => null };
+            if (state != null) _ = Broadcast(Wire.Event("power", new { state }));
+            os.Power(p.Action, Math.Clamp(p.DelaySec, 0, 3600));
+            return Results.NoContent();
+        });
+
+        app.MapGet("/v1/audio", () => Results.Json(os.ReadAudio(), Wire.Json));
+        app.MapPost("/v1/audio", (AudioSetDto a) => { os.SetAudio(a.Volume, a.Muted); return Results.Json(os.ReadAudio(), Wire.Json); });
+
+        app.MapPost("/v1/media", async (CmdDto c) =>
+        {
+            if (!MediaCommands.All.Contains(c.Cmd)) return Error(400, "bad_cmd", $"Không biết lệnh '{c.Cmd}'.");
+            await os.MediaAsync(c.Cmd);
+            return Results.NoContent();
+        });
+
+        app.MapPost("/v1/launch", (LaunchDto l) =>
+        {
+            var item = settings.Launch.FirstOrDefault(x => x.Id == l.Id);
+            if (item == null) return Error(404, "not_found", "Mục này không có trong danh sách của Hearth Agent.");
+            os.Launch(item);
+            return Results.NoContent();
+        });
+
+        app.MapPost("/v1/input/text", (TextDto t) =>
+        {
+            if (!settings.AllowInput) return Error(403, "disabled", "Điều khiển bàn phím đang tắt.");
+            os.TypeText(t.Text.Length > 2000 ? t.Text[..2000] : t.Text);
+            return Results.NoContent();
+        });
+
+        app.MapPost("/v1/input/keys", (KeysDto k) =>
+        {
+            if (!settings.AllowInput) return Error(403, "disabled", "Điều khiển bàn phím đang tắt.");
+            os.SendKeys(k.Combo);
+            return Results.NoContent();
+        });
+
+        app.MapGet("/v1/screen.jpg", (int? w, int? q) =>
+        {
+            if (!settings.AllowScreenPreview) return Error(403, "disabled", "Xem trước màn hình đang tắt trong Hearth Agent.");
+            return Results.Bytes(os.Screenshot(Math.Clamp(w ?? 960, 160, 1920), Math.Clamp(q ?? 60, 20, 90)), "image/jpeg");
+        });
+
+        app.MapGet("/v1/tailscale", async () => Results.Json(await os.TailscaleAsync(), Wire.Json));
+
+        app.Map("/v1/ws", async ctx =>
+        {
+            if (!ctx.WebSockets.IsWebSocketRequest) { ctx.Response.StatusCode = 400; return; }
+            using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
+            await RunSocket(ws, ctx.RequestAborted);
+        });
+    }
+
+    private InfoDto Info() => new(os.Hostname, os.OsName, Version, settings.AllowScreenPreview, settings.Launch.Select(l => new LaunchItemDto(l.Id, l.Name, l.Kind)).ToList());
+
+    // ---------- WebSocket ----------
+
+    private sealed class Client(WebSocket ws)
+    {
+        public readonly WebSocket Ws = ws;
+        public readonly SemaphoreSlim SendLock = new(1, 1);
+        public volatile int ScreenFps;
+    }
+
+    private readonly List<Client> _sockets = [];
+
+    private async Task Broadcast(string text)
+    {
+        Client[] all;
+        lock (_sockets) all = [.. _sockets];
+        foreach (var c in all) await Send(c, text);
+    }
+
+    private static async Task Send(Client c, string text) => await SendRaw(c, Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text);
+
+    private static async Task SendRaw(Client c, byte[] data, WebSocketMessageType type)
+    {
+        if (c.Ws.State != WebSocketState.Open) return;
+        await c.SendLock.WaitAsync();
+        try { await c.Ws.SendAsync(data, type, true, CancellationToken.None); }
+        catch (Exception) { /* the receive loop notices the closed socket */ }
+        finally { c.SendLock.Release(); }
+    }
+
+    private async Task RunSocket(WebSocket ws, CancellationToken aborted)
+    {
+        var c = new Client(ws);
+        lock (_sockets) _sockets.Add(c);
+        Interlocked.Increment(ref _clients);
+        ClientsChanged?.Invoke();
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(aborted);
+        try
+        {
+            await Send(c, Wire.Event("hello", new { hostname = os.Hostname, screenPreview = settings.AllowScreenPreview, version = Version }));
+            var pump = Task.Run(() => Pump(c, cts.Token));
+            var screen = Task.Run(() => ScreenLoop(c, cts.Token));
+            await Receive(c, cts.Token);
+            cts.Cancel();
+            await Task.WhenAll(pump.ContinueWith(_ => { }), screen.ContinueWith(_ => { }));
+        }
+        finally
+        {
+            lock (_sockets) _sockets.Remove(c);
+            Interlocked.Decrement(ref _clients);
+            ClientsChanged?.Invoke();
+        }
+    }
+
+    /** Pushes stats every 2 s and audio, media and the foreground app whenever they change. */
+    private async Task Pump(Client c, CancellationToken ct)
+    {
+        string? lastAudio = null, lastMedia = null, lastFg = null;
+        var tick = 0;
+        while (!ct.IsCancellationRequested && c.Ws.State == WebSocketState.Open)
+        {
+            try
+            {
+                if (tick % 2 == 0) await Send(c, Wire.Event("stats", os.ReadStats()));
+                var audio = Wire.Event("audio", os.ReadAudio());
+                if (audio != lastAudio) { await Send(c, audio); lastAudio = audio; }
+                var m = os.ReadMedia();
+                var media = m == null ? Wire.Event("media") : Wire.Event("media", m with { PositionSec = null });
+                if (media != lastMedia) { await Send(c, m == null ? media : Wire.Event("media", m)); lastMedia = media; }
+                var fg = Wire.Event("foreground", new { app = os.ForegroundApp() });
+                if (fg != lastFg) { await Send(c, fg); lastFg = fg; }
+            }
+            catch (Exception e) when (e is not OperationCanceledException) { Log($"Pump: {e.Message}"); }
+            tick++;
+            try { await Task.Delay(1000, ct); } catch (OperationCanceledException) { break; }
+        }
+    }
+
+    private async Task ScreenLoop(Client c, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested && c.Ws.State == WebSocketState.Open)
+        {
+            var fps = c.ScreenFps;
+            if (fps > 0 && settings.AllowScreenPreview)
+            {
+                try { await SendRaw(c, os.Screenshot(960, 55), WebSocketMessageType.Binary); }
+                catch (Exception e) when (e is not OperationCanceledException) { Log($"Screen: {e.Message}"); }
+                try { await Task.Delay(1000 / Math.Clamp(fps, 1, 2), ct); } catch (OperationCanceledException) { break; }
+            }
+            else
+            {
+                try { await Task.Delay(250, ct); } catch (OperationCanceledException) { break; }
+            }
+        }
+    }
+
+    private async Task Receive(Client c, CancellationToken ct)
+    {
+        var buf = new byte[8 * 1024];
+        while (c.Ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
+        {
+            WebSocketReceiveResult r;
+            using var ms = new MemoryStream();
+            try
+            {
+                do
+                {
+                    r = await c.Ws.ReceiveAsync(buf, ct);
+                    if (r.MessageType == WebSocketMessageType.Close) { await CloseQuietly(c.Ws); return; }
+                    ms.Write(buf, 0, r.Count);
+                    if (ms.Length > 64 * 1024) return;
+                } while (!r.EndOfMessage);
+            }
+            catch (Exception) { return; }
+            if (r.MessageType == WebSocketMessageType.Text) Handle(c, Encoding.UTF8.GetString(ms.ToArray()));
+        }
+    }
+
+    private static async Task CloseQuietly(WebSocket ws)
+    {
+        try { await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None); } catch { }
+    }
+
+    internal void Handle(object? client, string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var o = doc.RootElement;
+            float F(string n) => o.TryGetProperty(n, out var v) && v.TryGetSingle(out var f) ? f : 0f;
+            switch (o.GetProperty("t").GetString())
+            {
+                case "mouse" when settings.AllowInput: os.MouseMove(Math.Clamp(F("dx"), -500, 500), Math.Clamp(F("dy"), -500, 500)); break;
+                case "click" when settings.AllowInput:
+                    var b = o.TryGetProperty("button", out var bv) ? bv.GetString() ?? "left" : "left";
+                    os.Click(b is "left" or "right" or "middle" ? b : "left", o.TryGetProperty("double", out var d) && d.ValueKind == JsonValueKind.True);
+                    break;
+                case "scroll" when settings.AllowInput: os.Scroll(Math.Clamp(F("dy"), -50, 50)); break;
+                case "screen":
+                    if (client is Client c)
+                        c.ScreenFps = o.TryGetProperty("on", out var on) && on.ValueKind == JsonValueKind.True ? (int)Math.Clamp(F("fps"), 1, 2) : 0;
+                    break;
+            }
+        }
+        catch (Exception e) { Log($"Bad message: {e.Message}"); }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_app != null) { await _app.StopAsync(); await _app.DisposeAsync(); }
+    }
+}

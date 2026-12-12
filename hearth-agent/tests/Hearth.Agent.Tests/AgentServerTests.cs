@@ -1,0 +1,190 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using Hearth.Agent.Core;
+
+namespace Hearth.Agent.Tests;
+
+public sealed class AgentServerTests : IAsyncLifetime
+{
+    private readonly AgentSettings _settings = new();
+    private readonly FakeOsBridge _os = new();
+    private Pairing _pairing = null!;
+    private AgentServer _server = null!;
+    private HttpClient _http = null!;
+
+    public async Task InitializeAsync()
+    {
+        _pairing = new Pairing(_settings, () => { });
+        _server = new AgentServer(_settings, _pairing, _os, cert: null);
+        await _server.StartAsync(portOverride: 0, localhostOnly: true);
+        _http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{_server.Port}") };
+    }
+
+    public async Task DisposeAsync()
+    {
+        _http.Dispose();
+        await _server.DisposeAsync();
+    }
+
+    private async Task<string> PairAsync()
+    {
+        var res = await _http.PostAsJsonAsync("/v1/pair", new { code = _pairing.Code, deviceName = "Test tablet" });
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var body = await res.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("FAKE-PC", body.GetProperty("name").GetString());
+        return body.GetProperty("token").GetString()!;
+    }
+
+    [Fact]
+    public async Task Health_needs_no_token()
+    {
+        var body = await _http.GetFromJsonAsync<JsonElement>("/v1/health");
+        Assert.True(body.GetProperty("ok").GetBoolean());
+        Assert.Equal("FAKE-PC", body.GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task Wrong_code_is_refused_and_locks_after_five()
+    {
+        for (var i = 0; i < 5; i++)
+        {
+            var res = await _http.PostAsJsonAsync("/v1/pair", new { code = "xxxxxx", deviceName = "Bad" });
+            Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+            var err = await res.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("wrong_code", err.GetProperty("error").GetProperty("code").GetString());
+        }
+        var locked = await _http.PostAsJsonAsync("/v1/pair", new { code = _pairing.Code, deviceName = "Good" });
+        Assert.Equal((HttpStatusCode)429, locked.StatusCode);
+        Assert.Empty(_settings.Devices);
+    }
+
+    [Fact]
+    public async Task Right_code_pairs_once_and_rotates()
+    {
+        var code = _pairing.Code;
+        await PairAsync();
+        Assert.Single(_settings.Devices);
+        Assert.NotEqual(code, _pairing.Code);
+        var again = await _http.PostAsJsonAsync("/v1/pair", new { code, deviceName = "Again" });
+        Assert.Equal(HttpStatusCode.Forbidden, again.StatusCode);
+    }
+
+    [Fact]
+    public async Task Endpoints_need_a_valid_token()
+    {
+        var res = await _http.GetAsync("/v1/stats");
+        Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
+        _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "made-up");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _http.GetAsync("/v1/stats")).StatusCode);
+
+        _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await PairAsync());
+        var stats = await _http.GetFromJsonAsync<JsonElement>("/v1/stats");
+        Assert.Equal(23.5, stats.GetProperty("cpu").GetDouble(), 1);
+        Assert.Equal(32, stats.GetProperty("ramTotalGb").GetDouble(), 1);
+    }
+
+    [Fact]
+    public async Task Forgotten_tablet_loses_access()
+    {
+        var token = await PairAsync();
+        _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        Assert.Equal(HttpStatusCode.OK, (await _http.GetAsync("/v1/info")).StatusCode);
+        _pairing.Forget(Pairing.Hash(token));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _http.GetAsync("/v1/info")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Power_reaches_the_os_and_can_be_turned_off()
+    {
+        _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await PairAsync());
+        var ok = await _http.PostAsJsonAsync("/v1/power", new { action = "shutdown", delaySec = 30 });
+        Assert.Equal(HttpStatusCode.NoContent, ok.StatusCode);
+        Assert.Contains("power shutdown 30", _os.Calls);
+
+        var bad = await _http.PostAsJsonAsync("/v1/power", new { action = "format_c" });
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+
+        _settings.AllowPower = false;
+        var off = await _http.PostAsJsonAsync("/v1/power", new { action = "restart" });
+        Assert.Equal(HttpStatusCode.Forbidden, off.StatusCode);
+        Assert.DoesNotContain("power restart 0", _os.Calls);
+    }
+
+    [Fact]
+    public async Task Audio_media_keys_and_launch_work()
+    {
+        _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await PairAsync());
+        var audio = await (await _http.PostAsJsonAsync("/v1/audio", new { volume = 70 })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(70, audio.GetProperty("volume").GetInt32());
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.PostAsJsonAsync("/v1/media", new { cmd = "next" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.PostAsJsonAsync("/v1/input/keys", new { combo = "Win+D" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.PostAsJsonAsync("/v1/launch", new { id = "explorer" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.PostAsJsonAsync("/v1/launch", new { id = "cmd /c del" })).StatusCode);
+        Assert.Contains("media next", _os.Calls);
+        Assert.Contains("keys Win+D", _os.Calls);
+        Assert.Contains("launch explorer", _os.Calls);
+    }
+
+    [Fact]
+    public async Task Screen_preview_is_off_by_default()
+    {
+        _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await PairAsync());
+        Assert.Equal(HttpStatusCode.Forbidden, (await _http.GetAsync("/v1/screen.jpg")).StatusCode);
+    }
+
+    [Fact]
+    public async Task WebSocket_says_hello_and_takes_mouse_moves()
+    {
+        var token = await PairAsync();
+        using var ws = new ClientWebSocket();
+        ws.Options.SetRequestHeader("Authorization", $"Bearer {token}");
+        await ws.ConnectAsync(new Uri($"ws://127.0.0.1:{_server.Port}/v1/ws"), CancellationToken.None);
+
+        var buffer = new byte[16 * 1024];
+        var first = await ws.ReceiveAsync(buffer, new CancellationTokenSource(5000).Token);
+        var hello = JsonDocument.Parse(Encoding.UTF8.GetString(buffer, 0, first.Count)).RootElement;
+        Assert.Equal("hello", hello.GetProperty("t").GetString());
+        Assert.Equal("FAKE-PC", hello.GetProperty("hostname").GetString());
+
+        await ws.SendAsync(Encoding.UTF8.GetBytes("""{"t":"mouse","dx":5,"dy":-3}"""), WebSocketMessageType.Text, true, CancellationToken.None);
+        for (var i = 0; i < 50 && !_os.Calls.Contains("mouse 5 -3"); i++) await Task.Delay(50);
+        Assert.Contains("mouse 5 -3", _os.Calls);
+        await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "bye", CancellationToken.None);
+    }
+}
+
+public sealed class PairQrAndEspTests
+{
+    [Fact]
+    public void Qr_text_matches_what_the_tablet_parses()
+    {
+        var text = PairQr.Build("192.168.1.20", "100.101.102.103", 7710, "123456", "ab".PadRight(64, 'c'), "My PC");
+        Assert.Equal("hearth://pair?h=192.168.1.20&t=100.101.102.103&p=7710&c=123456&s=ab" + new string('c', 62) + "&n=My%20PC", text);
+        Assert.True(PairQr.IsTailscale(IPAddress.Parse("100.101.102.103")));
+        Assert.False(PairQr.IsTailscale(IPAddress.Parse("192.168.1.20")));
+    }
+
+    [Fact]
+    public async Task Esp_ping_gets_pong_and_shutdown_is_throttled()
+    {
+        var os = new FakeOsBridge();
+        using var listener = new LegacyEspListener(os, 0);
+        listener.Start();
+        using var esp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        var agent = new IPEndPoint(IPAddress.Loopback, listener.BoundPort);
+
+        await esp.SendAsync(Encoding.ASCII.GetBytes("PING_PC_STATUS"), agent);
+        var reply = await esp.ReceiveAsync(new CancellationTokenSource(3000).Token);
+        Assert.Equal("PONG", Encoding.ASCII.GetString(reply.Buffer));
+
+        for (var i = 0; i < 3; i++) await esp.SendAsync(Encoding.ASCII.GetBytes("SHUTDOWN_PC_NOW"), agent);
+        for (var i = 0; i < 40 && !os.Calls.Contains("power shutdown 5"); i++) await Task.Delay(50);
+        await Task.Delay(200);
+        Assert.Single(os.Calls, c => c == "power shutdown 5");
+    }
+}

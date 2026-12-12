@@ -1,0 +1,58 @@
+# Hearth Agent (Windows)
+
+A small tray app that lets the Hearth tablet control this PC: stats, volume, media, power, launching apps,
+keyboard and mouse, an optional screen preview, and Tailscale status.
+
+- One file: `HearthAgent.exe` (self-contained, no .NET install needed). Build it on GitHub Actions
+  (workflow **Build Hearth**, artifact `hearth-agent-win-x64`) or locally with
+  `dotnet publish src/Hearth.Agent -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish`.
+- Settings: `%APPDATA%\Hearth\agent.json`. Log: `%LOCALAPPDATA%\Hearth\agent.log`.
+- Certificate: `%LOCALAPPDATA%\Hearth\agent-cert.bin`, protected with Windows DPAPI (only your Windows user can open it).
+- Setup steps for the whole system are in [docs/SETUP.vi.md](../docs/SETUP.vi.md).
+
+## Security
+
+- HTTPS on port 7710 with a self-signed certificate. The tablet pins its SHA-256 fingerprint from the pairing QR.
+- Every route except `/v1/health` and `/v1/pair` needs `Authorization: Bearer <token>`.
+- Pairing codes are 6 digits, live 10 minutes or one pairing, and pause for a minute after 5 wrong tries.
+- Tokens are stored only as SHA-256 hashes. Remove a tablet from the tray menu → Tablet đã ghép.
+- The tablet can only launch items listed in `agent.json` (`launch`), never an arbitrary command.
+- Screen preview is off by default. Power and input can be turned off from the tray menu.
+
+## API (v1)
+
+| Method | Path | Body / query | Reply |
+|---|---|---|---|
+| GET | `/v1/health` | | `{ok, name, version}` |
+| POST | `/v1/pair` | `{code, deviceName}` | `{token, name}` |
+| GET | `/v1/info` | | `{hostname, os, version, screenPreview, launch[{id,name,kind}]}` |
+| GET | `/v1/stats` | | `{cpu, cpuTemp, gpu, gpuTemp, ramUsedGb, ramTotalGb, diskPercent, netDownKbps, netUpKbps, uptimeSec}` |
+| GET/POST | `/v1/audio` | `{volume?, muted?}` | `{volume, muted, device}` |
+| POST | `/v1/media` | `{cmd: play_pause\|next\|prev\|stop}` | 204 |
+| POST | `/v1/power` | `{action: shutdown\|restart\|sleep\|hibernate\|lock\|logoff\|monitor_off, delaySec}` | 204 |
+| POST | `/v1/launch` | `{id}` | 204 |
+| POST | `/v1/input/text` | `{text}` | 204 |
+| POST | `/v1/input/keys` | `{combo}` e.g. `Ctrl+Shift+Esc`, `Win+D`, `F5` | 204 |
+| GET | `/v1/screen.jpg` | `?w=960&q=60` | JPEG |
+| GET | `/v1/tailscale` | | `{running, peers[{name, ip, os, online, self, lastSeen}]}` |
+| WS | `/v1/ws` | | see below |
+
+Errors: `{"error": {"code": "...", "message": "..."}}` with a 4xx/5xx status.
+
+WebSocket messages are JSON with a `t` field.
+Agent → tablet: `hello`, `stats` (every 2 s), `audio`, `media`, `foreground`, `power`, plus binary JPEG frames while the screen is on.
+Tablet → agent: `mouse {dx,dy}`, `click {button,double}`, `scroll {dy}`, `screen {on,fps}`.
+
+Pairing QR text: `hearth://pair?h=<lan ip>&t=<tailscale ip>&p=7710&c=<code>&s=<sha256>&n=<pc name>`.
+There is no mDNS discovery: the QR carries both addresses.
+
+## Old ESP listener
+
+The ESP8266 sketch pings UDP 49999 with `PING_PC_STATUS` and sends `SHUTDOWN_PC_NOW` to turn the PC off.
+Tick **Trả lời ESP cũ (UDP 49999)** in the tray menu to have the agent answer it, then stop the old listener.
+That protocol has no password, so leave it off if the old listener still runs.
+
+## Tests
+
+`dotnet test tests/Hearth.Agent.Tests` runs the server against a fake Windows bridge (pairing, auth, power,
+audio, launch, WebSocket, QR text, ESP ping/pong).

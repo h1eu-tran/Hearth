@@ -1,0 +1,33 @@
+namespace Hearth.Agent.Core;
+
+/** Everything the agent needs from the operating system. Windows implements it for real; tests use [FakeOsBridge]. */
+public interface IOsBridge
+{
+    string Hostname { get; }
+    string OsName { get; }
+
+    StatsDto ReadStats();
+    AudioDto ReadAudio();
+    void SetAudio(int? volume, bool? muted);
+    MediaDto? ReadMedia();
+    Task MediaAsync(string cmd);
+    string? ForegroundApp();
+
+    /** Runs a power action. [delaySec] gives the user time to cancel on the PC. */
+    void Power(string action, int delaySec);
+
+    void Launch(LaunchItem item);
+    void TypeText(string text);
+    void SendKeys(string combo);
+    void MouseMove(float dx, float dy);
+    void Click(string button, bool doubleClick);
+    void Scroll(float dy);
+
+    /** A JPEG of the main screen scaled to [width] pixels wide. */
+    byte[] Screenshot(int width, int quality);
+
+    Task<TailscaleDto> TailscaleAsync();
+}
+
+/** A program, file, folder or link the tablet can open on the PC. Configured in agent.json, never sent by the tablet. */
+public sealed record LaunchItem(string Id, string Name, string Target, string Kind = "app", string? Args = null);

@@ -1,0 +1,54 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Hearth.Agent.Core;
+
+// Wire contract shared with the tablet (hearth-app/integrations/.../AgentClient.kt). Keep both sides in step.
+
+public sealed record HealthDto(bool Ok, string Name, string Version);
+public sealed record PairRequestDto(string Code, string DeviceName);
+public sealed record PairResponseDto(string Token, string Name);
+public sealed record LaunchItemDto(string Id, string Name, string Kind = "app");
+public sealed record InfoDto(string Hostname, string Os, string Version, bool ScreenPreview, IReadOnlyList<LaunchItemDto> Launch);
+public sealed record StatsDto(
+    float Cpu, float? CpuTemp, float? Gpu, float? GpuTemp,
+    float RamUsedGb, float RamTotalGb, float? DiskPercent,
+    float NetDownKbps, float NetUpKbps, long UptimeSec);
+public sealed record AudioDto(int Volume, bool Muted, string? Device);
+public sealed record AudioSetDto(int? Volume, bool? Muted);
+public sealed record MediaDto(string Title, string? Artist, string? App, bool Playing, int? PositionSec, int? DurationSec);
+public sealed record PowerDto(string Action, int DelaySec = 0);
+public sealed record CmdDto(string Cmd);
+public sealed record LaunchDto(string Id);
+public sealed record TextDto(string Text);
+public sealed record KeysDto(string Combo);
+public sealed record PeerDto(string Name, string Ip, string? Os, bool Online, bool Self = false, string? LastSeen = null);
+public sealed record TailscaleDto(bool Running, IReadOnlyList<PeerDto> Peers);
+public sealed record ErrorDto(ErrorBody Error);
+public sealed record ErrorBody(string Code, string Message);
+
+public static class Wire
+{
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    /** A WebSocket event: the payload's fields plus "t" naming the event. */
+    public static string Event(string type, object? payload = null)
+    {
+        var node = payload is null ? new System.Text.Json.Nodes.JsonObject() : JsonSerializer.SerializeToNode(payload, Json)!.AsObject();
+        node["t"] = type;
+        return node.ToJsonString(Json);
+    }
+}
+
+public static class PowerActions
+{
+    public static readonly string[] All = ["shutdown", "restart", "sleep", "hibernate", "lock", "logoff", "monitor_off"];
+}
+
+public static class MediaCommands
+{
+    public static readonly string[] All = ["play_pause", "next", "prev", "stop"];
+}
