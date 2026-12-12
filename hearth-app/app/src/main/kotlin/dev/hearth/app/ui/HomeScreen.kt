@@ -55,6 +55,7 @@ import dev.hearth.ui.components.IconBadge
 import dev.hearth.ui.components.IconButtonH
 import dev.hearth.ui.components.Meter
 import dev.hearth.ui.components.PageHeader
+import dev.hearth.ui.components.Sheet
 import dev.hearth.ui.components.Sparkline
 import dev.hearth.ui.components.Stat
 import dev.hearth.ui.components.StatusPill
@@ -522,7 +523,7 @@ private fun androidx.compose.foundation.layout.BoxScope.CustomizeSheet(open: Boo
     fun edit(f: (MutableList<MutableList<WidgetSlot>>) -> Unit) = scope.launch {
         g.config.update { c -> val p = c.home.pages.map { it.toMutableList() }.toMutableList(); f(p); c.copy(home = c.home.copy(pages = p)) }
     }
-    dev.hearth.ui.components.Sheet(open, { picking = null; onClose() }) {
+    Sheet(open, { picking = null; onClose() }) {
         Text(tr("Tùy chỉnh trang chủ", "Customize Home"), style = HearthType.Title)
         Text(tr("Mỗi trang có 3 cột × 2 hàng. Thẻ rộng chiếm 2 cột.", "Each page is 3 columns by 2 rows. Wide cards take 2 columns."), style = HearthType.Small)
         Spacer(Modifier.height(14.dp))
