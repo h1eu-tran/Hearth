@@ -152,15 +152,16 @@ class RealPcRepository(
             if (s.agent == Link.CONNECTED) continue
             val sources = pcCfg.powerSources
             var on: Boolean? = null
-            if (PowerSource.BLYNK_STATE in sources && blynk.hasToken()) {
+            // Free sources first. Blynk Free allows 30k messages a month, so it is asked only when nothing else can tell.
+            if (PowerSource.PLUG_WATTS in sources) on = plugWatts()?.let { it >= pcCfg.plugOnWatts }
+            if (on == null && PowerSource.PING in sources && atHome.value) pcCfg.lanIp?.let { ip -> on = Reach.hostUp(ip) }
+            if (on == null && PowerSource.BLYNK_STATE in sources && blynk.hasToken()) {
                 val gap = if (booting) 10_000L else pcCfg.blynkPollSec * 1000L
                 if (now() - lastBlynk >= gap) {
                     lastBlynk = now()
                     on = runCatching { blynk.read(pcCfg.blynkPowerPin) }.getOrNull()?.let { it == "1" }
                 }
             }
-            if (on == null && PowerSource.PLUG_WATTS in sources) on = plugWatts()?.let { it >= pcCfg.plugOnWatts }
-            if (on == null && PowerSource.PING in sources && atHome.value) pcCfg.lanIp?.let { ip -> on = Reach.hostUp(ip) }
             val w = plugWatts()?.toInt()
             _state.update { cur ->
                 val power = when {

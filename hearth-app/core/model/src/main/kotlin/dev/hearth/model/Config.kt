@@ -343,8 +343,8 @@ data class PcConfig(
     val wolPort: Int = 9,
     val powerSources: List<PowerSource> = listOf(PowerSource.AGENT, PowerSource.BLYNK_STATE, PowerSource.PLUG_WATTS, PowerSource.PING),
     val bootTimeoutSec: Int = 180,
-    /** Blynk Free allows 30k messages a month, so the state is read at most this often. */
-    val blynkPollSec: Int = 60,
+    /** Blynk Free allows 30k messages a month, so the state is read at most this often (every 2 minutes is about 22k a month). */
+    val blynkPollSec: Int = 120,
 )
 
 @Serializable

@@ -60,7 +60,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Pin sheet state for the kiosk exit and PIN change flows. */
-private enum class PinMode { EXIT, SET }
+private enum class PinMode { EXIT, SET, RELEASE }
 
 @Composable
 fun TabletScreen(onRestart: () -> Unit, activity: Activity?) {
@@ -298,7 +298,11 @@ private fun SecurityPage(onRestart: () -> Unit, activity: Activity?, askPin: (Pi
             SettingRow(tr("Mã PIN", "PIN"), if (hasPin) tr("Đã đặt", "Set") else tr("Chưa đặt: ai cũng thoát được", "Not set: anyone can leave")) {
                 HButton(if (hasPin) tr("Đổi", "Change") else tr("Đặt PIN", "Set PIN"), { askPin(PinMode.SET) }, compact = true, style = ButtonStyle.TONAL)
             }
-            if (owner && activity != null) HButton(tr("Thoát kiosk tạm thời", "Leave kiosk for now"), { askPin(PinMode.EXIT) }, icon = "log-out", style = ButtonStyle.GHOST)
+            if (owner && activity != null) {
+                HButton(tr("Thoát kiosk tạm thời", "Leave kiosk for now"), { askPin(PinMode.EXIT) }, icon = "log-out", style = ButtonStyle.GHOST)
+                Spacer(Modifier.height(8.dp))
+                HButton(tr("Gỡ kiosk hẳn (bỏ Device Owner)", "Remove kiosk (drop Device Owner)"), { askPin(PinMode.RELEASE) }, icon = "circle-x", style = ButtonStyle.DANGER, compact = true)
+            }
             Spacer(Modifier.weight(1f))
             CardHeader("sparkles", tr("Chế độ demo", "Demo mode"), HearthColors.Sky) {
                 Toggle(g.demo, { on ->
@@ -353,7 +357,7 @@ private fun BoxScope.PinSheet(mode: PinMode?, activity: Activity?, onClose: () -
     var entry by remember(mode) { mutableStateOf("") }
     Sheet(mode != null, onClose, maxWidth = 460.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (mode == PinMode.SET) tr("Mã PIN mới (4–8 số)", "New PIN (4–8 digits)") else tr("Nhập PIN để thoát kiosk", "Enter the PIN to leave kiosk"), style = HearthType.Title, modifier = Modifier.weight(1f))
+            Text(if (mode == PinMode.SET) tr("Mã PIN mới (4–8 số)", "New PIN (4–8 digits)") else if (mode == PinMode.RELEASE) tr("Nhập PIN để gỡ kiosk hẳn", "Enter the PIN to remove kiosk") else tr("Nhập PIN để thoát kiosk", "Enter the PIN to leave kiosk"), style = HearthType.Title, modifier = Modifier.weight(1f))
             IconButtonH("x", onClose, size = 42.dp)
         }
         Spacer(Modifier.height(14.dp))
@@ -369,7 +373,11 @@ private fun BoxScope.PinSheet(mode: PinMode?, activity: Activity?, onClose: () -
                                 if (mode == PinMode.SET) {
                                     if (entry.length in 4..8) { g.prefs.setPin(entry); ui.say(lang.t("Đã lưu PIN", "PIN saved"), Tone.GOOD); onClose() } else ui.say(lang.t("PIN cần 4 đến 8 số", "Use 4 to 8 digits"), Tone.WARN)
                                 } else {
-                                    if (g.prefs.checkPin(entry)) { runCatching { activity?.stopLockTask() }; onClose() } else { entry = ""; ui.say(lang.t("Sai PIN", "Wrong PIN"), Tone.BAD) }
+                                    if (g.prefs.checkPin(entry)) {
+                                        runCatching { activity?.stopLockTask() }
+                                        if (mode == PinMode.RELEASE) activity?.let { a -> Kiosk.release(a); ui.say(lang.t("Đã gỡ quyền Device Owner. Có thể gỡ app như bình thường.", "Device Owner removed. The app can be uninstalled normally."), Tone.GOOD) }
+                                        onClose()
+                                    } else { entry = ""; ui.say(lang.t("Sai PIN", "Wrong PIN"), Tone.BAD) }
                                 }
                             }
                             else -> if (entry.length < 8) entry += k

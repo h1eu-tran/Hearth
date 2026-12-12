@@ -85,4 +85,14 @@ object Kiosk {
             dpm.setLockTaskFeatures(admin(context), DevicePolicyManager.LOCK_TASK_FEATURE_NONE)
         }
     }
+
+    /** Gives up Device Owner, so the tablet works normally again and the app can be uninstalled. */
+    fun release(context: Context) {
+        if (!isOwner(context)) return
+        val dpm = context.getSystemService(DevicePolicyManager::class.java) ?: return
+        runCatching {
+            dpm.setLockTaskPackages(admin(context), emptyArray())
+            @Suppress("DEPRECATION") dpm.clearDeviceOwnerApp(context.packageName)
+        }
+    }
 }
