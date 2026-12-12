@@ -16,6 +16,16 @@ control-deck/
 
 ---
 
+## 0. Xem thử trên PC trước khi cài
+
+**Chế độ demo (không cần cài gì thêm ngoài Python):** chạy `preview_demo.bat` ở thư mục gốc. Trình duyệt mở `http://localhost:8000/?demo=1`, thông số PC và trạng thái thiết bị là dữ liệu giả, bấm nút chỉ hiện thông báo, không gửi lệnh đi đâu.
+
+**Xem đúng kích thước tablet:** trong Chrome bấm F12, rồi Ctrl+Shift+M (Device toolbar), chọn *Dimensions: Responsive* và nhập kích thước màn tablet theo chiều ngang (vd. 1280 × 800).
+
+**Sửa giao diện:** mọi thứ nằm trong `android/app/src/main/assets/www/` (`app.js`, `style.css`, `index.html`). Sửa xong bấm F5 là thấy. Bố cục mặc định nằm ở `DEFAULT_CONFIG` đầu file `app.js`; nếu đã sửa bố cục trong app (✏️) thì bản đó lưu trong trình duyệt, muốn về mặc định dùng ⚙️ → Mặc định.
+
+**Thử với PC thật:** chạy agent (mục 2), mở `http://localhost:8765/`, vào ⚙️ nhập `ws://localhost:8765/ws` và token trong `pc-agent/config.json`. Lúc đó các nút PC bấm thật.
+
 ## 1. Chọn kiến trúc (tóm tắt)
 
 | Phần | Hướng | Ưu | Nhược | Chi phí |

@@ -6,6 +6,7 @@
  */
 
 const STORE_KEY = 'controlDeck.config.v1';
+const DEMO = /[?&]demo(=1|=true)?(&|$)/.test(location.search);
 
 const DEFAULT_CONFIG = {
   version: 1,
@@ -197,7 +198,7 @@ function renderStatus() {
   const el = $('#status');
   el.innerHTML = '';
   const c = cfg.connections;
-  const configured = { pc: !!c.pc.url, ha: !!(c.ha.url && c.ha.token), blynk: !!c.blynk.token };
+  const configured = DEMO ? { pc: true, ha: true, blynk: true } : { pc: !!c.pc.url, ha: !!(c.ha.url && c.ha.token), blynk: !!c.blynk.token };
   for (const k of ['pc', 'ha', 'blynk']) {
     if (!configured[k]) continue;
     el.appendChild(h('span', { class: 'dot ' + statusMap[k], title: STATUS_LABEL[k] + ': ' + statusMap[k] }, STATUS_LABEL[k]));
@@ -441,10 +442,78 @@ const blynk = new BlynkClient();
 const currentPage = () => cfg.pages[curPage] || cfg.pages[0];
 
 function connectAll() {
+  if (DEMO) { startDemo(); return; }
   pc.configure(cfg.connections.pc);
   ha.configure(cfg.connections.ha);
   blynk.configure(cfg.connections.blynk);
   renderStatus();
+}
+
+/* ---------------- chế độ demo: mở index.html?demo=1 để xem giao diện với dữ liệu giả ---------------- */
+function startDemo() {
+  if (window.__demoTimer) return;
+  for (const k of ['pc', 'ha', 'blynk']) statusMap[k] = 'on';
+  pc.authed = true;
+  pc.actions = Object.keys({ chrome: 1, steam: 1, spotify: 1, explorer: 1, youtube: 1 });
+  let vol = 35;
+  pc.send = async (cmd) => {
+    await sleep(120);
+    if (cmd.action === 'volume') {
+      if (cmd.key === 'set') vol = Number(cmd.value);
+      else if (cmd.key === 'up') vol = Math.min(100, vol + 2);
+      else if (cmd.key === 'down') vol = Math.max(0, vol - 2);
+    }
+    toast('Demo PC: ' + Object.entries(cmd).map(([k, v]) => k + '=' + v).join(' '));
+    return { ok: true };
+  };
+  const seed = (it) => {
+    if (!it) return;
+    (it.steps || []).forEach(seed);
+    const e = it.stateEntity || it.entity;
+    if (!e || ha.states[e]) return;
+    const domain = e.split('.')[0];
+    let st = { entity_id: e, state: 'off', attributes: {} };
+    if (domain === 'sensor') st = { entity_id: e, state: String(it.max ? Math.round(it.max * 0.3) : 25), attributes: { unit_of_measurement: it.unit || '' } };
+    if (domain === 'fan') st = { entity_id: e, state: 'on', attributes: { percentage: 40 } };
+    if (domain === 'climate') st = { entity_id: e, state: 'cool', attributes: { temperature: 26 } };
+    if (domain === 'light') st = { entity_id: e, state: 'on', attributes: { brightness: 180 } };
+    if (domain === 'scene') st = { entity_id: e, state: '2026-01-01T00:00:00', attributes: {} };
+    ha.states[e] = st;
+  };
+  cfg.pages.forEach((p) => p.items.forEach(seed));
+  ha.authed = true;
+  ha.call = async (service, entity, data) => {
+    await sleep(120);
+    const s = ha.states[entity] || (ha.states[entity] = { entity_id: entity, state: 'off', attributes: {} });
+    const svc = String(service).split('.')[1];
+    if (svc === 'toggle') s.state = s.state === 'off' ? 'on' : 'off';
+    else if (svc === 'turn_on') { if (!entity.startsWith('scene.')) s.state = 'on'; }
+    else if (svc === 'turn_off') s.state = 'off';
+    Object.assign(s.attributes, data || {});
+    if (data && data.temperature != null) s.attributes.temperature = data.temperature;
+    s.attributes = Object.assign({}, s.attributes);
+    ha.states[entity] = Object.assign({}, s);
+    refreshLive();
+    toast('Demo HA: ' + service + ' ' + (entity || ''));
+  };
+  blynk.values = { v0: '1' };
+  blynk.update = async (pin, value) => { await sleep(120); blynk.values[String(pin).toLowerCase()] = String(value); refreshLive(); toast('Demo Blynk: ' + pin + '=' + value); };
+  blynk.poll = async () => {};
+  let t = 0;
+  const tick = () => {
+    t++;
+    const wave = (base, amp, sp) => Math.max(0, Math.min(100, base + amp * Math.sin(t / sp) + (Math.random() - 0.5) * amp * 0.4));
+    pc.stats = {
+      cpu: wave(28, 18, 4), ram: wave(57, 4, 9), ram_used: 9.1 * 1073741824, ram_total: 16 * 1073741824,
+      gpu: wave(45, 30, 6), gpu_temp: wave(62, 6, 8), vram: wave(40, 5, 10), disk: 61,
+      net_down: Math.abs(Math.sin(t / 5)) * 4.5 * 1048576, net_up: Math.abs(Math.cos(t / 7)) * 0.6 * 1048576, volume: vol
+    };
+    refreshLive();
+  };
+  tick();
+  window.__demoTimer = setInterval(tick, 1000);
+  renderStatus();
+  setTimeout(() => toast('Đang ở chế độ demo: dữ liệu giả, lệnh không gửi đi đâu cả'), 400);
 }
 
 /* ---------------- render ---------------- */
