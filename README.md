@@ -1,3 +1,17 @@
+# Hearth – bảng điều khiển PC + nhà thông minh cho tablet
+
+Repo này giờ chứa **Hearth**:
+
+- `hearth-app/`: app Android native (Kotlin, Jetpack Compose) cho tablet màn ngang.
+- `hearth-agent/`: agent Windows (.NET, chạy ở khay hệ thống) để tablet điều khiển PC.
+- `.github/workflows/build-hearth.yml`: CI build APK, chụp màn hình và build `HearthAgent.exe`.
+
+**Bắt đầu ở đây: [docs/SETUP.vi.md](docs/SETUP.vi.md)** – hướng dẫn từ xem thử bản demo đến cài thật (Oracle Cloud + Home Assistant + Tailscale + Tuya + Xiaomi + Blynk/ESP + agent PC + kiosk).
+
+Phần dưới là bản cũ "Control Deck" (giao diện web + agent Python), giữ lại để tham khảo.
+
+---
+
 # Control Deck – tablet điều khiển PC + smarthome
 
 App Android cho tablet (màn ngang, lưới nút tùy chỉnh kiểu Stream Deck / Flexbar / Xeneon Edge) gộp:
