@@ -65,9 +65,14 @@ private enum class PinMode { EXIT, SET, RELEASE }
 @Composable
 fun TabletScreen(onRestart: () -> Unit, activity: Activity?) {
     var pin by remember { mutableStateOf<PinMode?>(null) }
+    val shell = LocalShell.current
+    val pager = androidx.compose.foundation.pager.rememberPagerState(shell.tabletPage) { 5 }
+    androidx.compose.runtime.LaunchedEffect(pager.currentPage) { shell.tabletPage = pager.currentPage }
+    androidx.compose.runtime.LaunchedEffect(shell.tabletPage) { if (pager.currentPage != shell.tabletPage) pager.scrollToPage(shell.tabletPage) }
     Box(Modifier.fillMaxSize()) {
         HearthPager(
-            listOf(tr("Hiển thị", "Display"), tr("Kết nối", "Connections"), tr("Phòng & thiết bị", "Rooms & devices"), tr("PC & Blynk", "PC & Blynk"), tr("Bảo mật & sao lưu", "Security & backup")),
+            state = pager,
+            labels = listOf(tr("Hiển thị", "Display"), tr("Kết nối", "Connections"), tr("Phòng & thiết bị", "Rooms & devices"), tr("PC & Blynk", "PC & Blynk"), tr("Bảo mật & sao lưu", "Security & backup")),
             header = { ind -> PageHeader(tr("Cài đặt trên máy này", "Settings on this tablet"), tr("Tablet", "Tablet"), Modifier.padding(bottom = 18.dp)) { ind() } },
         ) { p ->
             when (p) {

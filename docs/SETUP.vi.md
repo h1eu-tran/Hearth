@@ -301,13 +301,17 @@ Vào **Tablet → Kết nối**:
 
 ## 10. Thêm phòng và thiết bị
 
-Vào **Tablet → Phòng & thiết bị**:
+Vào **Tablet → Phòng & thiết bị** (hoặc ở tab **Phòng** bấm **Sửa phòng**). Trang có 3 cột:
 
-1. Gõ tên phòng (ví dụ "Phòng ngủ") → **Thêm**. Lặp lại cho các phòng khác.
-2. Chọn phòng ở hàng chip phía trên.
-3. Bên phải bấm **Tải danh sách**: hiện mọi đèn, công tắc, quạt, máy lọc, điều hòa, cảm biến, cảnh mà HA có. App tự đoán loại ô (đèn, dây LED, quạt, máy lọc khí…).
-4. Bấm **Thêm** cạnh từng thiết bị để đưa vào phòng đang chọn.
-5. Ở danh sách bên trái: ⭐ để hiện thiết bị ở **Trang chủ**, ✕ để gỡ khỏi phòng (thiết bị trong HA không bị ảnh hưởng).
+1. **Phòng**: bấm **Phòng mới**, gõ tên, chọn biểu tượng, **Lưu**. Mỗi phòng có:
+   - mũi tên ▲▼ để đổi thứ tự (thứ tự này là thứ tự các trang ở tab Phòng),
+   - ✏ để đổi tên và biểu tượng,
+   - 🗑 để xóa. Thiết bị trong phòng bị xóa được chuyển sang phòng liền trên; nếu là phòng cuối cùng thì các ô bị gỡ khỏi tablet (thiết bị trong HA không sao).
+2. **Thiết bị trong phòng**: chạm một phòng ở cột 1 để xem. Mỗi thiết bị có ⭐ (hiện ở **Trang chủ**), → (chuyển sang phòng khác) và ✕ (gỡ khỏi tablet).
+3. **Thêm từ Home Assistant**: bấm **Tải danh sách** để thấy mọi đèn, công tắc, quạt, máy lọc, điều hòa, cảm biến, cảnh mà HA có. App tự đoán loại ô. Bấm **Thêm** để đưa vào phòng đang chọn.
+
+Chỉ có 1 phòng cũng được: tab Phòng hiện thẳng phòng đó, không có thanh chọn trang.
+Phòng và thiết bị được lưu trong cấu hình của app và nằm trong file sao lưu.
 
 Mẹo: đặt tên thiết bị gọn trong HA (Settings → Devices → chọn thiết bị → ✏) trước khi thêm, vì Hearth lấy tên từ HA.
 

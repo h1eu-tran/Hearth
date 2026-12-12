@@ -113,7 +113,13 @@ class ShellState {
     var deviceSheet by mutableStateOf<String?>(null)
     var confirm by mutableStateOf<ConfirmRequest?>(null)
     var roomPage by mutableStateOf<String?>(null)
+    /** Which page of Tablet settings is open, so other screens can jump to Rooms & devices. */
+    var tabletPage by mutableStateOf(0)
+
+    fun openRoomEditor() { tabletPage = TABLET_ROOMS_PAGE; section = Section.TABLET }
 }
+
+const val TABLET_ROOMS_PAGE = 2
 
 val LocalShell = staticCompositionLocalOf<ShellState> { error("No shell") }
 

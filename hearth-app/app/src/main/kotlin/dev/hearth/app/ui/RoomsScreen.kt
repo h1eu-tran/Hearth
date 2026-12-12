@@ -73,7 +73,7 @@ fun RoomsScreen() {
     val rooms = cfg.rooms
     if (rooms.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Unreachable(tr("Chưa có phòng nào", "No rooms yet"), tr("Thêm phòng và thiết bị ở Tablet → Phòng & thiết bị.", "Add rooms and devices in Tablet → Rooms & devices."), tr("Mở Tablet", "Open Tablet"), { shell.section = Section.TABLET }, icon = "sofa")
+            Unreachable(tr("Chưa có phòng nào", "No rooms yet"), tr("Thêm phòng và thiết bị ở Tablet → Phòng & thiết bị.", "Add rooms and devices in Tablet → Rooms & devices."), tr("Tạo phòng", "Create a room"), { shell.openRoomEditor() }, icon = "sofa")
         }
         return
     }
@@ -84,8 +84,9 @@ fun RoomsScreen() {
         rooms.map { it.name }, state = state,
         header = { ind ->
             PageHeader(tr("Phòng · Home Assistant ${link.label(lang).lowercase()}", "Rooms · Home Assistant ${link.label(lang).lowercase()}"), rooms.getOrNull(state.currentPage)?.name.orEmpty(), Modifier.padding(bottom = 18.dp)) {
-                ind()
+                if (rooms.size > 1) ind()
                 RoomAllOff(rooms.getOrNull(state.currentPage)?.id)
+                HButton(tr("Sửa phòng", "Edit rooms"), { shell.roomPage = rooms.getOrNull(state.currentPage)?.id; shell.openRoomEditor() }, icon = "pencil", compact = true, style = ButtonStyle.GHOST)
             }
         },
     ) { p -> RoomPage(rooms[p].id) }
@@ -110,7 +111,14 @@ private fun RoomAllOff(roomId: String?) {
 private fun RoomPage(roomId: String) {
     val g = LocalGraph.current
     val cfg by g.config.config.state()
+    val shell = LocalShell.current
     val list = cfg.devicesIn(roomId)
+    if (list.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Unreachable(tr("Phòng này chưa có thiết bị", "No devices in this room yet"), tr("Thêm đèn, quạt, điều hòa… từ Home Assistant.", "Add lights, fans, ACs and more from Home Assistant."), tr("Thêm thiết bị", "Add devices"), { shell.roomPage = roomId; shell.openRoomEditor() }, icon = "layout-grid")
+        }
+        return
+    }
     LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(HearthDims.Gap), verticalArrangement = Arrangement.spacedBy(HearthDims.Gap)) {
         items(list, key = { it.id }) { d -> DeviceTile(d, Modifier.height(168.dp)) }
     }
