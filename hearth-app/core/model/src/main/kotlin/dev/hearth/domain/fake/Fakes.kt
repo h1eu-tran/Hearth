@@ -117,6 +117,8 @@ class FakePcRepository(
             gpuHistory = List(40) { Random.nextFloat() * 6 + 4 },
             lastSeenMs = System.currentTimeMillis(),
             screenPreviewAllowed = true,
+            stats = if (startOn) PcStats(18f, 44f, 7f, 37f, 14f, 32f, 62f, 3200f, 400f, 3600L * 5 + 1234) else null,
+            powerDrawW = if (startOn) 128 else 2,
         ),
     )
     override val state = _state.asStateFlow()
@@ -159,7 +161,7 @@ class FakePcRepository(
 
     override suspend fun powerOn(): Result<Unit> {
         if (_state.value.power == PcPower.ON) return Result.success(Unit)
-        val labels = listOf("Gửi lệnh bật qua Blynk V0", "ESP gửi Wake-on-LAN", "Windows đang khởi động", "Agent Hearth đã kết nối")
+        val labels = listOf("Gửi lệnh bật qua Blynk V0", "Gửi Wake-on-LAN từ ESP", "Khởi động Windows", "Nối agent Hearth")
         fun steps(done: Int, detail: String? = null) = labels.mapIndexed { i, l ->
             BootStep(l, when { i < done -> StepStatus.DONE; i == done -> StepStatus.RUNNING; else -> StepStatus.PENDING }, if (i == done - 1) detail else null)
         }
@@ -181,7 +183,7 @@ class FakePcRepository(
                 _state.update { it.copy(power = PcPower.SHUTTING_DOWN, agent = Link.OFFLINE) }
                 scope.launch {
                     delay(3000)
-                    _state.update { it.copy(power = PcPower.OFF, stats = null, media = it.media?.copy(playing = false)) }
+                    _state.update { it.copy(power = PcPower.OFF, stats = null, powerDrawW = 2, media = it.media?.copy(playing = false)) }
                     if (action == AgentPowerAction.RESTART) { delay(1200); powerOn() }
                 }
             }

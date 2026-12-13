@@ -1,5 +1,25 @@
 package dev.hearth.app.ui
 
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import dev.hearth.model.HearthConfig
+import dev.hearth.model.Route
+import dev.hearth.model.PcState
+import dev.hearth.model.StepStatus
+import dev.hearth.model.Tint
+import dev.hearth.model.Trigger
+import dev.hearth.ui.components.PcHearth
+import dev.hearth.ui.theme.HearthColors
+import dev.hearth.ui.theme.LocalReduceMotion
+import dev.hearth.domain.SunCalc
+import dev.hearth.model.Schedule
+import dev.hearth.model.SunEvent
+import java.time.LocalDate
+import java.time.LocalDateTime
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -34,19 +54,60 @@ fun <T> StateFlow<T>.state(): State<T> = collectAsStateWithLifecycle()
 
 /** Runs work off the UI thread and shows a toast when it fails, or a success message if given. */
 class Ui(val scope: CoroutineScope, val toast: ToastState, private val lang: () -> Language) {
-    fun run(success: String? = null, block: suspend () -> Result<*>) {
+    fun run(success: String? = null, undo: (suspend () -> Unit)? = null, block: suspend () -> Result<*>) {
         scope.launch {
             val r = runCatching { block() }.getOrElse { Result.failure<Unit>(it) }
-            r.onSuccess { if (success != null) toast.show(success, Tone.GOOD) }
+            r.onSuccess { if (success != null) say(success, Tone.GOOD, undo) }
                 .onFailure { toast.show(it.message ?: lang().t("Có lỗi xảy ra", "Something went wrong"), Tone.BAD) }
         }
     }
-    fun say(text: String, tone: Tone = Tone.NEUTRAL) = toast.show(text, tone)
+
+    fun say(text: String, tone: Tone = Tone.NEUTRAL, undo: (suspend () -> Unit)? = null) =
+        if (undo == null) toast.show(text, tone) else toast.show(text, tone, lang().t("Hoàn tác", "Undo")) { scope.launch { undo() } }
+}
+
+/** Changes the configuration and offers Undo. [undo] reverses only this change, so anything edited since then stays. */
+fun Ui.change(g: AppGraph, text: String, undo: (HearthConfig) -> HearthConfig, change: (HearthConfig) -> HearthConfig) {
+    g.scope.launchUpdate(g, change)
+    say(text, Tone.NEUTRAL) { g.config.update(undo) }
+}
+
+/** Puts a removed item back where it was, unless it's already there. */
+fun <T> List<T>.putBack(item: T, index: Int): List<T> =
+    if (item in this) this else toMutableList().also { it.add(index.coerceIn(0, size), item) }
+
+/** Runs a config change on the graph scope. */
+fun CoroutineScope.launchUpdate(g: AppGraph, change: (HearthConfig) -> HearthConfig) {
+    launch { g.config.update(change) }
+}
+
+/** A pager whose page the shell remembers, so other screens and the palette can jump straight to a page. */
+@Composable
+fun rememberSectionPager(section: Section, count: Int): PagerState {
+    val shell = LocalShell.current
+    val state = rememberPagerState((shell.pages[section] ?: 0).coerceIn(0, (count - 1).coerceAtLeast(0))) { count }
+    LaunchedEffect(state.settledPage) { shell.pages[section] = state.settledPage }
+    val want = shell.pages[section]
+    val reduce = LocalReduceMotion.current
+    // Also waits for the page itself: a new button can ask for a page that only exists a moment later.
+    LaunchedEffect(want, count) {
+        if (want != null && want != state.settledPage && want < count) { if (reduce) state.scrollToPage(want) else state.animateScrollToPage(want) }
+    }
+    return state
 }
 
 private val hm = DateTimeFormatter.ofPattern("HH:mm")
 private val hma = DateTimeFormatter.ofPattern("h:mm a")
 fun clock(ms: Long, use24h: Boolean = true): String = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(if (use24h) hm else hma)
+/** A past moment: the time alone for today, with its day before that. */
+fun pastClock(ms: Long, lang: Language, use24h: Boolean = true, today: LocalDate = LocalDate.now()): String {
+    val day = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate()
+    return when (day) {
+        today -> clock(ms, use24h)
+        today.minusDays(1) -> lang.t("Hôm qua ", "Yesterday ") + clock(ms, use24h)
+        else -> "${day.dayOfMonth}/${day.monthValue} " + clock(ms, use24h)
+    }
+}
 fun minuteLabel(m: Int): String = "%02d:%02d".format(m / 60, m % 60)
 
 fun ago(ms: Long, lang: Language, now: Long = System.currentTimeMillis()): String {
@@ -118,22 +179,129 @@ fun deviceSub(type: DeviceType, s: DeviceState?, lang: Language): String {
     if (!s.available) return lang.t("Không phản hồi", "Unavailable")
     return when (type) {
         DeviceType.LIGHT, DeviceType.STRIP -> if (s.on) (s.brightness?.let { "$it%" } ?: lang.t("Bật", "On")) else lang.t("Tắt", "Off")
-        DeviceType.FAN, DeviceType.PURIFIER -> if (s.on) listOfNotNull(s.speed?.let { "$it%" }, s.mode, s.pm25?.let { "PM2.5 $it" }).joinToString(" · ").ifEmpty { lang.t("Bật", "On") } else lang.t("Tắt", "Off")
+        DeviceType.FAN, DeviceType.PURIFIER -> if (s.on) listOfNotNull(s.speed?.let { "$it%" }, s.mode, s.pm25?.let { "PM2.5 $it" }).joinToString(", ").ifEmpty { lang.t("Bật", "On") } else lang.t("Tắt", "Off")
         DeviceType.PLUG -> if (s.on) (s.powerW?.let { "${it.toInt()} W" } ?: lang.t("Bật", "On")) else lang.t("Tắt", "Off")
-        DeviceType.CLIMATE -> listOfNotNull(s.currentTempC?.let { "%.0f°".format(it) }, s.humidity?.let { "$it%" }).joinToString(" · ").ifEmpty { if (s.on) lang.t("Bật", "On") else lang.t("Tắt", "Off") }
+        // What it's set to comes first; the room's own temperature is named, so the two can't be confused.
+        DeviceType.CLIMATE -> listOfNotNull(
+            if (!s.on) lang.t("Tắt", "Off") else s.targetTempC?.let { "%.0f°".format(it) } ?: lang.t("Bật", "On"),
+            s.currentTempC?.let { lang.t("phòng %.0f°", "room %.0f°").format(it) },
+        ).joinToString(", ")
         DeviceType.CAMERA -> if (s.personDetected) lang.t("Có người", "Person") else lang.t("Trực tuyến", "Live")
-        DeviceType.SENSOR -> listOfNotNull(s.currentTempC?.let { "%.1f°".format(it) }, s.humidity?.let { "$it%" }).joinToString(" · ").ifEmpty { "—" }
+        DeviceType.SENSOR -> listOfNotNull(s.currentTempC?.let { "%.1f°".format(it) }, s.humidity?.let { "$it%" }).joinToString(", ").ifEmpty { "—" }
         DeviceType.SCENE_BUTTON -> lang.t("Điều khiển IR", "IR remote")
     }
 }
 
-/** Tile glow colour: a light shows its real colour, everything else mint. */
-fun glowFor(s: DeviceState?): androidx.compose.ui.graphics.Color {
-    val rgb = s?.colorRgb
-    if (rgb != null) return androidx.compose.ui.graphics.Color(0xFF000000.toInt() or rgb)
-    val k = s?.colorTempK
-    if (k != null) return if (k < 3500) dev.hearth.ui.theme.HearthColors.Amber else androidx.compose.ui.graphics.Color(0xFFF4F1E8)
-    return dev.hearth.ui.theme.HearthColors.Mint
+/** A light shows its real colour; everything else uses the colour of what it does. */
+fun deviceTint(type: DeviceType, s: DeviceState?): Color? = when (type) {
+    DeviceType.LIGHT, DeviceType.STRIP -> s?.colorRgb?.let { Color(0xFF000000.toInt() or it) } ?: if ((s?.colorTempK ?: 0) >= 4800) Color(0xFFF4F1E8) else HearthColors.Amber
+    DeviceType.CLIMATE, DeviceType.FAN, DeviceType.PURIFIER, DeviceType.SCENE_BUTTON -> HearthColors.Sky
+    DeviceType.PLUG -> HearthColors.Mint
+    DeviceType.CAMERA, DeviceType.SENSOR -> null
 }
 
 fun isToggleable(t: DeviceType) = t != DeviceType.SENSOR && t != DeviceType.CAMERA && t != DeviceType.SCENE_BUTTON
+
+// ---------- The PC, described one way everywhere ----------
+
+/** Why PC controls can't be used right now, or null when they can. */
+fun PcState.blocked(lang: Language): String? = when {
+    power == PcPower.ON && agent == Link.CONNECTED -> null
+    power == PcPower.ON -> lang.t("PC đang bật nhưng chưa nối được agent", "The PC is on, but its agent isn't connected")
+    power == PcPower.BOOTING -> lang.t("PC đang khởi động", "The PC is starting")
+    power == PcPower.SHUTTING_DOWN -> lang.t("PC đang tắt máy", "The PC is shutting down")
+    power == PcPower.SLEEPING -> lang.t("PC đang ngủ", "The PC is asleep")
+    power == PcPower.OFF -> lang.t("PC đang tắt", "The PC is off")
+    else -> lang.t("Chưa biết PC đang bật hay tắt", "Can't tell whether the PC is on")
+}
+
+/** One sentence under the PC's state: what it's doing, or what to do about it. */
+fun PcState.sentence(lang: Language): String = when (power) {
+    PcPower.ON -> when {
+        agent != Link.CONNECTED -> lang.t("Chưa nối được agent nên chưa có số liệu.", "The agent isn't connected, so there are no readings.")
+        stats == null -> lang.t("Đang chờ số liệu đầu tiên…", "Waiting for the first readings…")
+        foreground != null -> lang.t("Đang dùng $foreground", "Using $foreground")
+        else -> if (route == Route.TAILSCALE) lang.t("Kết nối qua Tailscale", "Connected over Tailscale") else lang.t("Kết nối qua mạng nhà", "Connected at home")
+    }
+    PcPower.OFF -> lastSeenMs?.let { lang.t("Lần cuối thấy bật: ${ago(it, lang)}", "Last seen on ${ago(it, lang)}") } ?: lang.t("Sẵn sàng bật từ xa.", "Ready to turn on from here.")
+    PcPower.SLEEPING -> lang.t("Bật lại để dùng tiếp việc đang mở.", "Wake it to pick up where you left off.")
+    PcPower.BOOTING -> bootSteps.firstOrNull { it.status == StepStatus.RUNNING }?.label ?: lang.t("Thường mất dưới 1 phút.", "Usually under a minute.")
+    PcPower.SHUTTING_DOWN -> lang.t("Chờ Windows đóng ứng dụng…", "Waiting for Windows to close apps…")
+    PcPower.UNKNOWN -> lang.t("Chưa nhận được tín hiệu nào từ PC.", "Nothing heard from the PC yet.")
+}
+
+/** The light behind the monitor: the real colour of the LED strip in the PC's room, when it's on. */
+@Composable
+private fun deskBacklight(): Color? {
+    val g = LocalGraph.current
+    val cfg by g.config.config.state()
+    val devices by g.home.devices.state()
+    val room = cfg.rooms.firstOrNull { it.icon == "monitor" } ?: return null
+    val strip = cfg.devicesIn(room.id).firstOrNull { it.type == DeviceType.STRIP } ?: return null
+    val s = devices[strip.id]?.takeIf { it.on && it.available } ?: return null
+    return deviceTint(strip.type, s)
+}
+
+/** [PcHearth] fed with live readings. */
+@Composable
+fun LivePc(modifier: Modifier = Modifier) {
+    val g = LocalGraph.current
+    val lang = LocalLang.current
+    val pc by g.pc.state.state()
+    val st = pc.stats
+    PcHearth(
+        pc.power, "PC, ${pc.power.label(lang)}", modifier,
+        load = maxOf(st?.cpuPercent ?: 0f, st?.gpuPercent ?: 0f) / 100f,
+        tempC = listOfNotNull(st?.cpuTempC, st?.gpuTempC).maxOrNull(),
+        backlight = deskBacklight(),
+        signal = pc.power != PcPower.UNKNOWN,
+    )
+}
+
+// ---------- Schedules ----------
+
+data class Upcoming(val at: LocalDateTime, val name: String, val icon: String, val tint: Tint?) {
+    val minute get() = at.hour * 60 + at.minute
+}
+
+/** Everything that runs by the clock or the sun in the next seven days, soonest first. */
+fun upcoming(cfg: HearthConfig, now: LocalDateTime = LocalDateTime.now()): List<Upcoming> = buildList {
+    for (n in 0L..6L) {
+        val day = now.toLocalDate().plusDays(n)
+        val sun by lazy { SunCalc.times(day, cfg.connections.latitude, cfg.connections.longitude, ZoneId.systemDefault()) }
+        fun sunAt(e: SunEvent, offset: Int) = sun?.let { (if (e == SunEvent.SUNRISE) it.first else it.second).plusMinutes(offset.toLong()) }
+        fun minuteAt(m: Int) = day.atStartOfDay().plusMinutes(m.toLong())
+        cfg.scenes.forEach { s ->
+            val sch = s.schedule?.takeIf { it.enabled && day.dayOfWeek.value in it.days } ?: return@forEach
+            val e = sch.sun
+            (if (e != null) sunAt(e, sch.sunOffsetMin) else minuteAt(sch.minuteOfDay))?.let { add(Upcoming(it, s.name, s.icon, s.tint)) }
+        }
+        cfg.automations.filter { it.enabled }.forEach { a ->
+            when (val t = a.trigger) {
+                is Trigger.Time -> if (day.dayOfWeek.value in t.days) add(Upcoming(minuteAt(t.minuteOfDay), a.name, "timer", null))
+                is Trigger.Sun -> sunAt(t.event, t.offsetMin)?.let { add(Upcoming(it, a.name, if (t.event == SunEvent.SUNSET) "sunset" else "sunrise", null)) }
+                else -> Unit
+            }
+        }
+    }
+}.filter { it.at > now }.sortedBy { it.at }
+
+fun dayShort(d: Int, lang: Language) = if (lang == Language.VI) listOf("T2", "T3", "T4", "T5", "T6", "T7", "CN")[d - 1] else listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[d - 1]
+
+/** "08:30, ngày thường", or null when nothing is scheduled. */
+fun scheduleText(s: Schedule?, lang: Language): String? {
+    if (s == null || !s.enabled) return null
+    val time = when (s.sun) {
+        SunEvent.SUNRISE -> lang.t("Bình minh", "Sunrise")
+        SunEvent.SUNSET -> lang.t("Hoàng hôn", "Sunset")
+        null -> minuteLabel(s.minuteOfDay)
+    } + if (s.sun != null && s.sunOffsetMin != 0) " ${if (s.sunOffsetMin > 0) "+" else "−"}${kotlin.math.abs(s.sunOffsetMin)}′" else ""
+    val days = when {
+        s.days.isEmpty() -> lang.t("chưa chọn ngày", "no days picked")
+        s.days.size == 7 -> lang.t("mỗi ngày", "every day")
+        s.days == setOf(1, 2, 3, 4, 5) -> lang.t("ngày thường", "weekdays")
+        s.days == setOf(6, 7) -> lang.t("cuối tuần", "weekends")
+        else -> s.days.sorted().joinToString(" ") { dayShort(it, lang) }
+    }
+    return "$time, $days"
+}

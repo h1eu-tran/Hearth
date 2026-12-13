@@ -1,5 +1,8 @@
 package dev.hearth.domain
 
+import dev.hearth.model.WidgetSlot
+import dev.hearth.model.WidgetKind
+import dev.hearth.model.HomeLayout
 import dev.hearth.model.ActionAuth
 import dev.hearth.model.AlertLevel
 import dev.hearth.model.Automation
@@ -63,18 +66,18 @@ object DemoConfig {
             Device("garage_cam", "Camera nhà xe", "outside", DeviceType.CAMERA, ha("camera.garage")),
         )
         val launch = listOf(
-            LaunchItem("vscode", "VS Code", LaunchKind.APP, "code", Tint.SKY),
-            LaunchItem("steam", "Steam", LaunchKind.APP, "gamepad", Tint.SKY),
-            LaunchItem("chrome", "Chrome", LaunchKind.APP, "globe", Tint.AMBER),
-            LaunchItem("spotify", "Spotify", LaunchKind.APP, "music", Tint.MINT),
+            LaunchItem("vscode", "VS Code", LaunchKind.APP, "code", Tint.SKY, pinned = true),
+            LaunchItem("steam", "Steam", LaunchKind.APP, "gamepad", Tint.SKY, pinned = true),
+            LaunchItem("chrome", "Chrome", LaunchKind.APP, "globe", Tint.SKY),
+            LaunchItem("spotify", "Spotify", LaunchKind.APP, "music", Tint.MINT, pinned = true),
             LaunchItem("discord", "Discord", LaunchKind.APP, "message", Tint.SKY),
-            LaunchItem("obs", "OBS Studio", LaunchKind.APP, "video", Tint.ROSE),
+            LaunchItem("obs", "OBS Studio", LaunchKind.APP, "video", Tint.SKY),
             LaunchItem("terminal", "Terminal", LaunchKind.APP, "terminal", Tint.MINT),
             LaunchItem("notion", "Notion", LaunchKind.APP, "file-text", Tint.SKY),
-            LaunchItem("youtube", "YouTube", LaunchKind.URL, "play", Tint.ROSE),
+            LaunchItem("youtube", "YouTube", LaunchKind.URL, "play", Tint.SKY),
             LaunchItem("github", "GitHub", LaunchKind.URL, "git-branch", Tint.SKY),
             LaunchItem("ha_dash", "HA dashboard", LaunchKind.URL, "home", Tint.SKY),
-            LaunchItem("n8n_ui", "n8n editor", LaunchKind.URL, "workflow", Tint.ROSE),
+            LaunchItem("n8n_ui", "n8n editor", LaunchKind.URL, "workflow", Tint.MINT, pinned = true),
             LaunchItem("dev_env", "start-dev-env.ps1", LaunchKind.SCRIPT, "terminal", Tint.AMBER),
             LaunchItem("backup_photos", "backup-photos.ps1", LaunchKind.SCRIPT, "upload", Tint.AMBER),
             LaunchItem("clean_temp", "clean-temp.bat", LaunchKind.SCRIPT, "trash", Tint.AMBER),
@@ -89,7 +92,7 @@ object DemoConfig {
                 Step.OpenOnPc("vscode"), Step.OpenOnPc("chrome"),
                 Step.PcVolume(30),
             ), Schedule(true, 8 * 60 + 30, weekdays)),
-            Scene("game", "Chơi game", "gamepad", Tint.ROSE, listOf(
+            Scene("game", "Chơi game", "gamepad", Tint.MINT, listOf(
                 Step.PcPower(PcPowerAction.ON),
                 Step.DeviceSet("desk_lamp", DeviceCommand.Power(false)),
                 Step.DeviceSet("desk_strip", DeviceCommand.Effect("Rainbow")),
@@ -123,8 +126,6 @@ object DemoConfig {
             )),
         )
         val automations = listOf(
-            Automation("a_night", "Đi ngủ lúc 23:30", trigger = Trigger.Time(23 * 60 + 30), action = AutomationAction.RunScene("night")),
-            Automation("a_work", "Làm việc ngày thường", trigger = Trigger.Time(8 * 60 + 30, weekdays), action = AutomationAction.RunScene("work")),
             Automation("a_porch", "Bật đèn cổng khi hoàng hôn", trigger = Trigger.Sun(SunEvent.SUNSET),
                 action = AutomationAction.RunSteps(listOf(Step.DeviceSet("porch", DeviceCommand.Power(true))))),
             Automation("a_service", "Báo khi dịch vụ sập", trigger = Trigger.ServiceDown("jellyfin"),
@@ -138,7 +139,7 @@ object DemoConfig {
             CustomAction("backup_now", "Sao lưu ngay", "upload", Tint.SKY, HttpMethod.POST, "https://n8n.home.lan/webhook/backup-run",
                 mapOf("Content-Type" to "application/json"), ActionAuth.Bearer(SecretRef("n8n_secret")),
                 "{\n  \"target\": \"nas-01\",\n  \"mode\": \"incremental\"\n}", Confirm.ASK, "Đã bắt đầu sao lưu", "n8n không phản hồi", setOf(Requirement.INTERNET)),
-            CustomAction("restart_jellyfin", "Khởi động lại Jellyfin", "rotate-ccw", Tint.ROSE, HttpMethod.POST,
+            CustomAction("restart_jellyfin", "Khởi động lại Jellyfin", "rotate-ccw", Tint.AMBER, HttpMethod.POST,
                 "http://nas-01:9000/api/endpoints/1/docker/containers/jellyfin/restart", emptyMap(),
                 ActionAuth.ApiKeyHeader("X-API-Key", SecretRef("portainer_key")), null, Confirm.HOLD_1S,
                 "Jellyfin đang khởi động lại", "Không gọi được Portainer", setOf(Requirement.TAILSCALE)),
@@ -170,6 +171,7 @@ object DemoConfig {
             Monitor("weather_api", "Weather API", "https://api.open-meteo.com/v1/forecast?latitude=10.8&longitude=106.7&current=temperature_2m", intervalSec = 300),
         )
         return HearthConfig(
+            home = HomeLayout().with(10, WidgetSlot(WidgetKind.NOTE, "Thay pin cảm biến phòng ngủ\nHẹn vệ sinh máy lạnh trước Tết")),
             rooms = rooms, devices = devices, scenes = scenes, automations = automations, actions = actions,
             services = services, monitors = monitors, launch = launch,
         )

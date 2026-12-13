@@ -11,11 +11,14 @@ import dev.hearth.domain.fake.NoTabletControl
 import dev.hearth.model.Condition
 import dev.hearth.model.DeviceCommand
 import dev.hearth.model.Health
+import dev.hearth.model.HomeLayout
 import dev.hearth.model.NetState
 import dev.hearth.model.PcState
 import dev.hearth.model.Scene
 import dev.hearth.model.Step
 import dev.hearth.model.StepStatus
+import dev.hearth.model.WidgetKind
+import dev.hearth.model.WidgetSlot
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -204,7 +207,30 @@ class EngineTest {
         }
     }
 
+    @Test
+    fun theNoteSurvivesSwappingItsCardAndResetting() {
+        val i = HomeLayout.DEFAULT_SLOTS.indexOfFirst { it.kind == WidgetKind.NOTE }
+        val written = HomeLayout().with(i, WidgetSlot(WidgetKind.NOTE, "Mua sữa"))
+        val swapped = written.with(i, WidgetSlot(WidgetKind.CLOCK))
+        assertEquals("Mua sữa", swapped.with(i, WidgetSlot(WidgetKind.NOTE)).shown[i].arg)
+        assertEquals("Mua sữa", swapped.reset().shown[i].arg)
+        assertEquals("Mua sữa", written.reset().shown[i].arg)
+        // Clearing it on purpose stays cleared.
+        val cleared = written.with(i, WidgetSlot(WidgetKind.NOTE, ""))
+        assertEquals("", cleared.with(i, WidgetSlot(WidgetKind.CLOCK)).with(i, WidgetSlot(WidgetKind.NOTE)).shown[i].arg.orEmpty())
+    }
 
+    @Test
+    fun oldHomeLayoutKeepsItsNoteAndAlwaysFillsEveryPlace() {
+        val old = """{"schema":1,"home":{"pages":[[{"kind":"PC","span":2}],[{"kind":"NOTE","span":1,"arg":"Mua sữa"}]],"tilesPerPage":6}}"""
+        val home = Backup.decode(old).getOrThrow().home
+        assertEquals(HomeLayout.SLOTS, home.shown.size)
+        assertEquals("Mua sữa", home.shown.first { it.kind == WidgetKind.NOTE }.arg)
+        val swapped = home.with(0, WidgetSlot(WidgetKind.CLIMATE))
+        assertEquals(WidgetKind.CLIMATE, swapped.shown[0].kind)
+        assertEquals("Mua sữa", swapped.shown.first { it.kind == WidgetKind.NOTE }.arg)
+        assertEquals(HomeLayout.SLOTS, HomeLayout(slots = listOf(WidgetSlot(WidgetKind.PC))).shown.size)
+    }
 
     @Test
     fun curlPreviewHidesSecrets() {

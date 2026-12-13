@@ -93,6 +93,7 @@ data class Scene(
     val tint: Tint = Tint.MINT,
     val steps: List<Step> = emptyList(),
     val schedule: Schedule? = null,
+    /** Checked when the schedule fires. Running the scene by hand ignores them. */
     val conditions: List<Condition> = emptyList(),
     val skipOnFail: Boolean = true,
 )
@@ -275,31 +276,59 @@ data class Monitor(
 // ---------- Home and PC ----------
 
 @Serializable
-enum class WidgetKind { PC, SCENES, CLOCK, ROOMS, MEDIA, NETWORK, ACTIONS, CAMERA, CALENDAR, CLIMATE, NOTE, ACTIVITY }
+enum class WidgetKind { PC, SCENES, CLOCK, DEVICES, ROOMS, MEDIA, NETWORK, ACTIONS, CAMERA, CALENDAR, CLIMATE, NOTE, ACTIVITY }
 
 @Serializable
 data class WidgetSlot(
     val kind: WidgetKind,
-    /** Width in grid columns, 1 or 2. */
-    val span: Int = 1,
     /** Optional target, for example a camera device id or a note's text. */
     val arg: String? = null,
 )
 
+/**
+ * Home is two fixed pages: eight cards on the first, four on the second. Each place keeps its size
+ * and the owner picks which widget sits in it.
+ */
 @Serializable
 data class HomeLayout(
-    val pages: List<List<WidgetSlot>> = listOf(
-        listOf(
-            WidgetSlot(WidgetKind.PC, 2), WidgetSlot(WidgetKind.SCENES), WidgetSlot(WidgetKind.CLOCK),
-            WidgetSlot(WidgetKind.ROOMS), WidgetSlot(WidgetKind.MEDIA),
-        ),
-        listOf(
-            WidgetSlot(WidgetKind.NETWORK), WidgetSlot(WidgetKind.ACTIONS), WidgetSlot(WidgetKind.CAMERA),
-            WidgetSlot(WidgetKind.CLIMATE), WidgetSlot(WidgetKind.NOTE, arg = ""), WidgetSlot(WidgetKind.ACTIVITY),
-        ),
-    ),
-    val tilesPerPage: Int = 6,
-)
+    val slots: List<WidgetSlot> = DEFAULT_SLOTS,
+    /** The free-form layout used before the fixed places. Read once, so its note and camera carry over. */
+    val pages: List<List<WidgetSlot>> = emptyList(),
+    /** The text of a note card that was swapped out, so it comes back with the card. */
+    val lastNote: String? = null,
+) {
+    /** Always [SLOTS] long, whatever an old or edited file says. */
+    val shown: List<WidgetSlot>
+        get() {
+            val full = slots.take(SLOTS) + DEFAULT_SLOTS.drop(slots.size)
+            if (pages.isEmpty()) return full
+            val old = pages.flatten().filter { !it.arg.isNullOrEmpty() }
+            return full.map { s -> if (s.arg.isNullOrEmpty()) old.firstOrNull { it.kind == s.kind } ?: s else s }
+        }
+
+    fun with(index: Int, slot: WidgetSlot): HomeLayout {
+        val old = shown[index]
+        val note = if (old.kind == WidgetKind.NOTE && slot.kind != WidgetKind.NOTE) old.arg else lastNote
+        val new = if (slot.kind == WidgetKind.NOTE && slot.arg == null) slot.copy(arg = note) else slot
+        return HomeLayout(shown.mapIndexed { i, s -> if (i == index) new else s }, lastNote = note)
+    }
+
+    /** The default cards, keeping what was written in the note. */
+    fun reset(): HomeLayout {
+        val note = shown.firstOrNull { it.kind == WidgetKind.NOTE && !it.arg.isNullOrEmpty() }?.arg ?: lastNote
+        return HomeLayout(DEFAULT_SLOTS.map { if (it.kind == WidgetKind.NOTE) it.copy(arg = note) else it }, lastNote = note)
+    }
+
+    companion object {
+        const val FIRST_PAGE = 8
+        const val SLOTS = 12
+        val DEFAULT_SLOTS = listOf(
+            WidgetKind.PC, WidgetKind.SCENES, WidgetKind.CLOCK, WidgetKind.DEVICES, WidgetKind.MEDIA,
+            WidgetKind.NETWORK, WidgetKind.ACTIONS, WidgetKind.CAMERA,
+            WidgetKind.CALENDAR, WidgetKind.CLIMATE, WidgetKind.NOTE, WidgetKind.ACTIVITY,
+        ).map { WidgetSlot(it) }
+    }
+}
 
 @Serializable
 enum class LaunchKind { APP, URL, SCRIPT }
@@ -311,6 +340,8 @@ data class LaunchItem(
     val kind: LaunchKind = LaunchKind.APP,
     val icon: String = "app-window",
     val tint: Tint = Tint.SKY,
+    /** Shows on the PC overview. */
+    val pinned: Boolean = false,
 )
 
 @Serializable

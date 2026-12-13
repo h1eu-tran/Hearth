@@ -1,5 +1,6 @@
 package dev.hearth.ui.theme
 
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -10,6 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -28,7 +30,8 @@ object HearthColors {
     val Border2 = Color(0xFF2D3846)
     val Text = Color(0xFFEEF2F7)
     val Muted = Color(0xFF8D99A9)
-    val Faint = Color(0xFF5C6878)
+    /** Hints and idle icons. Still 4.5:1 on a card, so it can carry text. */
+    val Faint = Color(0xFF7B8798)
     val Mint = Color(0xFF8EE6B5)
     val OnMint = Color(0xFF0B2618)
     val Sky = Color(0xFF93B8FF)
@@ -46,15 +49,24 @@ fun Tint.color(): Color = when (this) {
 
 object HearthDims {
     val Radius = 18.dp
+    val RadiusTile = 14.dp
     val RadiusSmall = 12.dp
-    val Pad = 22.dp
-    val Gap = 16.dp
+    /** Space around the page. */
+    val Page = 24.dp
+    /** Space inside a card. */
+    val Pad = 20.dp
+    val PadSmall = 16.dp
+    val Gap = 14.dp
+    val TileGap = 10.dp
     val Touch = 48.dp
-    val Rail = 92.dp
+    val Rail = 216.dp
+    val TopBar = 84.dp
+    val Footer = 56.dp
     val Stroke = 1.dp
 }
 
 val HearthShape = RoundedCornerShape(HearthDims.Radius)
+val HearthShapeTile = RoundedCornerShape(HearthDims.RadiusTile)
 val HearthShapeSmall = RoundedCornerShape(HearthDims.RadiusSmall)
 
 val Jakarta = FontFamily(
@@ -65,18 +77,28 @@ val Jakarta = FontFamily(
     Font(R.font.plus_jakarta_sans_extrabold, FontWeight.ExtraBold),
 )
 
-/** Type scale: an eyebrow over a big title, one big number per card, everything else small and muted. */
+/**
+ * Type scale. One lead number per card, a bold card title, everything else small and muted.
+ * Nothing is smaller than 12sp, and numbers keep a fixed width so live values don't jitter.
+ */
 object HearthType {
-    val Eyebrow = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, letterSpacing = 1.4.sp, color = HearthColors.Muted)
-    val Display = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.Bold, fontSize = 30.sp, letterSpacing = (-0.4).sp, color = HearthColors.Text)
-    val Clock = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.Bold, fontSize = 88.sp, letterSpacing = (-2).sp, color = HearthColors.Text)
-    val Big = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.Bold, fontSize = 26.sp, letterSpacing = (-0.3).sp, color = HearthColors.Text)
-    val Title = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = HearthColors.Text)
-    val Body = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.Medium, fontSize = 14.sp, color = HearthColors.Text)
-    val Small = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = HearthColors.Muted)
-    val Tiny = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.Medium, fontSize = 12.sp, color = HearthColors.Muted)
-    val Label = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = HearthColors.Text)
-    val Mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = HearthColors.Text)
+    private fun style(size: Int, line: Int, weight: FontWeight, color: Color = HearthColors.Text) =
+        TextStyle(fontFamily = Jakarta, fontWeight = weight, fontSize = size.sp, lineHeight = line.sp, color = color, fontFeatureSettings = "tnum",
+            // Places glyphs between pixels. Without it, rounding on a 160 to 240 dpi tablet closes the gaps between words.
+            textMotion = TextMotion.Animated)
+
+    val Clock = style(96, 100, FontWeight.SemiBold)
+    val Hero = style(40, 44, FontWeight.Bold)
+    val Display = style(26, 32, FontWeight.Bold)
+    val Big = style(24, 28, FontWeight.Bold)
+    val Title = style(16, 22, FontWeight.Bold)
+    val Label = style(14, 19, FontWeight.SemiBold)
+    val Body = style(14, 20, FontWeight.Medium)
+    /** Label inside a dense tile: two short lines. */
+    val TileLabel = style(13, 17, FontWeight.SemiBold)
+    val Small = style(13, 18, FontWeight.Medium, HearthColors.Muted)
+    val Tiny = style(12, 16, FontWeight.Medium, HearthColors.Muted)
+    val Mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 18.sp, color = HearthColors.Text)
 }
 
 /** Motion: cubic-bezier(0.16, 1, 0.3, 1), 150 to 300 ms. Off when the system asks to remove animations. */
@@ -85,8 +107,12 @@ object HearthMotion {
     fun <T> fast() = tween<T>(150, easing = Ease)
     fun <T> normal() = tween<T>(220, easing = Ease)
     fun <T> slow() = tween<T>(300, easing = Ease)
+    /** The PC lighting up. */
+    fun <T> ignite() = tween<T>(900, easing = Ease)
 }
 
+/** True while the rest screen covers the app, so nothing keeps animating behind it. */
+val LocalResting = compositionLocalOf { false }
 val LocalReduceMotion = staticCompositionLocalOf { false }
 
 @Composable

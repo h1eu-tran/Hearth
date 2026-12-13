@@ -1,5 +1,13 @@
 package dev.hearth.ui.components
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.snap
@@ -56,61 +64,57 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Horizontal pages instead of vertical scrolling. Labelled dots and arrows show where you are,
- * so every page is reachable with a tap as well as a swipe.
+ * Horizontal pages instead of vertical scrolling. Labelled dots and arrows sit under the page,
+ * so every page is reachable with a tap as well as a swipe. [start] and [end] hold page actions.
  */
 @Composable
 fun HearthPager(
     labels: List<String>,
     modifier: Modifier = Modifier,
     state: PagerState = rememberPagerState { labels.size },
-    header: @Composable (indicator: @Composable () -> Unit) -> Unit = { it() },
+    prevLabel: String = "Previous page",
+    nextLabel: String = "Next page",
+    start: @Composable RowScope.() -> Unit = {},
+    end: @Composable RowScope.() -> Unit = {},
     page: @Composable BoxScope.(Int) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val reduce = LocalReduceMotion.current
-    fun go(i: Int) = scope.launch { if (reduce) state.scrollToPage(i) else state.animateScrollToPage(i) }
+    fun go(i: Int) { if (i in labels.indices) scope.launch { if (reduce) state.scrollToPage(i) else state.animateScrollToPage(i) } }
     Column(modifier) {
-        header { PageIndicator(labels, state.currentPage, onSelect = { go(it) }, onPrev = { go((state.currentPage - 1).coerceAtLeast(0)) }, onNext = { go((state.currentPage + 1).coerceAtMost(labels.lastIndex)) }) }
-        HorizontalPager(state, Modifier.fillMaxWidth().weight(1f), pageSpacing = HearthDims.Gap, beyondViewportPageCount = 1) { i ->
+        HorizontalPager(state, Modifier.fillMaxWidth().weight(1f), pageSpacing = HearthDims.Page) { i ->
             Box(Modifier.fillMaxSize()) { page(i) }
+        }
+        Row(Modifier.fillMaxWidth().height(HearthDims.Footer), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, content = start)
+            PageIndicator(labels, state.currentPage, ::go, prevLabel, nextLabel, Modifier.widthIn(max = 720.dp))
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically, content = end)
         }
     }
 }
 
 @Composable
-fun PageIndicator(labels: List<String>, current: Int, onSelect: (Int) -> Unit, onPrev: () -> Unit, onNext: () -> Unit, modifier: Modifier = Modifier) {
+fun PageIndicator(labels: List<String>, current: Int, onSelect: (Int) -> Unit, prevLabel: String, nextLabel: String, modifier: Modifier = Modifier) {
     if (labels.size <= 1) return
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        ArrowButton("chevron-left", current > 0, onPrev)
-        Row(
-            Modifier.clip(CircleShape).background(HearthColors.Card).border(1.dp, HearthColors.Border, CircleShape).padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        IconButtonH("chevron-left", { onSelect(current - 1) }, enabled = current > 0, tint = HearthColors.Muted, contentDescription = prevLabel, bare = true)
+        Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState())) {
             labels.forEachIndexed { i, l ->
                 val on = i == current
+                val w by animateDpAsState(if (on) 22.dp else 7.dp, if (LocalReduceMotion.current) snap() else HearthMotion.normal(), label = "dot")
                 Row(
-                    Modifier.height(36.dp).pressable({ onSelect(i) }, shape = CircleShape).clip(CircleShape)
-                        .background(if (on) HearthColors.Card3 else Color.Transparent).padding(horizontal = 12.dp),
+                    Modifier.height(HearthDims.Touch).semantics { role = Role.Tab; selected = on }
+                        .pressable({ onSelect(i) }, shape = CircleShape).padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Dot(if (on) HearthColors.Mint else HearthColors.Faint, 6.dp)
-                    Spacer(Modifier.size(7.dp))
-                    Text(l, style = HearthType.Tiny.copy(color = if (on) HearthColors.Text else HearthColors.Muted, fontWeight = FontWeight.SemiBold), maxLines = 1)
+                    Box(Modifier.size(width = w, height = 7.dp).clip(CircleShape).background(if (on) HearthColors.Mint else HearthColors.Border2))
+                    Spacer(Modifier.size(8.dp))
+                    Text(l, style = HearthType.Small.copy(color = if (on) HearthColors.Text else HearthColors.Muted, fontWeight = FontWeight.SemiBold), maxLines = 1)
                 }
             }
         }
-        ArrowButton("chevron-right", current < labels.lastIndex, onNext)
+        IconButtonH("chevron-right", { onSelect(current + 1) }, enabled = current < labels.lastIndex, tint = HearthColors.Muted, contentDescription = nextLabel, bare = true)
     }
-}
-
-@Composable
-private fun ArrowButton(icon: String, enabled: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier.size(44.dp).pressable(if (enabled) onClick else null, shape = CircleShape).clip(CircleShape)
-            .background(HearthColors.Card).border(1.dp, HearthColors.Border, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) { HIcon(icon, tint = if (enabled) HearthColors.Text else HearthColors.Faint, size = 18.dp) }
 }
 
 /** A scrim that closes on tap and on Back. */
@@ -179,7 +183,7 @@ fun BoxScope.ConfirmSheet(
 ) {
     Sheet(visible, onDismiss, maxWidth = 520.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconBadge(icon, if (danger) HearthColors.Rose else HearthColors.Sky, 44.dp)
+            IconBadge(icon, if (danger) HearthColors.Rose else HearthColors.Sky, 48.dp)
             Spacer(Modifier.size(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, style = HearthType.Title)
