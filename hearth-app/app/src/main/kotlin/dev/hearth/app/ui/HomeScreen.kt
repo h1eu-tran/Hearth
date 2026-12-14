@@ -117,8 +117,9 @@ private fun Overview() {
     val rich = list.filter { it.type in richTypes }.sortedBy { richTypes.indexOf(it.type) }.take(2)
     val remote = list.firstOrNull { it.type == DeviceType.SCENE_BUTTON && it.buttons.size > 1 }
     val others = list.filter { it !in rich && it != remote }
-    // A wall switch with several lamps gets the full width, so each lamp has its own button. With other devices around, one fits.
-    val lamps = others.filter { it.channels.isNotEmpty() }.let { l -> if (l.size == others.size) l.take(2) else l.take(1) }
+    // A wall switch with several lamps gets the full width, so each lamp has its own button. That leaves one row for the
+    // rest, so with more than three others it stays a plain tile: no starred device may drop off the page.
+    val lamps = others.filter { it.channels.isNotEmpty() }.let { l -> if (l.size == others.size && l.size <= 2) l else if (others.size <= 4) l.take(1) else emptyList() }
     val cells = others - lamps.toSet()
     val gap = Arrangement.spacedBy(HearthDims.Gap)
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -136,7 +137,7 @@ private fun Overview() {
                     }
                 } else if (others.isNotEmpty() || remote != null) Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = gap) {
                     lamps.forEach { LampsTile(it, Modifier.weight(1.25f).fillMaxWidth()) }
-                    if (cells.isNotEmpty()) FitGrid(cells, Modifier.weight(1f).fillMaxWidth(), if (cells.size > 4) 110.dp else 150.dp, 92.dp, maxCols = if (cells.size > 4) 3 else 2, gap = HearthDims.Gap, stretchLast = true) { d, m -> DeviceCell(d, m) }
+                    if (cells.isNotEmpty()) FitGrid(cells, Modifier.weight(1f).fillMaxWidth(), if (cells.size > 4) 110.dp else if (lamps.isNotEmpty() && cells.size == 3) 96.dp else 150.dp, 92.dp, maxCols = if (cells.size > 4 || lamps.isNotEmpty() && cells.size == 3) 3 else 2, gap = HearthDims.Gap, stretchLast = true) { d, m -> DeviceCell(d, m) }
                     if (remote != null) RemoteStrip(remote, Modifier.fillMaxWidth().height(76.dp))
                 }
                 PcWidget(Modifier.weight(1f).fillMaxHeight())

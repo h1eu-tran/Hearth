@@ -35,6 +35,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -244,6 +245,47 @@ class ScreensTest {
     private fun onlyLamps(g: AppGraph) = runBlocking { g.config.update { c -> c.copy(devices = c.devices.filter { it.id in setOf("purifier", "bedroom_fan", "middle_light") }) } }
     @Test fun homeLamps() = shot("home_lamps", graph = { onlyLamps(it) }) { open(Section.HOME, 0) }
     @Test fun homeLampsLarge() = shot("large_home_lamps", graph = { g -> onlyLamps(g); runBlocking { g.config.update { it.copy(tablet = it.tablet.copy(uiSize = dev.hearth.model.UiSize.LARGE)) } } }) { open(Section.HOME, 0) }
+
+    /** Home with the wall switch, [others] more starred lights, and the remote if [remote]. */
+    private fun homeWith(g: AppGraph, others: Int, remote: Boolean) = runBlocking { g.config.update { c ->
+        val all = dev.hearth.domain.DemoConfig.config.devices
+        val keep = all.filter { it.id in setOf("purifier", "bedroom_fan", "middle_light") || (remote && it.id == "bedroom_ac") }
+        val lamp = all.first { it.id == "desk_lamp" }
+        c.copy(devices = keep + (1..others).map { lamp.copy(id = "extra$it", name = "Đèn thêm $it", source = dev.hearth.model.DeviceSource.Ha("light.extra$it"), favourite = true) })
+    } }
+    /** Changes what the demo home reports for the wall switch. */
+    @Suppress("UNCHECKED_CAST")
+    private fun wallSwitch(g: AppGraph, change: (dev.hearth.model.DeviceState) -> dev.hearth.model.DeviceState) {
+        val states = g.home.javaClass.getDeclaredField("_devices").apply { isAccessible = true }.get(g.home) as kotlinx.coroutines.flow.MutableStateFlow<Map<String, dev.hearth.model.DeviceState>>
+        states.value = states.value + ("middle_light" to change(states.value.getValue("middle_light")))
+    }
+    private fun fourLamps(g: AppGraph) = wallSwitch(g) { it.copy(controls = it.controls + it.controls.last().copy(entityId = "switch.den_tran", name = "Đèn trần")) }
+    @Test fun homeLampsAndRemote() = shot("home_lamps_remote", graph = { homeWith(it, 0, true) }) { open(Section.HOME, 0) }
+    @Test fun homeFourLamps() = shot("home_lamps_four", fontScale = 1.15f, graph = { homeWith(it, 2, true); fourLamps(it) }) { open(Section.HOME, 0) }
+    @Test fun homeLampsOffline() = shot("home_lamps_offline", graph = { g -> homeWith(g, 2, true); wallSwitch(g) { it.copy(available = false) } }) { open(Section.HOME, 0) }
+    @Test fun homeLampsAndThree() = shot("home_lamps_three_others", graph = { homeWith(it, 3, true) }) { open(Section.HOME, 0) }
+    @Test fun homeLampsAndThreeLarge() = shot("large_home_lamps_three_others", graph = { g -> homeWith(g, 3, true); runBlocking { g.config.update { it.copy(tablet = it.tablet.copy(uiSize = dev.hearth.model.UiSize.LARGE)) } } }) { open(Section.HOME, 0) }
+
+    /** When the home is out of reach, a lamp that was on is no longer shown as on, and can't be tapped. */
+    @Test fun lampsOfASilentSwitchAreNotLive() {
+        val g = liveHome()
+        wallSwitch(g) { it.copy(available = false) }
+        assertTrue(g.home.devices.value.getValue("middle_light").channels.none { it.available })
+        val sent = g.home.devices.value
+        until("shown as unavailable") { sees("Không phản hồi") }
+        compose.onAllNodesWithText("Đèn bếp").onFirst().performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals(sent, g.home.devices.value)
+    }
+
+    /** The lamps' bigger tile never pushes another starred device off Home. */
+    @Test fun everyStarredDeviceStaysOnHome() {
+        val g = liveHome()
+        for (others in 1..5) {
+            homeWith(g, others, true)
+            until("$others others and the switch shown") { sees("Đèn phòng") && (1..5).all { sees("Đèn thêm $it") == (it <= others) } }
+        }
+    }
 
     /** Each lamp of a wall switch has its own button on Home. */
     @Test fun aLampSwitchesAloneFromHome() {
