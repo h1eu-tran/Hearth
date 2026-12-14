@@ -283,7 +283,9 @@ Lần đầu có mật khẩu, agent tự bật **Chạy cùng Windows** (chạy
 2. Trên PC: chuột phải biểu tượng agent → **Ghép tablet (mã QR)…**. Cửa sổ hiện mã QR và mã 6 số.
 3. Trên tablet: **Tablet → Kết nối → Quét mã QR** → cho phép camera → quét.
    - Không quét được: bấm **Nhập tay**, gõ IP mạng nhà, mã ghép và SHA-256 hiện trong cửa sổ trên PC.
-4. Thành công: tablet báo đã ghép, tab **PC** hiện CPU/RAM thật. Mã QR tự đổi sau mỗi lần ghép.
+4. Thành công: tablet báo đã ghép, tab **PC** hiện CPU/RAM thật. Mã QR tự đổi sau mỗi lần ghép, và PC báo tên thiết bị vừa ghép.
+
+PC chỉ nhận ghép khi cửa sổ mã QR đang mở, tối đa 10 phút; hết giờ thì bấm **Tạo mã mới**.
 
 App tự dùng IP mạng nhà khi ở nhà và IP Tailscale khi ra ngoài (mã QR mang cả hai).
 
@@ -429,7 +431,7 @@ Lỗi thường gặp khi chạy lệnh dpm:
 | HA báo "Unauthorized" trên tablet | Tạo lại long-lived token, dán lại |
 | Thiết bị Tuya mới không hiện | Tích hợp Tuya → ⋮ → Reload, rồi Tablet → Phòng & thiết bị → Tải lại |
 | Xiaomi đăng nhập xong báo lỗi trang | Sửa `homeassistant.local:8123` thành `hearth-ha:8123` trên thanh địa chỉ (phần 6) |
-| Tablet không ghép được với PC | Cùng Wi-Fi? Rule tường lửa phần 7? Mở log agent (khay → Mở file log) |
+| Tablet không ghép được với PC | Cửa sổ **Ghép tablet** trên PC còn mở và mã còn hạn? Cùng Wi-Fi? Rule tường lửa phần 7? Mở log agent (khay → Mở file log) |
 | Ghép được nhưng ra ngoài thì mất PC | Tailscale bật trên PC và tablet? Rule tường lửa có `100.64.0.0/10`? |
 | Bật PC không lên | Wake-on-LAN trong BIOS/card mạng, tắt Fast startup, ESP online trong Blynk Console |
 | Tắt PC không được qua ESP | Có chương trình nào nghe UDP 49999 không (phần 11)? |

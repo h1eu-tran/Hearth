@@ -20,6 +20,7 @@ public sealed class AgentServerTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         _pairing = new Pairing(_settings, () => { });
+        _pairing.Open();
         _server = new AgentServer(_settings, _pairing, _os, cert: null);
         await _server.StartAsync(portOverride: 0, localhostOnly: true);
         _http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{_server.Port}") };
@@ -60,6 +61,18 @@ public sealed class AgentServerTests : IAsyncLifetime
         }
         var locked = await _http.PostAsJsonAsync("/v1/pair", new { code = _pairing.Code, deviceName = "Good" });
         Assert.Equal((HttpStatusCode)429, locked.StatusCode);
+        Assert.Empty(_settings.Devices);
+    }
+
+    [Fact]
+    public async Task Pairing_is_refused_while_it_is_not_open()
+    {
+        var code = _pairing.Code;
+        _pairing.Close();
+        var res = await _http.PostAsJsonAsync("/v1/pair", new { code, deviceName = "Guesser" });
+        Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+        var err = await res.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("not_open", err.GetProperty("error").GetProperty("code").GetString());
         Assert.Empty(_settings.Devices);
     }
 

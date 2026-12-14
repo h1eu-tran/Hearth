@@ -89,13 +89,14 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
     {
         app.MapGet("/v1/health", () => Results.Json(new HealthDto(true, os.Hostname, Version), Wire.Json));
 
-        app.MapPost("/v1/pair", (PairRequestDto req) =>
+        app.MapPost("/v1/pair", (PairRequestDto req, HttpContext ctx) =>
         {
-            var (result, token) = pairing.TryPair(req.Code, req.DeviceName);
+            var (result, token) = pairing.TryPair(req.Code, req.DeviceName, ctx.Connection.RemoteIpAddress?.ToString());
             return result switch
             {
                 Pairing.Result.Ok => Results.Json(new PairResponseDto(token!, os.Hostname), Wire.Json),
                 Pairing.Result.Locked => Error(429, "locked", "Sai mã quá nhiều lần. Đợi 1 phút rồi thử lại."),
+                Pairing.Result.Closed => Error(403, "not_open", "PC chưa mở ghép nối. Trên PC, bấm chuột phải biểu tượng Hearth → Ghép tablet (mã QR)… rồi dùng mã mới."),
                 _ => Error(403, "wrong_code", "Mã ghép nối không đúng hoặc đã hết hạn."),
             };
         });
