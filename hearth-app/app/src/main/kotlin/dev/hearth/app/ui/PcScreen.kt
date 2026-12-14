@@ -171,7 +171,7 @@ private fun ShutdownTimerRow(atMs: Long?) {
             style = HearthType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
         )
         HButton(tr("Đổi", "Change"), { shell.pcTimer() }, style = ButtonStyle.GHOST, compact = true)
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(12.dp))
         HButton(tr("Hủy", "Cancel"), { ui.run(lang.t("Đã hủy hẹn giờ tắt máy", "Shutdown timer cancelled")) { g.pc.cancelShutdown() } }, style = ButtonStyle.GHOST, compact = true)
     }
 }
@@ -292,7 +292,7 @@ private fun LoadGraph(name: String, percent: Float?, tempC: Float?, history: Lis
         Spacer(Modifier.height(8.dp))
         // The scale steps up with the load, and says so, so a quiet PC still shows its shape.
         val top = (history.maxOrNull() ?: 0f).let { if (it <= 25f) 25 else if (it <= 50f) 50 else 100 }
-        Text("$top%", style = HearthType.Tiny.copy(color = HearthColors.Faint))
+        Text(tr("Thang $top%", "Scale $top%"), style = HearthType.Tiny.copy(color = HearthColors.Faint))
         Sparkline(if (percent == null) emptyList() else history, Modifier.fillMaxWidth().weight(1f), color = loadColor(percent ?: 0f), min = 0f, max = top.toFloat())
         Box(Modifier.fillMaxWidth().height(1.dp).background(HearthColors.Border))
     }

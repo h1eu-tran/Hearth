@@ -380,7 +380,7 @@ internal fun StatusChip(modifier: Modifier = Modifier) {
     ) {
         Dot(tone.color())
         Spacer(Modifier.width(10.dp))
-        Text(text, style = HearthType.Small.copy(color = HearthColors.Text, fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = HearthType.Small.copy(color = HearthColors.Text, fontWeight = FontWeight.Medium), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

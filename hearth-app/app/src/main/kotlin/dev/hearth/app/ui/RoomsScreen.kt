@@ -548,7 +548,7 @@ private fun ClimateControls(d: Device, s: DeviceState?, send: (DeviceCommand) ->
     val extra = s != null && s.controls.isNotEmpty()
     if (extra) {
         Segmented(listOf(false to tr("Điều khiển", "Controls"), true to tr("Cài đặt máy", "Settings")), more, { more = it }, Modifier.fillMaxWidth(), fill = true)
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(12.dp))
     }
     if (extra && more) {
         val (temps, rest) = s!!.controls.partition { it.kind == ControlKind.NUMBER && DeviceWords.isAcMode(it.name) }
@@ -560,7 +560,7 @@ private fun ClimateControls(d: Device, s: DeviceState?, send: (DeviceCommand) ->
         return
     }
     val target = s?.targetTempC ?: 26.0
-    Row(Modifier.fillMaxWidth().clip(HearthShapeTile).background(HearthColors.Card2).padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clip(HearthShapeTile).background(HearthColors.Card2).padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButtonH("minus", { send(DeviceCommand.Temperature((target - 1).coerceAtLeast(16.0))) }, size = 60.dp, contentDescription = tr("Giảm 1 độ", "1 degree cooler"))
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("${num(target, LocalLang.current)}°", style = HearthType.Hero.copy(fontSize = HearthType.Hero.fontSize * 1.3f, lineHeight = HearthType.Hero.lineHeight * 1.3f))
@@ -579,10 +579,10 @@ private fun ClimateControls(d: Device, s: DeviceState?, send: (DeviceCommand) ->
     Spacer(Modifier.height(4.dp))
     if (s != null) {
         AcChips("Mode", s.modes, s.mode.takeIf { s.on }) { send(DeviceCommand.Mode(it)) }
-        AcChips("Preset", s.presets, s.preset) { send(DeviceCommand.Preset(it)) }
+        AcChips("Preset", s.presets, s.preset.takeIf { s.on }) { send(DeviceCommand.Preset(it)) }
         if (s.fanModes.isNotEmpty()) {
             Group("Fan speed")
-            if (s.fanModes.size <= 5) Segmented(s.fanModes.map { it to DeviceWords.ac(it) }, s.fanMode.orEmpty(), { send(DeviceCommand.FanMode(it)) }, Modifier.fillMaxWidth(), fill = true)
+            if (s.fanModes.size <= 5) Segmented(s.fanModes.map { it to DeviceWords.ac(it) }, if (s.on) s.fanMode.orEmpty() else "", { send(DeviceCommand.FanMode(it)) }, Modifier.fillMaxWidth(), fill = true)
             else AcChips(null, s.fanModes, s.fanMode) { send(DeviceCommand.FanMode(it)) }
         }
     }

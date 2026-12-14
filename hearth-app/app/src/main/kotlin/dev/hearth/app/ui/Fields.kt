@@ -113,7 +113,7 @@ fun Field(
 /** Fades the last lines while there is more to scroll to, so a list never looks cut off. */
 fun Modifier.fadeEnd(scroll: ScrollState): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
     drawContent()
-    if (scroll.canScrollForward) drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), size.height - 56.dp.toPx(), size.height), blendMode = BlendMode.DstIn)
+    if (scroll.canScrollForward) drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), size.height - 24.dp.toPx(), size.height), blendMode = BlendMode.DstIn)
 }
 
 /** A tiny "Saving" or "Saved" with its icon, for beside a field. */

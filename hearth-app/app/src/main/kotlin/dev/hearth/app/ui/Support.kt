@@ -203,7 +203,7 @@ fun deviceSub(type: DeviceType, s: DeviceState?, lang: Language): String {
         // What it's set to comes first; the room's own temperature is named, so the two can't be confused.
         DeviceType.CLIMATE -> listOfNotNull(
             if (!s.on) lang.t("Tắt", "Off") else s.targetTempC?.let { "%.0f°".format(it) } ?: lang.t("Bật", "On"),
-            s.currentTempC?.let { lang.t("phòng %.0f°", "room %.0f°").format(it) },
+            s.currentTempC?.let { lang.t("phòng ${num(it, lang)}°", "room ${num(it, lang)}°") },
         ).joinToString(", ")
         DeviceType.CAMERA -> if (s.personDetected) lang.t("Có người", "Person") else lang.t("Trực tuyến", "Live")
         DeviceType.SENSOR -> listOfNotNull(s.currentTempC?.let { "${num(it, lang)}°" }, s.humidity?.let { "$it%" }).joinToString(", ").ifEmpty { s.pm25?.let { "PM2.5 $it" } ?: s.mode ?: "—" }
