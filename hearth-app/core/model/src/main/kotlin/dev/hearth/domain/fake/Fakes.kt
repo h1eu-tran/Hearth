@@ -373,3 +373,29 @@ class FakeWeatherRepository : WeatherRepository {
     override val weather = MutableStateFlow<Weather?>(Weather(31, 2, "Có mây", 33, 26)).asStateFlow()
     override suspend fun refresh() = Unit
 }
+
+/** A believable week: meetings, a birthday, a trip over several days. */
+class FakeCalendarRepository(now: java.time.LocalDateTime = dev.hearth.domain.calendarNow(System.currentTimeMillis())) : dev.hearth.domain.CalendarRepository {
+    private val today = now.toLocalDate()
+    private fun at(day: Long, from: String, to: String, cal: String, title: String, place: String? = null, text: String? = null) =
+        dev.hearth.domain.CalendarEvent(cal, title, today.plusDays(day).atTime(java.time.LocalTime.parse(from)), today.plusDays(day).atTime(java.time.LocalTime.parse(to)), false, place, text)
+    private fun days(day: Long, count: Long, cal: String, title: String, place: String? = null) =
+        dev.hearth.domain.CalendarEvent(cal, title, today.plusDays(day).atStartOfDay(), today.plusDays(day + count).atStartOfDay(), true, place)
+    override val state = MutableStateFlow(
+        dev.hearth.domain.CalendarState(
+            listOf(dev.hearth.domain.CalendarInfo("calendar.ca_nhan", "Cá nhân"), dev.hearth.domain.CalendarInfo("calendar.cong_viec", "Công việc"), dev.hearth.domain.CalendarInfo("calendar.gia_dinh", "Gia đình"), dev.hearth.domain.CalendarInfo("calendar.ngay_le", "Ngày lễ")),
+            dev.hearth.domain.Calendars.merge(listOf(listOf(
+                at(0, "23:00", "23:45", "calendar.ca_nhan", "Gọi video với Minh"),
+                at(1, "09:00", "10:00", "calendar.cong_viec", "Họp tuần nhóm sản phẩm", "Phòng họp tầng 3", "Xem lại tiến độ tuần trước.\nMang theo bản mẫu mới."),
+                at(1, "18:30", "20:00", "calendar.gia_dinh", "Ăn tối với gia đình", "Nhà bà ngoại"),
+                days(2, 1, "calendar.gia_dinh", "Sinh nhật mẹ"),
+                at(2, "14:00", "15:30", "calendar.cong_viec", "Duyệt thiết kế"),
+                days(3, 3, "calendar.ca_nhan", "Đi Đà Lạt", "Đà Lạt"),
+                at(6, "08:00", "08:30", "calendar.ca_nhan", "Khám răng", "Nha khoa Quận 3"),
+                at(9, "10:00", "11:00", "calendar.cong_viec", "Gặp khách hàng"), days(11, 1, "calendar.ngay_le", "Ngày lễ"), at(-4, "10:00", "11:00", "calendar.cong_viec", "Báo cáo tháng"),
+            ))),
+            System.currentTimeMillis(),
+        ),
+    )
+    override suspend fun refresh() = Unit
+}

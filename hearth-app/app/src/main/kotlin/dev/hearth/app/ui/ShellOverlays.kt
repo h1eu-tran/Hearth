@@ -19,7 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,8 +35,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.hearth.domain.calendarNow
 import dev.hearth.model.AlertLevel
 import dev.hearth.model.DeviceCommand
 import dev.hearth.model.PcPowerAction
@@ -54,6 +55,7 @@ import dev.hearth.ui.theme.HearthType
 import dev.hearth.ui.theme.LocalReduceMotion
 import kotlinx.coroutines.delay
 import java.text.Normalizer
+import java.time.YearMonth
 
 @Composable
 private fun Modifier.swallowTaps() = clickable(remember { MutableInteractionSource() }, indication = null) {}
@@ -271,7 +273,7 @@ internal fun BoxScope.SceneRunPanel() {
     LaunchedEffect(r?.finished, r?.failed) { if (r?.finished == true && !r.failed) { delay(4000); g.scenes.dismiss() } }
 }
 
-/** When nobody's around: a dim clock, with the PC's glow under it while it's on. Any tap wakes it. */
+/** When nobody's around: the month, the time and what's next, dim on black. The PC glows underneath while it's on. Any tap wakes it. */
 @Composable
 internal fun BoxScope.Screensaver() {
     val g = LocalGraph.current
@@ -302,18 +304,27 @@ internal fun BoxScope.Screensaver() {
             }
             // Drifts a little every minute so the wall panel doesn't burn in.
             val step = (now / 60_000L % 8).toInt()
+            val allCalendars by g.calendar.state.state()
+            val cal = remember(allCalendars, cfg.calendar.hidden) { allCalendars.shown(cfg.calendar.hidden) }
+            val events = cal.events
+            val today = calendarNow(now).toLocalDate()
             Column(
-                Modifier.offset(x = ((step % 4) * 10 - 15).dp, y = ((step / 2) * 8 - 12).dp).graphicsLayer { alpha = bright },
+                Modifier.offset(x = ((step % 4) * 10 - 15).dp, y = ((step / 2) * 8 - 12).dp).graphicsLayer { alpha = bright }.padding(horizontal = 64.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // The PC itself, dim and still, so one look from across the room says whether it's on.
-                if (pc.isOn) CompositionLocalProvider(LocalReduceMotion provides true) { LivePc(Modifier.size(260.dp, 170.dp).graphicsLayer { alpha = 0.55f }); Spacer(Modifier.height(20.dp)) }
-                Text(clock(now, cfg.tablet.use24h), style = HearthType.Clock)
-                Text(longDate(lang), style = HearthType.Title.copy(color = HearthColors.Muted))
-                Spacer(Modifier.height(36.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(72.dp), verticalAlignment = Alignment.CenterVertically) {
+                    MonthGrid(YearMonth.from(today), today, events, cal, cell = 76.dp, number = HearthType.Display.copy(fontWeight = FontWeight.Medium), title = HearthType.Display, modifier = Modifier.weight(1.1f))
+                    Column(Modifier.weight(1f)) {
+                        Text(clock(now, cfg.tablet.use24h), style = if (cfg.tablet.use24h) HearthType.Clock.copy(fontSize = HearthType.Clock.fontSize * 1.3f, lineHeight = HearthType.Clock.lineHeight * 1.25f) else HearthType.Clock, maxLines = 1, softWrap = false)
+                        Text(longDate(lang), style = HearthType.Display.copy(color = HearthColors.Muted, fontWeight = FontWeight.Medium))
+                        Spacer(Modifier.height(32.dp))
+                        RestEvents(events, cal, cfg.tablet.use24h)
+                    }
+                }
+                Spacer(Modifier.height(28.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
                     weather?.let { RestFact(weatherIcon(it.code), "${it.tempC}° ${it.label.lowercase()}") }
-                    if (!pc.isOn) RestFact("monitor", "PC " + pc.power.label(lang).lowercase())
+                    RestFact("monitor", "PC " + pc.power.label(lang).lowercase())
                     upcoming(cfg).firstOrNull()?.let { RestFact(it.icon, "${it.name} ${minuteLabel(it.minute)}") }
                     val unread = alerts.count { !it.read }
                     if (unread > 0) RestFact("bell", tr("$unread cảnh báo mới", "$unread new alerts"), HearthColors.Amber)
@@ -328,6 +339,6 @@ private fun RestFact(icon: String, text: String, tint: Color = HearthColors.Mute
     Row(verticalAlignment = Alignment.CenterVertically) {
         HIcon(icon, tint = tint, size = 20.dp)
         Spacer(Modifier.width(10.dp))
-        Text(text, style = HearthType.Title.copy(color = if (tint == HearthColors.Muted) HearthColors.Text.copy(alpha = 0.8f) else tint))
+        Text(text, style = HearthType.Title.copy(fontSize = HearthType.Title.fontSize * 1.15f, lineHeight = HearthType.Title.lineHeight * 1.15f, color = if (tint == HearthColors.Muted) HearthColors.Text.copy(alpha = 0.8f) else tint))
     }
 }

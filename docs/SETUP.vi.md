@@ -319,6 +319,12 @@ Mẹo: đặt tên thiết bị gọn trong HA (Settings → Devices → chọn 
 
 **Xong khi:** tab **Phòng** có các phòng, chạm một ô đèn là đèn thật bật/tắt, giữ lâu để chỉnh độ sáng, màu, tốc độ quạt, nhiệt độ.
 
+### Lịch Google trên tablet
+1. Trong HA: **Settings → Devices & services → Add integration → Google Calendar**, đăng nhập theo hướng dẫn của HA. Mỗi lịch thành một entity `calendar.…`.
+2. Không cần nhập gì thêm trên tablet: app dùng mã truy cập Home Assistant đã có. Mục **Lịch** ở thanh bên trái hiện sự kiện 7 ngày tới, chạm vào để xem mô tả và địa điểm.
+3. Bật hay tắt từng lịch ở **Tablet → Lịch**. Màn hình chờ hiện lưới tháng và 4 sự kiện gần nhất.
+4. Lịch tự tải lại mỗi 5 phút (mỗi phút khi đang lỗi) và khi mở lại app. Mất kết nối thì app giữ dữ liệu cũ và ghi "Cập nhật lúc HH:mm". Dữ liệu này chỉ nằm trong bộ nhớ, nên khởi động lại app khi đang mất mạng thì lịch trống cho tới khi có mạng.
+
 ---
 
 ## 11. Blynk và ESP8266 (bật/tắt PC)

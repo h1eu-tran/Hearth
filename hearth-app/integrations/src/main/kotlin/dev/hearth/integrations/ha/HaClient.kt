@@ -139,6 +139,21 @@ class HaClient(
         return WireJson.decodeFromString(r.bodyAsText())
     }
 
+    /** The calendars Home Assistant has, as JSON. None when its calendar part isn't in use. */
+    suspend fun calendars(): String = calendarGet("/api/calendars") ?: "[]"
+
+    /** The events of one calendar that touch [from]..[to], as JSON. */
+    suspend fun calendarEvents(entityId: String, from: java.time.Instant, to: java.time.Instant): String =
+        calendarGet("/api/calendars/$entityId?start=$from&end=$to") ?: throw HaException("Không có lịch $entityId", 404)
+
+    private suspend fun calendarGet(path: String): String? {
+        val r = http.get(url(path)) { header("Authorization", "Bearer ${requireToken()}") }
+        if (r.status.value == 404) return null
+        if (r.status.value == 401) throw HaException("Token Home Assistant không đúng", 401)
+        if (!r.status.isSuccess()) throw HaException("Home Assistant trả lỗi ${r.status.value}", r.status.value)
+        return r.bodyAsText()
+    }
+
     suspend fun callService(domain: String, service: String, data: JsonObject) {
         val r = http.post(url("/api/services/$domain/$service")) {
             header("Authorization", "Bearer ${requireToken()}")
