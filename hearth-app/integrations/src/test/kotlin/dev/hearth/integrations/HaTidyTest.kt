@@ -211,6 +211,26 @@ class HaTidyTest {
     }
 
     @Test
+    fun scripts_run_and_automations_follow_only_what_they_wait_for() = runTest {
+        val sent = mutableListOf<String>()
+        val http = HttpClient(MockEngine { r -> sent += r.url.encodedPath.substringAfter("services/") + " " + (r.body as TextContent).text; respond("[]") })
+        val wait = dev.hearth.model.Automation("a", "A", trigger = dev.hearth.model.Trigger.HaState(ch(1), "Lamp", value = "on"), action = dev.hearth.model.AutomationAction.Alert("x"))
+        val gone = wait.copy(id = "b", trigger = dev.hearth.model.Trigger.HaState("person.nobody", "Nobody", value = "home"))
+        val repo = HaHomeRepository(backgroundScope, HaClient(http, { "http://x" }, { "t" }), InMemoryConfigRepository(loose.copy(automations = listOf(wait, gone))), InMemorySecretVault(), { Backoff(ReconnectPolicy.GENTLE) })
+        assertEquals(emptyMap<String, String>(), repo.followed.value)
+        repo.load(states.values.toList(), registry)
+        assertEquals(mapOf(ch(1) to states.getValue(ch(1)).state, "person.nobody" to "unknown"), repo.followed.value)
+
+        repo.runThing("script.water").getOrThrow()
+        repo.runThing("input_button.bell").getOrThrow()
+        repo.runThing("notify.iphone", "Hi").getOrThrow()
+        assertEquals(listOf("""script/turn_on {"entity_id":"script.water"}""", """input_button/press {"entity_id":"input_button.bell"}""", """notify/send_message {"entity_id":"notify.iphone","message":"Hi"}"""), sent)
+        assertTrue(repo.runThing("notify.iphone").isFailure)
+        assertTrue("a backup can't unlock the door", repo.runThing("lock.front_door").isFailure)
+        assertEquals(3, sent.size)
+    }
+
+    @Test
     fun one_tile_switches_all_lamps_or_one() = runTest {
         val sent = mutableListOf<String>()
         val http = HttpClient(MockEngine { r -> sent += r.url.encodedPath.substringAfter("services/") + " " + (r.body as TextContent).text; respond("[]") })

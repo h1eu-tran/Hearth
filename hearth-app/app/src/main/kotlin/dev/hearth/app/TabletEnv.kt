@@ -17,6 +17,7 @@ import dev.hearth.domain.fake.InMemoryAlertCenter
 import dev.hearth.model.ActivityEntry
 import dev.hearth.model.Alert
 import dev.hearth.model.AlertLevel
+import dev.hearth.model.Battery
 import dev.hearth.model.HearthConfig
 import dev.hearth.model.Step
 import dev.hearth.model.DeviceCommand
@@ -48,7 +49,6 @@ class TabletEnv(private val context: Context, private val scope: CoroutineScope)
     private var manualUntil = 0L
 
     /** The tablet's own battery, for the rest screen. Null until Android first reports it. */
-    data class Battery(val percent: Int, val charging: Boolean)
     private val _battery = MutableStateFlow<Battery?>(null)
     val battery: StateFlow<Battery?> = _battery.asStateFlow()
 

@@ -64,6 +64,9 @@ data class PcState(
     val isOn get() = power == PcPower.ON
 }
 
+/** The tablet's own battery. */
+data class Battery(val percent: Int, val charging: Boolean)
+
 /** An entity of Home Assistant, for automations and steps that need no tile. */
 data class HomeThing(val id: String, val name: String, val state: String, val unit: String? = null) {
     val domain get() = id.substringBefore('.')

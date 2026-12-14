@@ -3,16 +3,21 @@ package dev.hearth.domain
 import dev.hearth.model.AlertLevel
 import dev.hearth.model.Automation
 import dev.hearth.model.AutomationAction
+import dev.hearth.model.Battery
 import dev.hearth.model.Health
+import dev.hearth.model.Link
+import dev.hearth.model.StateOp
 import dev.hearth.model.PcPower
 import dev.hearth.model.SunEvent
 import dev.hearth.model.Trigger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -42,6 +47,7 @@ class AutomationEngine(
     private val lastInteractionMs: StateFlow<Long>,
     private val clock: Clock = SystemClock,
     private val zone: ZoneId = ZoneId.systemDefault(),
+    private val battery: StateFlow<Battery?> = MutableStateFlow(null),
 ) {
     private val lastFired = mutableMapOf<String, Long>()
     /** The scheduled minute each one last ran for. Moving a schedule to later the same day is a new minute, so it runs again. */
@@ -49,6 +55,8 @@ class AutomationEngine(
     private val offlineSince = mutableMapOf<String, Long>()
     private var internetDownSince: Long? = null
     private var jobs = listOf<Job>()
+    /** Whether each "becomes" trigger held the last time it could be told. A trigger that was edited starts over. */
+    private val held = mutableMapOf<String, Pair<Trigger, Boolean>>()
 
     fun start() {
         stop()
@@ -75,6 +83,15 @@ class AutomationEngine(
                     for (id in seen) fireWhere { it is Trigger.PersonDetected && it.cameraDeviceId == id }
                 }
             },
+            scope.launch {
+                merge(
+                    config.config.map { it.automations }.distinctUntilChanged(),
+                    pc.state.map { it.openApps }.distinctUntilChanged(),
+                    home.link, home.followed, battery,
+                    home.devices.map { d -> d.mapValues { (_, s) -> s.available to s.on } }.distinctUntilChanged(),
+                    network.state.map { it.internet }.distinctUntilChanged(),
+                ).collect { checkChanges() }
+            },
         )
     }
 
@@ -84,6 +101,56 @@ class AutomationEngine(
         while (scope.isActive) {
             tick()
             delay(20_000)
+        }
+    }
+
+    /** UNSURE: can't be told for a moment, so what was true stays. LOST: out of sight, so what was true no longer counts. */
+    private enum class Held { YES, NO, UNSURE, LOST }
+
+    private fun Boolean.held() = if (this) Held.YES else Held.NO
+
+    private fun holds(t: Trigger): Held? = when (t) {
+        is Trigger.InternetBack -> when (network.state.value.internet) { Health.UP -> Held.YES; Health.DOWN -> Held.NO; else -> Held.UNSURE }
+        is Trigger.PcAppChanged -> pc.state.value.openApps?.let { open -> (open.any { it.id == t.appId || it.name.equals(t.name, ignoreCase = true) } == t.opened).held() } ?: Held.LOST
+        is Trigger.DeviceSwitched -> {
+            val s = home.devices.value[t.deviceId]
+            if (home.link.value != Link.CONNECTED) Held.LOST else if (s == null || !s.available) Held.UNSURE else (s.on == t.on).held()
+        }
+        is Trigger.TabletBattery -> battery.value?.let { (if (t.below) it.percent <= t.percent else it.percent >= t.percent).held() } ?: Held.LOST
+        is Trigger.TabletCharging -> battery.value?.let { (it.charging == t.charging).held() } ?: Held.LOST
+        is Trigger.HaState -> {
+            val now = home.followed.value[t.entityId]
+            val limit = t.value.trim().replace(',', '.').toDoubleOrNull()
+            val number = now?.toDoubleOrNull()
+            when {
+                now == null -> Held.LOST
+                now == "unavailable" || now == "unknown" -> Held.UNSURE
+                t.op == StateOp.IS -> now.equals(t.value.trim(), ignoreCase = true).held()
+                t.op == StateOp.IS_NOT -> (!now.equals(t.value.trim(), ignoreCase = true)).held()
+                number == null || limit == null -> Held.UNSURE
+                t.op == StateOp.ABOVE -> (number > limit).held()
+                else -> (number < limit).held()
+            }
+        }
+        else -> null
+    }
+
+    /** Fires what has just become true. Public for tests. */
+    @Synchronized
+    fun checkChanges() {
+        val all = config.config.value.automations.filter { it.enabled }
+        held.keys.retainAll(all.map { it.id }.toSet())
+        for (a in all) {
+            val now = holds(a.trigger) ?: continue
+            val before = held[a.id]?.takeIf { it.first == a.trigger }?.second
+            when (now) {
+                Held.LOST -> held.remove(a.id)
+                Held.UNSURE -> if (before == null) held.remove(a.id)
+                else -> {
+                    held[a.id] = a.trigger to (now == Held.YES)
+                    if (now == Held.YES && before == false) fire(a)
+                }
+            }
         }
     }
 

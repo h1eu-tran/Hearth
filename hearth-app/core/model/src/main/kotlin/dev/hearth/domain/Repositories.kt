@@ -93,6 +93,8 @@ suspend fun PcRepository.run(action: PcPowerAction): Result<Unit> = when (action
 interface HomeRepository {
     val link: StateFlow<Link>
     val devices: StateFlow<Map<String, DeviceState>>
+    /** The raw states of the entities that automations wait for. Empty while there is no connection. */
+    val followed: StateFlow<Map<String, String>>
     suspend fun send(deviceId: String, command: DeviceCommand): Result<Unit>
     /** Everything Home Assistant has, for picking from. */
     suspend fun things(): Result<List<HomeThing>>

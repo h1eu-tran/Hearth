@@ -262,9 +262,10 @@ class FakeHomeRepository(config: () -> HearthConfig) : HomeRepository {
         HomeThing("sensor.bedroom_temperature", "Nhiệt độ phòng ngủ", "27.4", "°C"), HomeThing("sensor.bedroom_pm25", "PM2.5 phòng ngủ", "29", "µg/m³"), HomeThing("switch.porch", "Đèn cổng", "on"),
         HomeThing("script.water_plants", "Tưới cây", "off"), HomeThing("scene.movie", "Rạp phim", "unknown"), HomeThing("input_boolean.guest_mode", "Có khách", "off"), HomeThing("notify.iphone", "iPhone", "unknown"),
     )
+    override val followed = MutableStateFlow(list.associate { it.id to it.state })
     /** What was run, for tests. */
     val ran = mutableListOf<String>()
-    override suspend fun things() = Result.success(list)
+    override suspend fun things() = Result.success(list.map { it.copy(state = followed.value[it.id] ?: it.state) })
     override suspend fun runThing(entityId: String, message: String?): Result<Unit> { ran += listOfNotNull(entityId, message).joinToString(" "); return Result.success(Unit) }
 
     private fun seed(c: HearthConfig): Map<String, DeviceState> = c.devices.associate { d ->

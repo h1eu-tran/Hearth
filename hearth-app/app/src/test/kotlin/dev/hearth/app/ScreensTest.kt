@@ -146,6 +146,12 @@ class ScreensTest {
     @Test fun customLinkStep() = step("edit_step_link", dev.hearth.model.Step.OpenLink("https://www.youtube.com/"), "Mở link youtube.com")
     @Test fun customKeysStep() = step("edit_step_keys", dev.hearth.model.Step.PcKeys("Ctrl+Shift+S"), "Nhấn Ctrl+Shift+S trên PC")
     @Test fun customHaStep() = step("edit_step_ha", dev.hearth.model.Step.HaRun("notify.iphone", "iPhone", "Nhà đã tắt hết đèn"), "Nhắn iPhone: Nhà đã tắt hết đèn")
+    private fun rule(name: String, t: dev.hearth.model.Trigger, tap: String? = "Thử") = shot(name, graph = { g -> runBlocking { g.config.update { c -> c.copy(automations = listOf(dev.hearth.model.Automation("x", "Thử", trigger = t, action = dev.hearth.model.AutomationAction.Alert("Xong")))) } } }, tap = tap) { open(Section.SCENES, 2) }
+    @Test fun personTrigger() = rule("edit_trigger_person", dev.hearth.model.Trigger.HaState("person.hieu", "Hiếu", value = "home"))
+    @Test fun readingTrigger() = rule("edit_trigger_reading", dev.hearth.model.Trigger.HaState("sensor.bedroom_pm25", "PM2.5 phòng ngủ", dev.hearth.model.StateOp.ABOVE, "35"))
+    @Test fun appTrigger() = rule("edit_trigger_app", dev.hearth.model.Trigger.PcAppChanged("app_spotify", "Spotify"))
+    @Test fun batteryTrigger() = rule("edit_trigger_battery", dev.hearth.model.Trigger.TabletBattery())
+    @Test fun newAutomation() = shot("edit_trigger_new", tap = "Tự động mới") { open(Section.SCENES, 2) }
     @Test fun webAddresses() {
         fun ok(s: String) = dev.hearth.app.ui.webAddress(s)
         assertEquals("https://youtube.com", ok(" youtube.com "))

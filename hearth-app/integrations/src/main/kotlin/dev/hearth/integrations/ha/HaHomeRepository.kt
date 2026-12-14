@@ -14,6 +14,7 @@ import dev.hearth.model.DeviceType
 import dev.hearth.model.FanLevels
 import dev.hearth.model.HomeThing
 import dev.hearth.model.Link
+import dev.hearth.model.Trigger
 import dev.hearth.model.Pressed
 import dev.hearth.model.ReadingKind
 import kotlinx.coroutines.CancellationException
@@ -57,6 +58,8 @@ class HaHomeRepository(
     /** Entities the tiles read. A change to any other one doesn't redraw anything. */
     @Volatile private var watched: Set<String> = emptySet()
     private val looked = mutableSetOf<String>()
+    private val _followed = MutableStateFlow<Map<String, String>>(emptyMap())
+    override val followed: StateFlow<Map<String, String>> = _followed.asStateFlow()
     private var job: Job? = null
     /** False from the moment the connection drops. Old states are kept for later, but must not look current. */
     @Volatile private var live = false
@@ -66,6 +69,7 @@ class HaHomeRepository(
         job = scope.launch {
             // A device added on the tablet shows its state at once, without waiting for it to change.
             launch { config.config.map { it.devices }.distinctUntilChanged().collect { if (raw.isNotEmpty()) rebuild(); if (live) tidy() } }
+            launch { config.config.map { it.automations }.distinctUntilChanged().collect { follow() } }
             val b = backoff()
             while (isActive) {
                 if (secrets.get(config.config.value.connections.haToken.name).isNullOrBlank()) {
@@ -79,7 +83,7 @@ class HaHomeRepository(
                     client.streamStates(
                         onConnected = { _link.value = Link.CONNECTED; b.reset() },
                         onRegistry = { registry = it; rebuild(); tidy() },
-                        onState = { s -> raw[s.entity_id] = s; if (s.entity_id in watched) rebuild() },
+                        onState = { s -> raw[s.entity_id] = s; if (s.entity_id in watched) rebuild() else if (s.entity_id in _followed.value) follow() },
                     )
                 } catch (e: CancellationException) {
                     throw e
@@ -108,7 +112,15 @@ class HaHomeRepository(
 
     fun stop() { job?.cancel(); job = null }
 
-    private fun markAllUnavailable() = _devices.update { m -> m.mapValues { it.value.copy(available = false) } }
+    private fun markAllUnavailable() { _devices.update { m -> m.mapValues { it.value.copy(available = false) } }; follow() }
+
+    /** Keeps [followed] to what automations wait for, so the rest of Home Assistant's chatter costs nothing. */
+    @Synchronized
+    private fun follow() {
+        val ids = if (live) config.config.value.automations.mapNotNull { (it.trigger as? Trigger.HaState)?.entityId } else emptyList()
+        // Missing ones stay in as "unknown", so they are picked up when they appear.
+        _followed.value = ids.associateWith { raw[it]?.state ?: "unknown" }
+    }
 
     @Synchronized
     private fun rebuild() {
@@ -119,6 +131,7 @@ class HaHomeRepository(
             d.id to withDetails(d, src.entityId, if (d.channels.isEmpty()) map(d, look(src.entityId)) else lamps(d)).let { if (live) it else it.copy(available = false) }
         }.toMap()
         watched = looked.toSet()
+        follow()
     }
 
     private fun look(entity: String): HaState? { looked += entity; return raw[entity] }

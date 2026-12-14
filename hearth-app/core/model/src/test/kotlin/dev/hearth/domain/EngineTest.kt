@@ -8,6 +8,9 @@ import dev.hearth.domain.fake.FakePcRepository
 import dev.hearth.domain.fake.InMemoryAlertCenter
 import dev.hearth.domain.fake.InMemoryConfigRepository
 import dev.hearth.domain.fake.NoTabletControl
+import dev.hearth.model.Automation
+import dev.hearth.model.AutomationAction
+import dev.hearth.model.Battery
 import dev.hearth.model.Condition
 import dev.hearth.model.DeviceCommand
 import dev.hearth.model.Health
@@ -15,8 +18,10 @@ import dev.hearth.model.HomeLayout
 import dev.hearth.model.NetState
 import dev.hearth.model.PcState
 import dev.hearth.model.Scene
+import dev.hearth.model.StateOp
 import dev.hearth.model.Step
 import dev.hearth.model.StepStatus
+import dev.hearth.model.Trigger
 import dev.hearth.model.WidgetKind
 import dev.hearth.model.WidgetSlot
 import dev.hearth.model.idempotent
@@ -137,6 +142,73 @@ class EngineTest {
         assertEquals(steps, Backup.decode(Backup.encode(cfg.config.value.copy(scenes = listOf(Scene("c", "Custom", steps = steps))))).getOrThrow().scenes.single().steps)
         assertTrue("doing them twice is not the same as once", steps.none { it.idempotent })
         bg.coroutineContext.cancelChildren()
+    }
+
+    /** Sets one automation up and counts how often it goes off. */
+    private fun fires(trigger: Trigger, change: suspend (AutomationEngine, FakeHomeRepository, FakePcRepository, MutableStateFlow<Battery?>, count: () -> Int) -> Unit) = runTest {
+        val bg = TestScope(StandardTestDispatcher(testScheduler))
+        val cfg = InMemoryConfigRepository(DemoConfig.config.copy(automations = listOf(Automation("t", "T", trigger = trigger, action = AutomationAction.Alert("T"), cooldownMin = 0))))
+        assertEquals(cfg.config.value, Backup.decode(Backup.encode(cfg.config.value)).getOrThrow())
+        val pc = FakePcRepository(bg)
+        val home = FakeHomeRepository { cfg.config.value }
+        val net = FakeNetworkRepository(bg) { cfg.config.value }
+        val alerts = InMemoryAlertCenter()
+        val battery = MutableStateFlow<Battery?>(null)
+        val scenes = SceneEngine(bg, cfg, pc, home, net, FakeActionRunner(), NoTabletControl, alerts, InMemorySceneRunStore(), DefaultStepLabeler { cfg.config.value })
+        val engine = AutomationEngine(bg, cfg, pc, home, net, scenes, alerts, MutableStateFlow(0L), battery = battery)
+        engine.checkChanges()
+        change(engine, home, pc, battery) { engine.checkChanges(); alerts.activity.value.count { it.text == "Automation: T" } }
+        bg.coroutineContext.cancelChildren()
+    }
+
+    @Test
+    fun comingHomeFiresOnceAndNotAfterAReconnect() = fires(Trigger.HaState("person.hieu", "Hiếu", StateOp.IS, "home")) { _, home, _, _, count ->
+        fun at(s: String?) { home.followed.value = if (s == null) emptyMap() else mapOf("person.hieu" to s) }
+        assertEquals("already home at the start", 0, count())
+        at("not_home"); assertEquals(0, count())
+        at("unavailable"); assertEquals(0, count())
+        at("home"); assertEquals(1, count())
+        at("unknown"); assertEquals(1, count())
+        at("home"); assertEquals("a dropout is not an arrival", 1, count())
+        at("not_home"); count()
+        at(null); count()
+        at("home"); assertEquals("nobody knows what happened while offline", 1, count())
+    }
+
+    @Test
+    fun aReadingFiresWhenItCrossesTheLine() = fires(Trigger.HaState("sensor.pm", "PM2.5", StateOp.ABOVE, "35,5")) { _, home, _, _, count ->
+        fun at(s: String) { home.followed.value = mapOf("sensor.pm" to s) }
+        at("30"); assertEquals(0, count())
+        at("35.5"); assertEquals(0, count())
+        at("36"); assertEquals(1, count())
+        at("80"); assertEquals(1, count())
+        at("20"); count()
+        at("40"); assertEquals(2, count())
+    }
+
+    @Test
+    fun appsDevicesAndTheBatteryFireOnChange() {
+        fires(Trigger.PcAppChanged("app_zalo", "Zalo")) { _, _, pc, _, count ->
+            assertEquals(0, count())
+            pc.openApp("app_zalo", "Zalo"); assertEquals(1, count())
+            pc.closeApp("app_zalo", "Zalo"); assertEquals(1, count())
+        }
+        fires(Trigger.PcAppChanged("app_spotify", "Spotify", opened = false)) { _, _, pc, _, count ->
+            pc.closeApp("app_spotify", "Spotify"); assertEquals(1, count())
+        }
+        fires(Trigger.DeviceSwitched("desk_lamp", on = false)) { _, home, _, _, count ->
+            home.send("desk_lamp", DeviceCommand.Power(false)); assertEquals(1, count())
+        }
+        fires(Trigger.TabletBattery(20)) { _, _, _, battery, count ->
+            battery.value = Battery(15, false); assertEquals("already low at the start", 0, count())
+            battery.value = Battery(60, true); count()
+            battery.value = Battery(20, false); assertEquals(1, count())
+            battery.value = Battery(19, false); assertEquals(1, count())
+        }
+        fires(Trigger.TabletCharging(true)) { _, _, _, battery, count ->
+            battery.value = Battery(50, false); count()
+            battery.value = Battery(50, true); assertEquals(1, count())
+        }
     }
 
     /** Ticks the engine on Monday 15 June 2026 at 08:30 and says which scene ran. */

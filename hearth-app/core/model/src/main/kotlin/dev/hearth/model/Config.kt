@@ -260,7 +260,19 @@ sealed interface Trigger {
     @Serializable @SerialName("person") data class PersonDetected(val cameraDeviceId: String) : Trigger
     @Serializable @SerialName("idle") data class TabletIdle(val minutes: Int) : Trigger
     @Serializable @SerialName("internet_down") data class InternetDown(val forMin: Int = 1) : Trigger
+
+    // The ones below go off when something becomes true, never because it already was when the tablet started or reconnected.
+    @Serializable @SerialName("internet_back") data object InternetBack : Trigger
+    @Serializable @SerialName("pc_app") data class PcAppChanged(val appId: String, val name: String, val opened: Boolean = true) : Trigger
+    @Serializable @SerialName("device_power") data class DeviceSwitched(val deviceId: String, val on: Boolean = true) : Trigger
+    @Serializable @SerialName("tablet_battery") data class TabletBattery(val percent: Int = 20, val below: Boolean = true) : Trigger
+    @Serializable @SerialName("tablet_charging") data class TabletCharging(val charging: Boolean = true) : Trigger
+    /** Anything Home Assistant knows: a person, a door, a temperature. [value] is a state, or a number for above and below. */
+    @Serializable @SerialName("ha_state") data class HaState(val entityId: String, val name: String, val op: StateOp = StateOp.IS, val value: String) : Trigger
 }
+
+@Serializable
+enum class StateOp { IS, IS_NOT, ABOVE, BELOW }
 
 @Serializable
 sealed interface AutomationAction {

@@ -4,6 +4,7 @@ import dev.hearth.model.ActionAuth
 import dev.hearth.model.AutomationAction
 import dev.hearth.model.HearthConfig
 import dev.hearth.model.Step
+import dev.hearth.model.Trigger
 import kotlinx.serialization.json.Json
 
 val HearthJson: Json = Json {
@@ -58,6 +59,7 @@ object Backup {
         }
         c.scenes.forEach { checkSteps("Scene \"${it.name}\"", it.steps) }
         c.automations.forEach { a ->
+            (a.trigger as? Trigger.DeviceSwitched)?.let { if (it.deviceId !in deviceIds) warn("Automation \"${a.name}\" waits for a device that does not exist.") }
             when (val act = a.action) {
                 is AutomationAction.RunScene -> if (act.sceneId !in sceneIds) warn("Automation \"${a.name}\" runs a scene that does not exist.")
                 is AutomationAction.RunSteps -> checkSteps("Automation \"${a.name}\"", act.steps)
