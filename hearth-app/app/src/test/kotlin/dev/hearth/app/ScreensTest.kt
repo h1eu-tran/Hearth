@@ -146,7 +146,7 @@ class ScreensTest {
     @Test fun roomsLarge() = shot("large_rooms", graph = { g -> runBlocking { g.config.update { it.copy(tablet = it.tablet.copy(uiSize = dev.hearth.model.UiSize.LARGE)) } } }) { open(Section.ROOMS, 0) }
     private fun panel(name: String, id: String, tap: String? = null) = shot(name, tap = tap) { deviceSheet = id }
     @Test fun purifierPanel() = panel("device_purifier", "purifier")
-    @Test fun purifierSettings() = panel("device_purifier_settings", "purifier", "Cài đặt và lõi lọc")
+    @Test fun purifierSettings() = panel("device_purifier_settings", "purifier", "Cài đặt máy")
     @Test fun fanPanel() = panel("device_fan", "bedroom_fan")
     @Test fun remotePanel() = panel("device_ac", "bedroom_ac")
     @Test fun climatePanel() = panel("device_climate", "living_ac")

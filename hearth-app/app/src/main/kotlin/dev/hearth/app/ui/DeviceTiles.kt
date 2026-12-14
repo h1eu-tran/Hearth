@@ -144,17 +144,18 @@ internal fun AirSummary(s: DeviceState, dial: Dp) {
             Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 s.currentTempC?.let { Fact("thermometer", "${num(it, lang)}°") }
                 s.humidity?.let { Fact("droplets", "$it%") }
+                s.reading(ReadingKind.FILTER_LIFE)?.number?.let { Fact("layers", tr("Lõi ${num(it, lang)}%", "Filter ${num(it, lang)}%"), filterColor(it)) }
             }
         }
     }
 }
 
 @Composable
-internal fun Fact(icon: String, text: String) {
+internal fun Fact(icon: String, text: String, tint: Color = HearthColors.Text) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        HIcon(icon, tint = HearthColors.Muted, size = 16.dp)
+        HIcon(icon, tint = if (tint == HearthColors.Text) HearthColors.Muted else tint, size = 16.dp)
         Spacer(Modifier.width(6.dp))
-        Text(text, style = HearthType.Label, maxLines = 1)
+        Text(text, style = HearthType.Label.copy(color = tint), maxLines = 1)
     }
 }
 
