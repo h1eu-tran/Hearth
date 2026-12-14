@@ -161,10 +161,11 @@ class RealPcRepository(
     /** When the agent is silent, works out whether the PC is on from Blynk, the plug and the LAN. */
     private suspend fun fallbackLoop() {
         var lastBlynk = 0L
+        var goneSince: Long? = null
         while (scope.isActive) {
             delay(if (booting) 5_000 else 15_000)
             val s = _state.value
-            if (s.agent == Link.CONNECTED) continue
+            if (s.agent == Link.CONNECTED) { goneSince = null; continue }
             val sources = pcCfg.powerSources
             var on: Boolean? = null
             // Free sources first. Blynk Free allows 30k messages a month, so it is asked only when nothing else can tell.
@@ -177,9 +178,13 @@ class RealPcRepository(
                     on = runCatching { blynk.read(pcCfg.blynkPowerPin) }.getOrNull()?.let { it == "1" }
                 }
             }
+            if (on == true) goneSince = null else if (on == false && goneSince == null) goneSince = now()
+            // A restart is also off for a moment, so shutting down only becomes off once it lasts.
+            val stayedOff = on == false && goneSince?.let { now() - it >= OFF_AFTER_MS } == true
             val w = plugWatts()?.toInt()
             _state.update { cur ->
                 val power = when {
+                    cur.power == PcPower.SHUTTING_DOWN && stayedOff -> PcPower.OFF
                     cur.power == PcPower.BOOTING || cur.power == PcPower.SHUTTING_DOWN -> cur.power
                     on == true -> PcPower.ON
                     on == false -> if (cur.power == PcPower.SLEEPING) PcPower.SLEEPING else PcPower.OFF
@@ -343,4 +348,6 @@ class RealPcRepository(
     suspend fun tailscalePeers(): AgentTailscale? = if (_state.value.agent == Link.CONNECTED) runCatching { client?.tailscale() }.getOrNull() else null
 
     private fun now() = System.currentTimeMillis()
+
+    private companion object { const val OFF_AFTER_MS = 60_000L }
 }
