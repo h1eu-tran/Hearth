@@ -40,7 +40,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,7 +84,24 @@ fun Modifier.pressable(
         )
 }
 
-/** The base card. A plain surface with no outline: space separates things here, not lines. */
+/**
+ * Liquid glass: a tint of white over whatever is behind, a little brighter at the top where light falls on it,
+ * and a bright rim that fades from the top-left edge. [tint] is the surface's base colour, usually one of the Card tokens.
+ * [rim] off is for small things packed together, where many rims would turn into noise.
+ */
+fun Modifier.glass(shape: Shape = HearthShape, tint: Color = HearthColors.Card, rim: Boolean = true): Modifier {
+    if (tint.alpha >= 0.9f) return clip(shape).background(tint).then(if (rim) Modifier.border(1.dp, HearthColors.Border, shape) else Modifier)
+    val fill = Brush.verticalGradient(listOf(tint.copy(alpha = (tint.alpha * 1.45f).coerceAtMost(1f)), tint.copy(alpha = tint.alpha * 0.7f)))
+    return clip(shape).background(fill).then(if (rim) Modifier.border(1.dp, GlassRim, shape) else Modifier)
+}
+
+/** Bright along the top-left edges, almost gone at the bottom-right, a touch brighter again at the very corner. */
+private val GlassRim = Brush.linearGradient(
+    0f to HearthColors.Rim, 0.35f to Color.White.copy(alpha = 0.10f), 0.8f to Color.White.copy(alpha = 0.05f), 1f to Color.White.copy(alpha = 0.14f),
+    start = Offset.Zero, end = Offset.Infinite,
+)
+
+/** The base card: a pane of glass. Space separates things here, not lines. */
 @Composable
 fun HearthCard(
     modifier: Modifier = Modifier,
@@ -95,8 +115,7 @@ fun HearthCard(
     Column(
         modifier
             .pressable(onClick, onLongClick)
-            .clip(HearthShape)
-            .background(background)
+            .glass(HearthShape, background)
             .border(HearthDims.Stroke, borderColor, HearthShape)
             .padding(padding),
         content = content,
@@ -167,7 +186,7 @@ fun Dot(color: Color, size: Dp = 8.dp) = Box(Modifier.size(size).clip(CircleShap
 fun StatusPill(text: String, tone: Tone, modifier: Modifier = Modifier, icon: String? = null, onClick: (() -> Unit)? = null, height: Dp = 32.dp) {
     val c = tone.color()
     Row(
-        modifier.pressable(onClick, shape = CircleShape).clip(CircleShape).background(HearthColors.Card2)
+        modifier.pressable(onClick, shape = CircleShape).glass(CircleShape, HearthColors.Card2)
             .heightIn(min = height).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -200,7 +219,7 @@ fun HButton(
         modifier
             .graphicsLayer { alpha = if (enabled || style == ButtonStyle.PRIMARY) 1f else 0.45f }
             .pressable(onClick, enabled = enabled, shape = HearthShapeSmall)
-            .clip(HearthShapeSmall).background(bg).border(1.dp, border, HearthShapeSmall)
+            .then(if (style == ButtonStyle.PRIMARY || style == ButtonStyle.GHOST) Modifier.clip(HearthShapeSmall).background(bg) else Modifier.glass(HearthShapeSmall, bg)).border(1.dp, border, HearthShapeSmall)
             .heightIn(min = if (compact) 40.dp else HearthDims.Touch)
             .padding(horizontal = if (compact) 14.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -228,8 +247,8 @@ fun IconButtonH(
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         Box(
             Modifier.size(size).graphicsLayer { alpha = if (enabled) 1f else 0.4f }
-                .pressable(onClick, enabled = enabled, shape = CircleShape).clip(CircleShape)
-                .background(if (filled) HearthColors.Mint else if (bare) Color.Transparent else HearthColors.Card3),
+                .pressable(onClick, enabled = enabled, shape = CircleShape)
+                .then(if (filled) Modifier.clip(CircleShape).background(HearthColors.Mint) else if (bare) Modifier.clip(CircleShape) else Modifier.glass(CircleShape, HearthColors.Card3)),
             contentAlignment = Alignment.Center,
         ) { HIcon(icon, tint = if (filled) HearthColors.OnMint else tint, size = if (size < 44.dp) 18.dp else 20.dp, contentDescription = contentDescription) }
         if (badge > 0) {
@@ -260,8 +279,8 @@ fun RowTile(
     onClick: (() -> Unit)? = null,
 ) {
     Row(
-        modifier.pressable(onClick, onLongClick, shape = HearthShapeTile).clip(HearthShapeTile)
-            .background(if (selected) HearthColors.Card3 else HearthColors.Card2)
+        modifier.pressable(onClick, onLongClick, shape = HearthShapeTile)
+            .glass(HearthShapeTile, if (selected) HearthColors.Card3 else HearthColors.Card2, rim = !on)
             .border(1.dp, if (on) (tint ?: HearthColors.Mint).copy(alpha = 0.3f) else if (selected) HearthColors.Border2 else Color.Transparent, HearthShapeTile)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -305,8 +324,7 @@ fun Tile(
     Column(
         modifier
             .pressable(onClick, onLongClick, shape = HearthShapeTile)
-            .clip(HearthShapeTile)
-            .background(if (selected) HearthColors.Card3 else HearthColors.Card2)
+            .glass(HearthShapeTile, if (selected) HearthColors.Card3 else HearthColors.Card2, rim = border.alpha == 0f)
             .border(if (selected) 1.5.dp else 1.dp, border, HearthShapeTile)
             .padding(16.dp),
     ) {

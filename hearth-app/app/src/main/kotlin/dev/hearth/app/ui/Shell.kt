@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -117,6 +118,7 @@ class ShellState {
 const val TABLET_CONNECTIONS_PAGE = 1
 const val TABLET_ROOMS_PAGE = 2
 const val TABLET_CALENDAR_PAGE = 3
+const val TABLET_IDLE_PAGE = 6
 
 val LocalShell = staticCompositionLocalOf<ShellState> { error("No shell") }
 
@@ -135,7 +137,12 @@ fun HearthRoot(g: AppGraph, systemReduceMotion: Boolean, onRestart: () -> Unit, 
     CompositionLocalProvider(LocalGraph provides g, LocalLang provides cfg.tablet.language, LocalUi provides ui, LocalShell provides shell, LocalResting provides shell.covered) {
         HearthTheme(reduceMotion = cfg.tablet.reduceMotion || systemReduceMotion) {
             FitToTablet(cfg.tablet.uiSize) {
-                Row(Modifier.fillMaxSize()) {
+                val weather by g.weather.weather.state()
+                val reduce0 = LocalReduceMotion.current
+                // The rest screen shares this background: the app fades out over it, and it darkens for the night.
+                val rest by androidx.compose.animation.core.animateFloatAsState(if (shell.covered) 1f else 0f, if (reduce0) snap() else HearthMotion.slow(), label = "rest")
+                AmbientBackground(theme = cfg.tablet.idle.background, weatherCode = weather?.code, speed = cfg.tablet.idle.motion, dim = rest * restDim(cfg.tablet))
+                Row(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - rest }) {
                     Rail(shell)
                     Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = HearthDims.Page)) {
                         // Home has its own clock and greeting, so it gets the whole height.
@@ -215,7 +222,7 @@ private fun Rail(shell: ShellState) {
         val temp = pc.stats?.let { s -> listOfNotNull(s.cpuTempC, s.gpuTempC).maxOrNull() }
         IconBadge("flame", if (pc.isOn) heatColor(temp) else null, 44.dp, active = pc.isOn)
         Spacer(Modifier.weight(1f))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.glass(RoundedCornerShape(40.dp), HearthColors.Card).padding(vertical = 12.dp, horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Section.entries.forEach { s -> RailItem(s.icon, tr(s.vi, s.en), s == shell.section, if (s == Section.NETWORK && netTrouble) HearthColors.Rose else null) { shell.section = s } }
         }
         Spacer(Modifier.weight(1f))
@@ -229,7 +236,7 @@ private fun RailItem(icon: String, label: String, on: Boolean, dot: Color?, onCl
         Modifier.width(80.dp).height(60.dp).semantics(mergeDescendants = true) { role = Role.Tab; selected = on }.pressable(onClick, shape = HearthShapeTile),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
-        Box(Modifier.size(width = 56.dp, height = 32.dp).clip(RoundedCornerShape(16.dp)).background(if (on) HearthColors.Mint.copy(alpha = 0.16f) else Color.Transparent), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(width = 56.dp, height = 32.dp).then(if (on) Modifier.glass(RoundedCornerShape(16.dp), HearthColors.Mint.copy(alpha = 0.2f)) else Modifier), contentAlignment = Alignment.Center) {
             HIcon(icon, tint = if (on) HearthColors.Mint else HearthColors.Muted, size = 20.dp)
             if (dot != null) Box(Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 4.dp)) { Dot(dot, 7.dp) }
         }
@@ -299,8 +306,8 @@ private fun TopBar() {
             Text(sub, style = HearthType.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Row(
-            Modifier.width(200.dp).height(HearthDims.Touch).pressable({ shell.paletteOpen = true }, shape = CircleShape).clip(CircleShape)
-                .background(HearthColors.Card).padding(horizontal = 18.dp),
+            Modifier.width(200.dp).height(HearthDims.Touch).pressable({ shell.paletteOpen = true }, shape = CircleShape)
+                .glass(CircleShape, HearthColors.Card).padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             HIcon("search", tint = HearthColors.Muted, size = 18.dp)
@@ -341,7 +348,7 @@ internal fun StatusChip(modifier: Modifier = Modifier) {
     }
     Row(
         modifier.height(HearthDims.Touch).pressable({ if (g.demo || home == Link.NOT_SET_UP) shell.open(Section.TABLET, TABLET_CONNECTIONS_PAGE) else shell.open(Section.NETWORK, 0) }, shape = CircleShape)
-            .clip(CircleShape).background(HearthColors.Card).padding(horizontal = 18.dp),
+            .glass(CircleShape, HearthColors.Card).padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Dot(tone.color())
@@ -370,7 +377,7 @@ private fun Banner() {
     }
     val ui = LocalUi.current
     Row(
-        Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(HearthShapeTile).background(HearthColors.Card2)
+        Modifier.fillMaxWidth().padding(bottom = 12.dp).glass(HearthShapeTile, HearthColors.Card2, rim = false)
             .border(1.dp, HearthColors.Amber.copy(alpha = 0.4f), HearthShapeTile).heightIn(min = HearthDims.Touch).padding(horizontal = 16.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

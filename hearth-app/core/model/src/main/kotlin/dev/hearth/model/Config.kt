@@ -441,6 +441,30 @@ data class TabletSettings(
     val screenPreviewEnabled: Boolean = false,
     val use24h: Boolean = true,
     val uiSize: UiSize = UiSize.NORMAL,
+    val idle: IdleSettings = IdleSettings(),
+)
+
+/** The light behind the glass. AUTO follows the time of day and the weather. */
+@Serializable
+enum class AmbientTheme { AUTO, DAWN, DAY, DUSK, NIGHT }
+
+@Serializable
+enum class ClockStyle { THIN, BOLD }
+
+/** What the rest screen shows, and how the background behind the whole app moves. */
+@Serializable
+data class IdleSettings(
+    val background: AmbientTheme = AmbientTheme.AUTO,
+    /** 0 holds the background still, 1 is the normal slow drift, 2 is livelier. */
+    val motion: Float = 1f,
+    val clockStyle: ClockStyle = ClockStyle.THIN,
+    val showCalendar: Boolean = true,
+    val showWeather: Boolean = true,
+    val showAlerts: Boolean = true,
+    val showStatus: Boolean = true,
+    val showLunar: Boolean = true,
+    /** At night the rest screen keeps only the time, the date and the next thing coming up. */
+    val nightMinimal: Boolean = true,
 )
 
 /** How large everything is drawn. */

@@ -192,7 +192,13 @@ sealed interface SpeedProgress {
     data class Failed(val message: String) : SpeedProgress
 }
 
-data class Weather(val tempC: Int, val code: Int, val label: String, val highC: Int?, val lowC: Int?)
+data class Weather(
+    val tempC: Int, val code: Int, val label: String, val highC: Int?, val lowC: Int?,
+    val humidity: Int? = null,
+    val feelsLikeC: Int? = null,
+    /** US air quality index: up to 50 good, 51 to 100 moderate, more is unhealthy. */
+    val aqi: Int? = null,
+)
 
 data class ActionResult(
     val ok: Boolean,

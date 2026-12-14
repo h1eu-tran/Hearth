@@ -277,7 +277,7 @@ fun HSlider(
 @Composable
 fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier, fill: Boolean = false) {
     Row(
-        modifier.clip(HearthShapeSmall).background(HearthColors.Bg.copy(alpha = 0.55f)).padding(4.dp),
+        modifier.clip(HearthShapeSmall).background(Color.Black.copy(alpha = 0.22f)).border(1.dp, Color.White.copy(alpha = 0.06f), HearthShapeSmall).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         options.forEach { (key, text) ->

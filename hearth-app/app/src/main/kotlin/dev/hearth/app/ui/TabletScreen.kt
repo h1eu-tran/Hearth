@@ -75,8 +75,8 @@ fun TabletScreen(onRestart: () -> Unit, activity: Activity?) {
     var pin by remember { mutableStateOf<PinMode?>(null) }
     Box(Modifier.fillMaxSize()) {
         HearthPager(
-            listOf(tr("Hiển thị", "Display"), tr("Kết nối", "Connections"), tr("Phòng và thiết bị", "Rooms and devices"), tr("Lịch", "Calendar"), tr("PC và Blynk", "PC and Blynk"), tr("Bảo mật", "Security")),
-            state = rememberSectionPager(Section.TABLET, 6), prevLabel = tr("Trang trước", "Previous page"), nextLabel = tr("Trang sau", "Next page"),
+            listOf(tr("Hiển thị", "Display"), tr("Kết nối", "Connections"), tr("Phòng và thiết bị", "Rooms and devices"), tr("Lịch", "Calendar"), tr("PC và Blynk", "PC and Blynk"), tr("Bảo mật", "Security"), tr("Màn hình chờ", "Rest screen")),
+            state = rememberSectionPager(Section.TABLET, 7), prevLabel = tr("Trang trước", "Previous page"), nextLabel = tr("Trang sau", "Next page"),
         ) { p ->
             when (p) {
                 0 -> DisplayPage()
@@ -84,7 +84,8 @@ fun TabletScreen(onRestart: () -> Unit, activity: Activity?) {
                 2 -> DevicesPage()
                 TABLET_CALENDAR_PAGE -> CalendarSettingsPage()
                 4 -> PcPage()
-                else -> SecurityPage(onRestart, activity) { pin = it }
+                5 -> SecurityPage(onRestart, activity) { pin = it }
+                else -> IdleSettingsPage()
             }
         }
         PinSheet(pin, activity) { pin = null }
@@ -139,7 +140,7 @@ private fun DisplayPage() {
             Text(tr("Chỉnh tay giữ trong 1 giờ, sau đó về lại lịch.", "A manual change holds for 1 hour, then the schedule takes over."), style = HearthType.Tiny)
         }
         HearthCard(Modifier.weight(1f).fillMaxHeight()) {
-            CardHeader("tablet-smartphone", tr("Màn hình", "Screen")) { TextLink(tr("Xem màn hình chờ", "Preview rest screen"), { shell.resting = true }, icon = null) }
+            CardHeader("tablet-smartphone", tr("Màn hình", "Screen")) { TextLink(tr("Màn hình chờ", "Rest screen"), { shell.open(Section.TABLET, TABLET_IDLE_PAGE) }) }
             Spacer(Modifier.height(8.dp))
             SettingRow(tr("Tự nghỉ sau khi không ai chạm", "Rest after nobody touches it"), wide = true) {
                 Segmented(listOf(0 to lang.t("Không", "Never"), 2 to lang.t("2 phút", "2 min"), 5 to lang.t("5 phút", "5 min"), 10 to lang.t("10 phút", "10 min"), 30 to lang.t("30 phút", "30 min")), t.screensaverAfterMin, { v -> set { it.copy(screensaverAfterMin = v) } }, Modifier.fillMaxWidth(), fill = true)

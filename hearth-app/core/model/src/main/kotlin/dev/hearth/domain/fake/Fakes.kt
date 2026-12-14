@@ -370,7 +370,7 @@ class FakeActionRunner : ActionRunner {
 }
 
 class FakeWeatherRepository : WeatherRepository {
-    override val weather = MutableStateFlow<Weather?>(Weather(31, 2, "Có mây", 33, 26)).asStateFlow()
+    override val weather = MutableStateFlow<Weather?>(Weather(31, 2, "Có mây", 33, 26, humidity = 68, feelsLikeC = 36, aqi = 58)).asStateFlow()
     override suspend fun refresh() = Unit
 }
 

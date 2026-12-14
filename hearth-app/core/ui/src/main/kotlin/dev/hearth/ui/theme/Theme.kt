@@ -23,18 +23,27 @@ import androidx.compose.ui.unit.sp
 import dev.hearth.model.Tint
 import dev.hearth.ui.R
 
-/** Design tokens. Values come from the Hub OS prototypes. */
+/**
+ * Design tokens. Liquid glass: every surface is a tint of white over the moving ambient background, so cards read as
+ * layers of glass rather than boxes. Nested surfaces add up (a tile on a card is lighter than the card).
+ * Overlays that sit on top of other content use [Sheet], which is nearly opaque, because there is no real blur behind it.
+ */
 object HearthColors {
-    val Bg = Color(0xFF0A0E13)
-    val Card = Color(0xFF121821)
-    val Card2 = Color(0xFF19212C)
-    val Card3 = Color(0xFF212A37)
-    val Border = Color(0xFF212A36)
-    val Border2 = Color(0xFF2D3846)
-    val Text = Color(0xFFEEF2F7)
-    val Muted = Color(0xFF8D99A9)
+    /** Under the ambient background, and behind anything drawn before it. */
+    val Bg = Color(0xFF070B12)
+    val Card = Color(0x17FFFFFF)
+    val Card2 = Color(0x1CFFFFFF)
+    val Card3 = Color(0x26FFFFFF)
+    val Border = Color(0x1FFFFFFF)
+    val Border2 = Color(0x33FFFFFF)
+    /** Drawers, sheets, the palette and toasts: dark smoked glass that keeps text readable over busy content. */
+    val Sheet = Color(0xEB0D1520)
+    /** The bright rim along the top edge of a glass surface, where light catches it. */
+    val Rim = Color(0x59FFFFFF)
+    val Text = Color(0xFFF3F6FA)
+    val Muted = Color(0xFFADB9C8)
     /** Hints and idle icons. Still 4.5:1 on a card, so it can carry text. */
-    val Faint = Color(0xFF7B8798)
+    val Faint = Color(0xFF93A1B3)
     val Mint = Color(0xFF8EE6B5)
     val OnMint = Color(0xFF0B2618)
     val Sky = Color(0xFF93B8FF)
@@ -51,9 +60,9 @@ fun Tint.color(): Color = when (this) {
 }
 
 object HearthDims {
-    val Radius = 24.dp
-    val RadiusTile = 18.dp
-    val RadiusSmall = 14.dp
+    val Radius = 28.dp
+    val RadiusTile = 22.dp
+    val RadiusSmall = 16.dp
     /** Space around the page. */
     val Page = 32.dp
     /** Space inside a card. */

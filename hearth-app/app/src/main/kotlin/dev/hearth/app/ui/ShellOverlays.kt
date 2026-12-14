@@ -77,7 +77,7 @@ internal fun BoxScope.AlertsDrawer(open: Boolean, onClose: () -> Unit) {
     ) {
         if (open) BackHandler(onBack = onClose)
         val edge = RoundedCornerShape(topStart = 26.dp, bottomStart = 26.dp)
-        Column(Modifier.width(440.dp).fillMaxHeight().clip(edge).background(HearthColors.Card).border(1.dp, HearthColors.Border2, edge).swallowTaps().padding(HearthDims.Page)) {
+        Column(Modifier.width(440.dp).fillMaxHeight().clip(edge).background(HearthColors.Sheet).border(1.dp, HearthColors.Border2, edge).swallowTaps().padding(HearthDims.Page)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("Cảnh báo và hoạt động", "Alerts and activity"), Modifier.weight(1f), style = HearthType.Title)
                 IconButtonH("x", onClose, contentDescription = tr("Đóng", "Close"), bare = true, tint = HearthColors.Muted)
@@ -171,7 +171,7 @@ private fun PaletteBody(onClose: () -> Unit) {
     }
     val words = fold(q.trim()).split(' ').filter { it.isNotEmpty() }
     val shown = if (words.isEmpty()) commands else commands.filter { c -> val t = fold(c.title + " " + c.group); words.all { it in t } }
-    Column(Modifier.width(600.dp).clip(HearthShape).background(HearthColors.Card).border(1.dp, HearthColors.Border2, HearthShape).swallowTaps().padding(16.dp)) {
+    Column(Modifier.width(600.dp).clip(HearthShape).background(HearthColors.Sheet).border(1.dp, HearthColors.Border2, HearthShape).swallowTaps().padding(16.dp)) {
         Row(
             Modifier.fillMaxWidth().height(52.dp).clip(HearthShapeSmall).background(HearthColors.Bg).border(1.dp, HearthColors.Border2, HearthShapeSmall).padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -224,7 +224,7 @@ internal fun BoxScope.SceneRunPanel() {
     AnimatedVisibility(small, Modifier.align(Alignment.BottomStart).padding(start = HearthDims.Rail + HearthDims.Page, bottom = 4.dp), enter = fadeIn(HearthMotion.normal()), exit = fadeOut(HearthMotion.fast())) {
         if (r == null) return@AnimatedVisibility
         Row(
-            Modifier.height(HearthDims.Touch).widthIn(max = 280.dp).pressable({ open = true }, shape = HearthShapeSmall).clip(HearthShapeSmall).background(HearthColors.Card2).border(1.dp, HearthColors.Border2, HearthShapeSmall).padding(horizontal = 14.dp),
+            Modifier.height(HearthDims.Touch).widthIn(max = 280.dp).pressable({ open = true }, shape = HearthShapeSmall).clip(HearthShapeSmall).background(HearthColors.Sheet).border(1.dp, HearthColors.Border2, HearthShapeSmall).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             StepIcon(when { r.cancelled -> StepStatus.CANCELLED; r.finished -> StepStatus.DONE; else -> StepStatus.RUNNING })
@@ -234,7 +234,7 @@ internal fun BoxScope.SceneRunPanel() {
     }
     AnimatedVisibility(r != null && !small, Modifier.align(Alignment.BottomEnd).padding(end = HearthDims.Page, bottom = HearthDims.Footer), enter = fadeIn(HearthMotion.normal()), exit = fadeOut(HearthMotion.fast())) {
         if (r == null) return@AnimatedVisibility
-        Column(Modifier.width(360.dp).clip(HearthShape).background(HearthColors.Card2).border(1.dp, HearthColors.Border2, HearthShape).swallowTaps().padding(18.dp)) {
+        Column(Modifier.width(360.dp).clip(HearthShape).background(HearthColors.Sheet).border(1.dp, HearthColors.Border2, HearthShape).swallowTaps().padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(r.sceneName, style = HearthType.Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -271,74 +271,4 @@ internal fun BoxScope.SceneRunPanel() {
         }
     }
     LaunchedEffect(r?.finished, r?.failed) { if (r?.finished == true && !r.failed) { delay(4000); g.scenes.dismiss() } }
-}
-
-/** When nobody's around: the month, the time and what's next, dim on black. The PC glows underneath while it's on. Any tap wakes it. */
-@Composable
-internal fun BoxScope.Screensaver() {
-    val g = LocalGraph.current
-    val cfg by g.config.config.state()
-    val last by g.env.lastInteractionMs.state()
-    val run by g.scenes.current.state()
-    val shell = LocalShell.current
-    val now = rememberNow(5_000)
-    val idle = cfg.tablet.screensaverAfterMin > 0 && now - last > cfg.tablet.screensaverAfterMin * 60_000L
-    val show = shell.resting || (idle && run == null && !shell.paletteOpen && shell.deviceSheet == null)
-    LaunchedEffect(show) { shell.covered = show }
-    val weather by g.weather.weather.state()
-    val pc by g.pc.state.state()
-    val alerts by g.alerts.alerts.state()
-    val lang = LocalLang.current
-    AnimatedVisibility(show, enter = fadeIn(HearthMotion.slow()), exit = fadeOut(HearthMotion.fast())) {
-        if (show) BackHandler { shell.resting = false; g.env.touched() }
-        Box(
-            Modifier.fillMaxSize().background(Color.Black)
-                .clickable(remember { MutableInteractionSource() }, indication = null) { shell.resting = false; g.env.touched() },
-            contentAlignment = Alignment.Center,
-        ) {
-            val bright = (cfg.tablet.screensaverDimPercent.coerceIn(10, 100) / 100f + 0.35f).coerceAtMost(1f)
-            val glow = heatColor(pc.stats?.let { s -> listOfNotNull(s.cpuTempC, s.gpuTempC).maxOrNull() })
-            if (pc.isOn) Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = bright }) {
-                val c = Offset(size.width / 2, size.height)
-                scale(1f, 0.4f, c) { drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = 0.2f), Color.Transparent), c, size.width * 0.5f), size.width * 0.5f, c) }
-            }
-            // Drifts a little every minute so the wall panel doesn't burn in.
-            val step = (now / 60_000L % 8).toInt()
-            val allCalendars by g.calendar.state.state()
-            val cal = remember(allCalendars, cfg.calendar.hidden) { allCalendars.shown(cfg.calendar.hidden) }
-            val events = cal.events
-            val today = calendarNow(now).toLocalDate()
-            Column(
-                Modifier.offset(x = ((step % 4) * 10 - 15).dp, y = ((step / 2) * 8 - 12).dp).graphicsLayer { alpha = bright }.padding(horizontal = 64.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(72.dp), verticalAlignment = Alignment.CenterVertically) {
-                    MonthGrid(YearMonth.from(today), today, events, cal, cell = 76.dp, number = HearthType.Display.copy(fontWeight = FontWeight.Medium), title = HearthType.Display, modifier = Modifier.weight(1.1f))
-                    Column(Modifier.weight(1f)) {
-                        Text(clock(now, cfg.tablet.use24h), style = if (cfg.tablet.use24h) HearthType.Clock.copy(fontSize = HearthType.Clock.fontSize * 1.3f, lineHeight = HearthType.Clock.lineHeight * 1.25f) else HearthType.Clock, maxLines = 1, softWrap = false)
-                        Text(longDate(lang), style = HearthType.Display.copy(color = HearthColors.Muted, fontWeight = FontWeight.Medium))
-                        Spacer(Modifier.height(32.dp))
-                        RestEvents(events, cal, cfg.tablet.use24h)
-                    }
-                }
-                Spacer(Modifier.height(28.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
-                    weather?.let { RestFact(weatherIcon(it.code), "${it.tempC}° ${it.label.lowercase()}") }
-                    RestFact("monitor", "PC " + pc.power.label(lang).lowercase())
-                    upcoming(cfg).firstOrNull()?.let { RestFact(it.icon, "${it.name} ${minuteLabel(it.minute)}") }
-                    val unread = alerts.count { !it.read }
-                    if (unread > 0) RestFact("bell", tr("$unread cảnh báo mới", "$unread new alerts"), HearthColors.Amber)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RestFact(icon: String, text: String, tint: Color = HearthColors.Muted) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        HIcon(icon, tint = tint, size = 20.dp)
-        Spacer(Modifier.width(10.dp))
-        Text(text, style = HearthType.Title.copy(fontSize = HearthType.Title.fontSize * 1.15f, lineHeight = HearthType.Title.lineHeight * 1.15f, color = if (tint == HearthColors.Muted) HearthColors.Text.copy(alpha = 0.8f) else tint))
-    }
 }

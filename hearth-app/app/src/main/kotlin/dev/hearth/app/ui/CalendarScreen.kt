@@ -76,7 +76,7 @@ private fun CalendarEvent.part(day: LocalDate, lang: Language): String? {
     return if (all < 2) null else (ChronoUnit.DAYS.between(firstDay, day) + 1).let { lang.t("ngày $it/$all", "day $it/$all") }
 }
 
-private fun CalendarEvent.name(lang: Language) = title.ifBlank { lang.t("Không có tiêu đề", "No title") }
+internal fun CalendarEvent.name(lang: Language) = title.ifBlank { lang.t("Không có tiêu đề", "No title") }
 
 /** Reads the calendars again, and says so when that didn't work for one that is shown. */
 private suspend fun reloadCalendar(g: AppGraph, lang: Language): Result<Unit> {
