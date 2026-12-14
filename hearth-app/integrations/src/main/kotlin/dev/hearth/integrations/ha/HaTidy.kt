@@ -63,6 +63,8 @@ object HaTidy {
             val ac = list.singleOrNull { it.type == DeviceType.CLIMATE } ?: continue
             val remote = list.singleOrNull { HaImport.isAcRemote(it, states) } ?: continue
             if (ac.buttons.isNotEmpty() || cfg.watches(remote.id) || states[ac.entity] == null) continue
+            // A heater or a thermostat isn't what an AC remote is for.
+            if ("cool" !in states[ac.entity]!!.list("hvac_modes")) continue
             val features = states[ac.entity]?.int("supported_features") ?: 0
             fun List<Step>.moved() = map { s ->
                 if (s !is Step.DeviceSet || s.deviceId != remote.id) return@map s
@@ -138,7 +140,7 @@ object HaTidy {
 
     private fun HearthConfig.watches(id: String) =
         (scenes.flatMap { it.conditions } + automations.flatMap { it.conditions }).any { it is Condition.DeviceIs && it.deviceId == id } ||
-            automations.map { it.trigger }.any { (it is Trigger.DeviceOffline && it.deviceId == id) || (it is Trigger.PersonDetected && it.cameraDeviceId == id) } ||
+            automations.map { it.trigger }.any { (it is Trigger.DeviceOffline && it.deviceId == id) || (it is Trigger.DeviceSwitched && it.deviceId == id) || (it is Trigger.PersonDetected && it.cameraDeviceId == id) } ||
             home.shown.any { it.arg == id }
 
     private fun HearthConfig.sets(id: String) = (scenes.flatMap { it.steps } + automations.flatMap { it.steps }).filterIsInstance<Step.DeviceSet>().filter { it.deviceId == id }

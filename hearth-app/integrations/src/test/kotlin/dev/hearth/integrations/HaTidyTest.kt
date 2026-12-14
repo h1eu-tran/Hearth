@@ -1,5 +1,10 @@
 package dev.hearth.integrations
 
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
+import dev.hearth.model.Trigger
+import dev.hearth.model.AutomationAction
+import dev.hearth.model.Automation
 import dev.hearth.domain.ConfigRepository
 import dev.hearth.domain.fake.InMemoryConfigRepository
 import dev.hearth.domain.fake.InMemorySecretVault
@@ -144,6 +149,19 @@ class HaTidyTest {
         assertTrue("the remote isn't offered again", HaImport.candidates(acStates.values.toList(), c.devices, acRegistry).none { it.type == DeviceType.SCENE_BUTTON })
         val two = before.copy(devices = before.devices + cool.copy(id = "ac2"))
         assertEquals("two ACs: nobody knows whose remote it is", 3, HaTidy.tidy(two, acRegistry, acStates).devices.size)
+    }
+
+    @Test
+    fun a_heater_does_not_take_an_ac_remote() {
+        val heat = acStates + (ac to st(ac, "Máy sưởi", "off", "hvac_modes" to listOf("off", "heat")))
+        assertEquals(2, HaTidy.tidy(HearthConfig(devices = listOf(remote, cool)), acRegistry, heat).devices.size)
+    }
+
+    @Test
+    fun a_lamp_an_automation_waits_for_keeps_its_tile() {
+        val waits = Automation("a", "A", trigger = Trigger.DeviceSwitched("kitchen"), action = AutomationAction.Alert("x"))
+        assertNull(tidy(loose).device("kitchen"))
+        assertNotNull(tidy(loose.copy(automations = listOf(waits))).device("kitchen"))
     }
 
     @Test
