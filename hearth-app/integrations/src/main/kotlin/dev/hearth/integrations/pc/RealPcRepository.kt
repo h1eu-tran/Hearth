@@ -308,8 +308,17 @@ class RealPcRepository(
         clientKey = null
     }
 
+    /** Asks the agent again for what it only tells on connecting: its settings and launch list can change while connected. */
     override suspend fun refresh() {
-        runCatching { client?.info() }
+        val info = try {
+            client?.info()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        } ?: return
+        _state.update { it.copy(hostname = info.hostname, screenPreviewAllowed = info.screenPreview) }
+        keepLaunchList(info.launch)
     }
 
     override suspend fun awaitAgent(timeoutSec: Int): Boolean =
