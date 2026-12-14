@@ -85,5 +85,5 @@ public sealed class ShutdownTimer(AgentSettings settings, IOsBridge os, Action<s
 
     private void Clear() { _at = null; _warned = false; _tick?.Dispose(); _tick = null; }
 
-    public void Dispose() { lock (_lock) { _tick?.Dispose(); _tick = null; } }
+    public void Dispose() { lock (_lock) { if (_warned) os.CancelShutdown(); Clear(); } }
 }

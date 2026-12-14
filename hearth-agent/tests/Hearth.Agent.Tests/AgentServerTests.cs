@@ -106,6 +106,13 @@ public sealed class AgentServerTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NoContent, ok.StatusCode);
         Assert.Contains("power shutdown 30", _os.Calls);
 
+        _server.Timer.Set(60);
+        _server.Timer.Tick();
+        await _http.PostAsJsonAsync("/v1/power", new { action = "restart" });
+        Assert.Equal(["cancel shutdown", "power restart 0"], _os.Calls[^2..]);
+        Assert.Null(_server.Timer.At);
+        _os.Calls.Clear();
+
         var bad = await _http.PostAsJsonAsync("/v1/power", new { action = "format_c" });
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
 

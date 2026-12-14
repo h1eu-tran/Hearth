@@ -222,7 +222,12 @@ internal sealed class WindowsBridge : IOsBridge, IDisposable
         }
     }
 
-    public void CancelShutdown() => Process.Start(new ProcessStartInfo("shutdown.exe", "/a") { CreateNoWindow = true, UseShellExecute = false });
+    /** Waits for it, because a new shutdown is refused while the old one still stands. */
+    public void CancelShutdown()
+    {
+        using var p = Process.Start(new ProcessStartInfo("shutdown.exe", "/a") { CreateNoWindow = true, UseShellExecute = false });
+        p?.WaitForExit(3000);
+    }
 
     private static void After(int sec, Action a) => _ = Task.Run(async () => { await Task.Delay(TimeSpan.FromSeconds(Math.Max(1, sec))); a(); });
 

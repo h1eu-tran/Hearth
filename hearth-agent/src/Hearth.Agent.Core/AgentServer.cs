@@ -110,6 +110,8 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
             Log($"Power: {p.Action} in {p.DelaySec}s");
             var state = p.Action switch { "shutdown" or "restart" or "logoff" => "shutting_down", "sleep" or "hibernate" => "sleeping", _ => null };
             if (state != null) _ = Broadcast(Wire.Event("power", new { state }));
+            // Windows takes one shutdown at a time, so a timer in its last minute would turn a restart down.
+            if (p.Action is "shutdown" or "restart") Timer.Cancel();
             os.Power(p.Action, Math.Clamp(p.DelaySec, 0, 3600));
             return Results.NoContent();
         });

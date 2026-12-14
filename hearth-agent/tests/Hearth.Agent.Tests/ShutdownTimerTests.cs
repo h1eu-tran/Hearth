@@ -50,6 +50,15 @@ public sealed class ShutdownTimerTests : IDisposable
     }
 
     [Fact]
+    public void Quitting_in_the_last_minute_stops_windows_too()
+    {
+        _timer.Set(60);
+        After(1);
+        _timer.Dispose();
+        Assert.Equal("cancel shutdown", _os.Calls[^1]);
+    }
+
+    [Fact]
     public void A_pc_that_slept_through_it_stays_on()
     {
         _timer.Set(3600);
