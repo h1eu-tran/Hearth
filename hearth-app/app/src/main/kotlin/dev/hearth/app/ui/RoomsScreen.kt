@@ -8,7 +8,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.verticalScroll
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
@@ -192,7 +192,7 @@ fun ColumnScope.DevicePanel(d: Device, onClose: (() -> Unit)?) {
         IconBadge(d.icon(), if (on) tint else null, 48.dp)
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            Text(d.name, style = HearthType.Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(d.name, style = HearthType.Title, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(3.dp))
             Text(if (onClose != null) listOfNotNull(cfg.room(d.roomId)?.name, deviceSub(d.type, s, lang)).joinToString(", ") else deviceSub(d.type, s, lang), style = HearthType.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -208,7 +208,9 @@ fun ColumnScope.DevicePanel(d: Device, onClose: (() -> Unit)?) {
     }
     // A wall switch that HA lists as a light only turns on and off.
     val plain = d.type == DeviceType.PLUG || (d.type == DeviceType.LIGHT && s?.dimmable == false)
-    when {
+    // Whatever doesn't fit scrolls, so the line under it is never squeezed out.
+    val scroll = remember(d.id) { ScrollState(0) }
+    Column(Modifier.weight(1f).fillMaxWidth().fadeEnd(scroll).verticalScroll(scroll)) { when {
         plain -> PowerPad(d, s, on, tint ?: HearthColors.Mint, ::send)
         d.type == DeviceType.LIGHT || d.type == DeviceType.STRIP -> LightControls(d, s, ::send)
         (d.type == DeviceType.FAN || d.type == DeviceType.PURIFIER) && s != null -> FanControls(d, s, ::send)
@@ -223,8 +225,8 @@ fun ColumnScope.DevicePanel(d: Device, onClose: (() -> Unit)?) {
             if (other != null) Stat(other, d.name, style = HearthType.Hero)
             else if (s?.currentTempC == null && s?.humidity == null && s?.pm25 == null) Text(tr("Cảm biến chưa gửi số liệu nào.", "The sensor hasn't sent anything yet."), style = HearthType.Small)
         }
-    }
-    Spacer(Modifier.weight(1f))
+    } }
+    Spacer(Modifier.height(14.dp))
     Divider()
     val saving by g.saves.state.state()
     var flipped by remember(d.id) { mutableStateOf(false) }
@@ -453,8 +455,7 @@ private fun ClimateControls(s: DeviceState?, send: (DeviceCommand) -> Unit) {
     ModeChips(s, send)
     if (s != null && s.controls.isNotEmpty()) {
         Spacer(Modifier.height(18.dp))
-        val scroll = rememberScrollState()
-        Column(Modifier.fillMaxWidth().heightIn(max = 150.dp).fadeEnd(scroll).verticalScroll(scroll)) { ExtraControls(s, send) }
+        ExtraControls(s, send)
     }
 }
 

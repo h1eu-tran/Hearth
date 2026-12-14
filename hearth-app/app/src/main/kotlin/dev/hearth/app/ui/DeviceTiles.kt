@@ -200,21 +200,25 @@ internal fun DeviceCell(d: Device, modifier: Modifier = Modifier, base: Color = 
     fun flip() { ui.run { g.home.send(d.id, DeviceCommand.Power(!on)) } }
     val reduce = LocalReduceMotion.current
     val fill by animateColorAsState(if (on) tint.copy(alpha = 0.13f).compositeOver(base) else base, if (reduce) snap() else HearthMotion.normal(), label = "cell")
-    Column(
+    BoxWithConstraints(
         modifier.pressable({ if (onSelect != null) onSelect() else if (can && !gone) flip() else shell.deviceSheet = d.id }, { shell.deviceSheet = d.id }, shape = HearthShapeTile)
             .clip(HearthShapeTile).background(fill)
             .border(1.5.dp, if (selected) HearthColors.Text.copy(alpha = 0.7f) else Color.Transparent, HearthShapeTile)
             .padding(16.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-            HIcon(d.icon(), tint = if (on) tint else HearthColors.Muted, size = 22.dp)
+        // A long name takes a second line wherever the tile is tall enough for one.
+        val lines = if (maxHeight >= 96.dp) 2 else 1
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                HIcon(d.icon(), tint = if (on) tint else HearthColors.Muted, size = 22.dp)
+                Spacer(Modifier.weight(1f))
+                if (onSelect != null && can) Box(Modifier.offset(x = 6.dp, y = (-6).dp)) { PowerDot(on, d.name, tint, enabled = !gone, size = 40.dp) { flip() } }
+            }
             Spacer(Modifier.weight(1f))
-            if (onSelect != null && can) Box(Modifier.offset(x = 6.dp, y = (-6).dp)) { PowerDot(on, d.name, tint, enabled = !gone, size = 40.dp) { flip() } }
+            Text(d.name, style = HearthType.Label.copy(color = if (gone) HearthColors.Muted else HearthColors.Text), maxLines = lines, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(2.dp))
+            Text(deviceSub(d.type, s, lang), style = HearthType.Tiny.copy(color = if (gone) HearthColors.Rose else if (on) HearthColors.Text.copy(alpha = 0.75f) else HearthColors.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Spacer(Modifier.weight(1f))
-        Text(d.name, style = HearthType.Label.copy(color = if (gone) HearthColors.Muted else HearthColors.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(2.dp))
-        Text(deviceSub(d.type, s, lang), style = HearthType.Tiny.copy(color = if (gone) HearthColors.Rose else if (on) HearthColors.Text.copy(alpha = 0.75f) else HearthColors.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
