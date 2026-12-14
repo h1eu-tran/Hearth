@@ -33,6 +33,9 @@ public interface IOsBridge
     /** Asks the app's windows to close and waits a moment. An app that asks to save stays open. */
     Task<CloseResultDto> CloseAppAsync(PcApp app);
 
+    /** Opens a web address in the default browser. Always one that passed [WebLink.Parse]. */
+    void OpenLink(Uri link);
+
     void TypeText(string text);
     void SendKeys(string combo);
     void MouseMove(float dx, float dy);

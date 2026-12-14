@@ -166,6 +166,16 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
             return Results.Json(await os.CloseAppAsync(found), Wire.Json);
         });
 
+        app.MapPost("/v1/open", (LinkDto l) =>
+        {
+            if (!settings.AllowApps) return AppsOff();
+            if (WebLink.Parse(l.Url) is not { } link) return Error(400, "bad_url", "Chỉ mở được địa chỉ web bắt đầu bằng http:// hoặc https://.");
+            // Only the site: what comes after it can hold private things.
+            Log($"Open link: {link.Host}");
+            os.OpenLink(link);
+            return Results.NoContent();
+        });
+
         app.MapPost("/v1/input/text", (TextDto t) =>
         {
             if (!settings.AllowInput) return Error(403, "disabled", "Điều khiển bàn phím đang tắt.");
@@ -176,7 +186,8 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
         app.MapPost("/v1/input/keys", (KeysDto k) =>
         {
             if (!settings.AllowInput) return Error(403, "disabled", "Điều khiển bàn phím đang tắt.");
-            os.SendKeys(k.Combo);
+            try { os.SendKeys(k.Combo); }
+            catch (ArgumentException e) { return Error(400, "bad_keys", e.Message); }
             return Results.NoContent();
         });
 

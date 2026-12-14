@@ -235,6 +235,8 @@ internal sealed class WindowsBridge : IOsBridge, IDisposable
         Process.Start(psi);
     }
 
+    public void OpenLink(Uri link) => Process.Start(new ProcessStartInfo(link.AbsoluteUri) { UseShellExecute = true })?.Dispose();
+
     public IReadOnlyList<PcApp> Apps() => _apps.Apps();
     public IReadOnlyList<PcApp> RunningApps() => _apps.Running();
     public PcApp? FindApp(string? id, string? name) => _apps.Find(id, name);

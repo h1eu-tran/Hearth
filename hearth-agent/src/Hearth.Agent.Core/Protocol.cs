@@ -29,6 +29,7 @@ public sealed record AppDto(string Id, string Name, bool Running);
 public sealed record RunningAppsDto(IReadOnlyList<AppRefDto> Running);
 /** How many windows were asked to close, and how many are still there a few seconds later. */
 public sealed record CloseResultDto(int Asked, int StillOpen);
+public sealed record LinkDto(string? Url);
 public sealed record TextDto(string Text);
 public sealed record KeysDto(string Combo);
 public sealed record PeerDto(string Name, string Ip, string? Os, bool Online, bool Self = false, string? LastSeen = null);

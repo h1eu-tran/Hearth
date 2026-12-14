@@ -175,6 +175,21 @@ public sealed class AgentServerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Links_open_only_when_they_are_web_addresses()
+    {
+        async Task<HttpStatusCode> Open(string? url) => (await _http.PostAsJsonAsync("/v1/open", new { url })).StatusCode;
+        Assert.Equal(HttpStatusCode.Unauthorized, await Open("https://example.com"));
+        _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await PairAsync());
+        Assert.Equal(HttpStatusCode.NoContent, await Open(" https://example.com/a?b=1 "));
+        Assert.Contains("link https://example.com/a?b=1", _os.Calls);
+        foreach (var bad in new[] { null, "", "example.com", @"C:\Windows\System32\calc.exe", "file:///C:/Windows/System32/calc.exe", @"\\server\share\x.exe", "ms-settings:", "javascript:alert(1)", "https://" })
+            Assert.Equal(HttpStatusCode.BadRequest, await Open(bad));
+        Assert.Single(_os.Calls, c => c.StartsWith("link"));
+        _settings.AllowApps = false;
+        Assert.Equal(HttpStatusCode.Forbidden, await Open("https://example.com"));
+    }
+
+    [Fact]
     public async Task Screen_preview_is_off_by_default()
     {
         _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await PairAsync());

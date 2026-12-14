@@ -47,6 +47,7 @@ Fill in `password` under `mqtt` in `agent.json`, then pick **Đọc lại cài �
 | GET | `/v1/apps` | | `[{id, name, running}]`, the Start menu's apps |
 | POST | `/v1/apps/open` | `{id, name?}` | 204 |
 | POST | `/v1/apps/close` | `{id, name?}` | `{asked, stillOpen}`, in windows |
+| POST | `/v1/open` | `{url}`, http or https only | 204 |
 | POST | `/v1/input/text` | `{text}` | 204 |
 | POST | `/v1/input/keys` | `{combo}` e.g. `Ctrl+Shift+Esc`, `Win+D`, `F5` | 204 |
 | GET | `/v1/screen.jpg` | `?w=960&q=60` | JPEG |

@@ -25,6 +25,7 @@ public sealed class FakeOsBridge : IOsBridge
     public string? ForegroundApp() => "Visual Studio Code";
     public void Power(string action, int delaySec) => Calls.Add($"power {action} {delaySec}");
     public void CancelShutdown() => Calls.Add("cancel shutdown");
+    public void OpenLink(Uri link) => Calls.Add($"link {link.AbsoluteUri}");
     public void Launch(LaunchItem item) => Calls.Add($"launch {item.Id}");
     public readonly List<PcApp> Installed = [new("a1", "Notepad", "Microsoft.Notepad!App"), new("a2", "Zalo", "com.vng.zalo", @"C:\Zalo\Zalo.exe")];
     public readonly HashSet<string> Open = ["a2"];
