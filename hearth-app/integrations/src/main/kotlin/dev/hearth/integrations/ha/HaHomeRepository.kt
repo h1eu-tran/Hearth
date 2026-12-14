@@ -7,6 +7,7 @@ import dev.hearth.integrations.Backoff
 import dev.hearth.model.ControlKind
 import dev.hearth.model.Device
 import dev.hearth.model.DeviceCommand
+import dev.hearth.model.DeviceControl
 import dev.hearth.model.DeviceSource
 import dev.hearth.model.DeviceState
 import dev.hearth.model.DeviceType
@@ -62,7 +63,7 @@ class HaHomeRepository(
         job?.cancel()
         job = scope.launch {
             // A device added on the tablet shows its state at once, without waiting for it to change.
-            launch { config.config.map { it.devices }.distinctUntilChanged().collect { if (raw.isNotEmpty()) rebuild() } }
+            launch { config.config.map { it.devices }.distinctUntilChanged().collect { if (raw.isNotEmpty()) rebuild(); if (live) tidy() } }
             val b = backoff()
             while (isActive) {
                 if (secrets.get(config.config.value.connections.haToken.name).isNullOrBlank()) {
@@ -75,7 +76,7 @@ class HaHomeRepository(
                     rebuild()
                     client.streamStates(
                         onConnected = { _link.value = Link.CONNECTED; b.reset() },
-                        onRegistry = { registry = it; rebuild() },
+                        onRegistry = { registry = it; rebuild(); tidy() },
                         onState = { s -> raw[s.entity_id] = s; if (s.entity_id in watched) rebuild() },
                     )
                 } catch (e: CancellationException) {
@@ -92,6 +93,17 @@ class HaHomeRepository(
         }
     }
 
+    /** Puts the parts of one device into one tile, see [HaTidy]. The change comes back through the config and redraws. */
+    internal suspend fun tidy() {
+        try {
+            if (HaTidy.tidy(config.config.value, registry, raw) != config.config.value) config.update { HaTidy.tidy(it, registry, raw) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Couldn't be written. The tiles stay as they were and the next change tries again.
+        }
+    }
+
     fun stop() { job?.cancel(); job = null }
 
     private fun markAllUnavailable() = _devices.update { m -> m.mapValues { it.value.copy(available = false) } }
@@ -102,7 +114,7 @@ class HaHomeRepository(
         looked.clear()
         _devices.value = cfg.devices.mapNotNull { d ->
             val src = d.source as? DeviceSource.Ha ?: return@mapNotNull null
-            d.id to withDetails(d, src.entityId, map(d, look(src.entityId))).let { if (live) it else it.copy(available = false) }
+            d.id to withDetails(d, src.entityId, if (d.channels.isEmpty()) map(d, look(src.entityId)) else lamps(d)).let { if (live) it else it.copy(available = false) }
         }.toMap()
         watched = looked.toSet()
     }
@@ -111,7 +123,7 @@ class HaHomeRepository(
 
     /** Adds what the device's other entities say: readings, the child lock, the screen, a built-in lamp. */
     private fun withDetails(d: Device, entity: String, s: DeviceState): DeviceState {
-        if (d.type == DeviceType.SCENE_BUTTON || d.type == DeviceType.CAMERA) return s
+        if (d.type == DeviceType.SCENE_BUTTON || d.type == DeviceType.CAMERA || d.channels.isNotEmpty()) return s
         val tiles = config.config.value.devices.mapNotNull { (it.source as? DeviceSource.Ha)?.entityId }.toSet()
         // A strip of sockets is one device with many switches. Only a fan or an AC owns everything beside it.
         val owner = d.type == DeviceType.FAN || d.type == DeviceType.PURIFIER || d.type == DeviceType.CLIMATE
@@ -135,10 +147,24 @@ class HaHomeRepository(
         )
     }
 
+    /** A wall switch with several lamps: on while any lamp is. */
+    private fun lamps(d: Device): DeviceState {
+        val controls = d.channels.map { c ->
+            val s = look(c.entityId)
+            DeviceControl(c.entityId, c.label, ControlKind.CHANNEL, s?.state, available = s != null && s.state != "unavailable")
+        }
+        return DeviceState(
+            d.id, available = controls.any { it.available }, on = controls.any { it.on }, dimmable = false, hasWhite = false, hasColor = false,
+            lastChangedMs = d.channels.maxOf { changedAt(raw[it.entityId]) }, controls = controls,
+        )
+    }
+
+    private fun changedAt(s: HaState?): Long = s?.last_changed?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() } ?: 0L
+
     private fun map(d: Device, s: HaState?): DeviceState {
         if (s == null) return DeviceState(d.id, available = false)
         val available = s.state != "unavailable"
-        val changed = s.last_changed?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() } ?: 0L
+        val changed = changedAt(s)
         val base = DeviceState(d.id, available = available, on = s.state == "on", lastChangedMs = changed)
         return when (d.type) {
             DeviceType.LIGHT, DeviceType.STRIP -> base.copy(
@@ -186,7 +212,7 @@ class HaHomeRepository(
         val domain = entity.substringBefore('.')
         // Home Assistant reports the new state before this call returns, so decide what "toggle" means first.
         val shown = if (command == DeviceCommand.Toggle) DeviceCommand.Power(_devices.value[deviceId]?.on != true) else command
-        val (service, data) = serviceFor(d, domain, entity, command)
+        val (service, data) = serviceFor(d, domain, entity, if (d.channels.isEmpty()) command else shown)
         client.callService(service.substringBefore('.'), service.substringAfter('.'), data)
         if (command is DeviceCommand.Press) lastPress[deviceId] = command.buttonLabel
         optimistic(deviceId, shown)
@@ -196,8 +222,8 @@ class HaHomeRepository(
     private fun optimistic(id: String, c: DeviceCommand) = _devices.update { m ->
         val s = m[id] ?: return@update m
         val n = when (c) {
-            is DeviceCommand.Power -> s.copy(on = c.on)
-            DeviceCommand.Toggle -> s.copy(on = !s.on)
+            is DeviceCommand.Power -> s.withPower(c.on)
+            DeviceCommand.Toggle -> s.withPower(!s.on)
             is DeviceCommand.Brightness -> s.copy(on = c.percent > 0, brightness = c.percent)
             is DeviceCommand.ColorTemp -> s.copy(on = true, colorTempK = c.kelvin, colorRgb = null)
             is DeviceCommand.Color -> s.copy(on = true, colorRgb = c.rgb)
@@ -207,7 +233,7 @@ class HaHomeRepository(
             is DeviceCommand.Temperature -> s.copy(targetTempC = c.celsius)
             is DeviceCommand.Press -> s.copy(mode = c.buttonLabel)
             is DeviceCommand.Oscillate -> s.copy(oscillating = c.on)
-            is DeviceCommand.Control -> s.copy(controls = s.controls.map { if (it.entityId == c.entityId && it.kind != ControlKind.BUTTON) it.copy(value = c.value) else it })
+            is DeviceCommand.Control -> s.withControl(c.entityId, c.value)
         }
         m + (id to n)
     }
@@ -227,7 +253,8 @@ class HaHomeRepository(
             }
         }
         return when (c) {
-            is DeviceCommand.Power -> "$domain.${if (c.on) "turn_on" else "turn_off"}" to id
+            is DeviceCommand.Power -> "$domain.${if (c.on) "turn_on" else "turn_off"}" to
+                if (d.channels.isEmpty()) id else buildJsonObject { put("entity_id", JsonArray(d.channels.map { JsonPrimitive(it.entityId) })) }
             DeviceCommand.Toggle -> when (domain) {
                 "scene", "script" -> "$domain.turn_on" to id
                 "button" -> "button.press" to id

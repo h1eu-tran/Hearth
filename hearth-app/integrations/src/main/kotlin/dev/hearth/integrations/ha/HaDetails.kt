@@ -51,6 +51,14 @@ object HaDetails {
         }
     }
 
+    private class FixedAngle(val part: String, val gate: String, val off: String, val on: String)
+
+    /**
+     * A choice between two angles that the maker files as a plain on/off, by model. The Lumias F09's vertical swing covers
+     * 45° or 90°, and the angle only shows while that swing is on. Its public spec doesn't say which is which; this order was checked on the fan itself.
+     */
+    private val fixedAngles = mapOf("nwt.fan.lusf09" to FixedAngle("_vertical_angle", "_vertical_swing", "45°", "90°"))
+
     /** One reading per kind, in the order of [ReadingKind]. */
     fun readings(states: List<HaState>, reg: HaRegistry): List<Reading> = states.asSequence()
         .filter { it.entity_id.startsWith("sensor.") && !blank(it.state) }
@@ -85,6 +93,11 @@ object HaDetails {
         }
         val low = name.lowercase()
         if (kind == ControlKind.BUTTON && ("toggle" in low || "on/off" in low || "identify" in low || "restart" in low || "info" in low)) return@mapNotNull null
+        val angle = fixedAngles[reg.device(s.entity_id)?.model]?.takeIf { kind == ControlKind.SWITCH && it.part in s.entity_id }
+        if (angle != null) return@mapNotNull DeviceControl(
+            s.entity_id, name, ControlKind.SELECT, s.state.takeUnless { blank(it) }, options = listOf("off", "on"), labels = listOf(angle.off, angle.on),
+            gate = states.firstOrNull { it.entity_id.startsWith("switch.") && angle.gate in it.entity_id }?.entity_id, available = s.state != "unavailable",
+        )
         DeviceControl(
             s.entity_id, name, kind, s.state.takeUnless { blank(it) || kind == ControlKind.BUTTON },
             options = s.list("options"), min = s.double("min") ?: 0.0, max = s.double("max") ?: 100.0, step = s.double("step") ?: 1.0,

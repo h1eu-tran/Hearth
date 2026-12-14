@@ -474,7 +474,7 @@ private fun RoomsWidget(m: Modifier) {
         Spacer(Modifier.height(10.dp))
         if (cfg.rooms.isEmpty()) WidgetEmpty(tr("Chưa có phòng nào.", "No rooms yet."), tr("Tạo phòng", "Create a room")) { shell.openRoomEditor() }
         else FitGrid(cfg.rooms, Modifier.weight(1f).fillMaxWidth(), 150.dp, 54.dp, 72.dp) { r, tm ->
-            val on = cfg.devicesIn(r.id).count { devices[it.id]?.on == true && isToggleable(it.type) }
+            val on = cfg.devicesIn(r.id).count { isActive(it, devices[it.id]) }
             RowTile(r.icon, r.name, tm, sub = if (on > 0) tr("$on đang bật", "$on on") else tr("Tắt hết", "All off"), tint = if (on > 0) HearthColors.Mint else null) { shell.openRoom(cfg, r.id) }
         }
     }

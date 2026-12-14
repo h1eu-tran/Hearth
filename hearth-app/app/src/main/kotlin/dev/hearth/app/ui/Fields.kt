@@ -28,6 +28,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -36,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.ScrollState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import dev.hearth.domain.SaveState
@@ -108,9 +111,9 @@ fun Field(
 }
 
 /** Fades the last lines while there is more to scroll to, so a list never looks cut off. */
-fun Modifier.fadeEnd(scroll: ScrollState): Modifier = drawWithContent {
+fun Modifier.fadeEnd(scroll: ScrollState): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
     drawContent()
-    if (scroll.canScrollForward) drawRect(Brush.verticalGradient(listOf(Color.Transparent, HearthColors.Card), size.height - 56.dp.toPx(), size.height))
+    if (scroll.canScrollForward) drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), size.height - 56.dp.toPx(), size.height), blendMode = BlendMode.DstIn)
 }
 
 /** A tiny "Saving" or "Saved" with its icon, for beside a field. */

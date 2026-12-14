@@ -93,6 +93,18 @@ data class DeviceState(
     /** The fan's speed number, or null when it has none. */
     val level: Int? get() = speedLevels?.let { n -> speed?.let { FanLevels.level(it, n) } }
     fun reading(kind: ReadingKind): Reading? = readings.firstOrNull { it.kind == kind }
+
+    /** The lamps of a wall switch that has several. */
+    val channels: List<DeviceControl> get() = controls.filter { it.kind == ControlKind.CHANNEL }
+
+    /** Switched as a whole, which takes every lamp along. */
+    fun withPower(to: Boolean) = copy(on = to, controls = controls.map { if (it.kind == ControlKind.CHANNEL) it.copy(value = if (to) "on" else "off") else it })
+
+    /** One control changed. A switch with several lamps is on while any of them is. */
+    fun withControl(entityId: String, value: String): DeviceState {
+        val next = copy(controls = controls.map { if (it.entityId == entityId && it.kind != ControlKind.BUTTON) it.copy(value = value) else it })
+        return if (next.channels.isEmpty()) next else next.copy(on = next.channels.any { it.on })
+    }
 }
 
 enum class ReadingKind { PM25, PM10, AIR_QUALITY, TEMPERATURE, HUMIDITY, CO2, TVOC, FILTER_LIFE, FILTER_DAYS, FILTER_USED, POWER, FAULT }
@@ -101,7 +113,8 @@ data class Reading(val kind: ReadingKind, val value: String, val unit: String? =
     val number: Double? get() = value.toDoubleOrNull()
 }
 
-enum class ControlKind { SWITCH, LIGHT, SELECT, NUMBER, BUTTON }
+/** CHANNEL is one lamp of a wall switch that has several. It goes by the name its owner gave it. */
+enum class ControlKind { SWITCH, LIGHT, SELECT, NUMBER, BUTTON, CHANNEL }
 
 /** One extra thing that can be changed on a device. [value] is "on" or "off", a choice, or a number. */
 data class DeviceControl(
@@ -115,6 +128,10 @@ data class DeviceControl(
     val step: Double = 1.0,
     val unit: String? = null,
     val available: Boolean = true,
+    /** What to call each of [options], when their own names say nothing. */
+    val labels: List<String> = emptyList(),
+    /** The switch that has to be on for this choice to do anything. The two are shown as one. */
+    val gate: String? = null,
 ) {
     val on get() = value == "on"
 }

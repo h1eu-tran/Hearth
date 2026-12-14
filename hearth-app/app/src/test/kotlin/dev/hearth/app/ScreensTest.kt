@@ -109,6 +109,8 @@ class ScreensTest {
     @Test fun tabletPc() = page("tablet_4", Section.TABLET, 4)
     @Test fun tabletSecurity() = page("tablet_5", Section.TABLET, 5)
 
+    @Test fun tabletLast() = page("tablet_7", Section.TABLET, 6)
+
     @Test fun calendar() = page("calendar_1", Section.CALENDAR)
     @Test fun calendarSettings() = page("tablet_calendar", Section.TABLET, dev.hearth.app.ui.TABLET_CALENDAR_PAGE)
     @Test fun calendarEvent() = shot("calendar_event", tap = "Họp tuần nhóm sản phẩm") { open(Section.CALENDAR) }
@@ -217,6 +219,40 @@ class ScreensTest {
         until("fan at 8") { g.home.devices.value["bedroom_fan"]?.level == 8 }
         compose.onAllNodesWithText("Ngủ").onFirst().performClick()
         until("purifier asleep") { g.home.devices.value["purifier"]?.mode == "Sleep" }
+    }
+
+    /** The last of many pages has its name in view, not just its dot. */
+    @Test fun theLastPageShowsItsName() {
+        live.open(Section.TABLET, 6)
+        liveHome()
+        until("the row followed") {
+            val last = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Tab)).fetchSemanticsNodes().last()
+            last.size.width > 0 && last.boundsInRoot.width >= last.size.width - 1
+        }
+    }
+
+    /** An angle only counts while the fan swings, so picking one turns the swing on too. */
+    @Test fun anAngleTurnsTheSwingOn() {
+        val g = liveHome()
+        live.deviceSheet = "bedroom_fan"
+        until("panel open") { sees("90°") }
+        compose.onAllNodesWithText("90°").onFirst().performClick()
+        fun at(id: String) = g.home.devices.value["bedroom_fan"]!!.controls.first { it.entityId == id }.value
+        until("swinging at 90") { at("switch.nwt_lusf09_vertical_angle") == "on" && at("switch.nwt_lusf09_vertical") == "on" }
+    }
+
+    /** "All off" also reaches a lamp that burns on a fan, and undo lights only what was lit. */
+    @Test fun allOffAndUndoCoverEveryLamp() {
+        val g = liveHome()
+        fun lamps(id: String) = g.home.devices.value[id]!!.controls.filter { it.kind == dev.hearth.model.ControlKind.LIGHT || it.kind == dev.hearth.model.ControlKind.CHANNEL }.map { it.on }
+        runBlocking { g.home.send("bedroom_fan", dev.hearth.model.DeviceCommand.Control("light.nwt_lusf09_light", "on")) }
+        live.open(Section.ROOMS, 0)
+        until("rooms open") { sees("Tắt hết") }
+        compose.onAllNodesWithText("Tắt hết").onFirst().performClick()
+        until("all dark") { lamps("middle_light").none { it } && lamps("bedroom_fan").none { it } && !g.home.devices.value["bedroom_fan"]!!.on }
+        until("undo offered") { sees("Hoàn tác") }
+        compose.onAllNodesWithText("Hoàn tác").onFirst().performClick()
+        until("as before") { lamps("middle_light") == listOf(true, false, false) && lamps("bedroom_fan") == listOf(true) && g.home.devices.value["bedroom_fan"]!!.on }
     }
 
     /** Closing a form with changes asks first, and nothing is written until Save. */

@@ -247,7 +247,8 @@ class FakeHomeRepository(config: () -> HearthConfig) : HomeRepository {
 
     private fun seed(c: HearthConfig): Map<String, DeviceState> = c.devices.associate { d ->
         val s = when (d.type) {
-            DeviceType.LIGHT -> DeviceState(d.id, on = d.id in setOf("desk_lamp", "porch", "middle_light"), dimmable = (d.source as? DeviceSource.Ha)?.entityId?.startsWith("switch.") != true, brightness = if ((d.source as? DeviceSource.Ha)?.entityId?.startsWith("switch.") == true) null else 80, colorTempK = if (d.id == "porch") 2700 else 4200)
+            DeviceType.LIGHT -> DeviceState(d.id, on = d.id in setOf("desk_lamp", "porch", "middle_light"), dimmable = (d.source as? DeviceSource.Ha)?.entityId?.startsWith("switch.") != true, brightness = if ((d.source as? DeviceSource.Ha)?.entityId?.startsWith("switch.") == true) null else 80, colorTempK = if (d.id == "porch") 2700 else 4200,
+                controls = d.channels.mapIndexed { i, c -> DeviceControl(c.entityId, c.label, ControlKind.CHANNEL, if (i == 0) "on" else "off") })
             DeviceType.STRIP -> DeviceState(d.id, on = d.id == "desk_strip", brightness = 55, colorRgb = if (d.id == "desk_strip") 0xFF7A59 else 0x93B8FF,
                 effect = "Solid", effects = listOf("Solid", "Breathe", "Rainbow", "Fire", "Candle"))
             DeviceType.PLUG -> DeviceState(d.id, on = d.id == "speaker_plug", powerW = if (d.id == "speaker_plug") 14.0 else 0.0)
@@ -257,7 +258,7 @@ class FakeHomeRepository(config: () -> HearthConfig) : HomeRepository {
                 controls = listOf(
                     DeviceControl("light.nwt_lusf09_light", "Light", ControlKind.LIGHT, "off"),
                     DeviceControl("switch.nwt_lusf09_vertical", "Vertical", ControlKind.SWITCH, "off"),
-                    DeviceControl("switch.nwt_lusf09_vertical_angle", "Vertical Angle", ControlKind.SWITCH, "off"),
+                    DeviceControl("switch.nwt_lusf09_vertical_angle", "Vertical Angle", ControlKind.SELECT, "off", options = listOf("off", "on"), labels = listOf("45°", "90°"), gate = "switch.nwt_lusf09_vertical"),
                 ))
             DeviceType.PURIFIER -> DeviceState(d.id, on = true, speed = 33, speedLevels = 3, mode = "Auto", modes = listOf("Auto", "Sleep", "Manual", "Level"), pm25 = 29, humidity = 41, currentTempC = 29.2,
                 readings = listOf(
@@ -285,8 +286,8 @@ class FakeHomeRepository(config: () -> HearthConfig) : HomeRepository {
         if (!cur.available) return Result.failure(IllegalStateException("Thiết bị không phản hồi"))
         delay(120)
         val next = when (command) {
-            is DeviceCommand.Power -> cur.copy(on = command.on)
-            DeviceCommand.Toggle -> cur.copy(on = !cur.on)
+            is DeviceCommand.Power -> cur.withPower(command.on)
+            DeviceCommand.Toggle -> cur.withPower(!cur.on)
             is DeviceCommand.Brightness -> cur.copy(on = command.percent > 0, brightness = command.percent)
             is DeviceCommand.ColorTemp -> cur.copy(on = true, colorTempK = command.kelvin, colorRgb = null)
             is DeviceCommand.Color -> cur.copy(on = true, colorRgb = command.rgb)
@@ -296,7 +297,7 @@ class FakeHomeRepository(config: () -> HearthConfig) : HomeRepository {
             is DeviceCommand.Temperature -> cur.copy(on = true, targetTempC = command.celsius)
             is DeviceCommand.Press -> cur.copy(on = !command.buttonLabel.contains("Tắt", true) && !command.buttonLabel.contains("off", true), mode = command.buttonLabel)
             is DeviceCommand.Oscillate -> cur.copy(oscillating = command.on)
-            is DeviceCommand.Control -> cur.copy(controls = cur.controls.map { if (it.entityId == command.entityId && it.kind != ControlKind.BUTTON) it.copy(value = command.value) else it })
+            is DeviceCommand.Control -> cur.withControl(command.entityId, command.value)
         }.let { if (it.powerW != null) it.copy(powerW = if (it.on) 14.0 + Random.nextInt(4) else 0.0) else it }
         _devices.update { it + (deviceId to next.copy(lastChangedMs = System.currentTimeMillis())) }
         return Result.success(Unit)

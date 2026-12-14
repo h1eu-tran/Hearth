@@ -28,7 +28,7 @@ object DeviceWords {
         listOf("vertical") to Word("Đảo gió dọc", "Vertical swing", "move-vertical"),
         listOf("horizontal angle", "swing angle") to Word("Góc đảo ngang", "Swing angle", "move-horizontal"),
         listOf("horizontal", "oscillat", "swing") to Word("Đảo gió ngang", "Swing", "move-horizontal"),
-        listOf("favorite level", "favourite level") to Word("Mức thủ công", "Manual level", "gauge"),
+        listOf("favorite level", "favourite level", "favorite fan level") to Word("Mức thủ công", "Manual level", "gauge"),
         listOf("negative ion", "anion", "ionizer") to Word("Ion âm", "Negative ions", "sparkles"),
         listOf("screen", "display brightness") to Word("Màn hình máy", "Display", "sun-medium"),
         listOf("alarm", "buzzer", "beep") to Word("Âm báo", "Beeps", "volume-2"),
@@ -39,7 +39,7 @@ object DeviceWords {
 
     private val airQuality = mapOf(
         "excellent" to Word("Rất tốt", "Excellent"), "good" to Word("Tốt", "Good"), "moderate" to Word("Trung bình", "Moderate"), "fair" to Word("Trung bình", "Fair"),
-        "poor" to Word("Kém", "Poor"), "bad" to Word("Kém", "Bad"), "unhealthy" to Word("Có hại", "Unhealthy"), "serious" to Word("Rất kém", "Serious"), "severe" to Word("Rất kém", "Severe"),
+        "poor" to Word("Kém", "Poor"), "bad" to Word("Kém", "Bad"), "unhealthy" to Word("Có hại", "Unhealthy"), "serious" to Word("Rất kém", "Serious"), "severe" to Word("Rất kém", "Severe"), "heavy pollution" to Word("Rất kém", "Very poor"), "hazardous" to Word("Nguy hại", "Hazardous"),
     )
 
     private fun Word.say(lang: Language) = if (lang == Language.VI) vi else en
