@@ -51,6 +51,7 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
         var app = builder.Build();
         Timer.Changed += () => _ = Broadcast(TimerEvent());
         Timer.Due += () => _ = Broadcast(Wire.Event("power", new { state = "shutting_down" }));
+        pairing.Changed += DropRemoved;
         app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
         app.Use(Guard);
         Map(app);
@@ -66,13 +67,17 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
     private static IResult AppsOff() => Error(403, "disabled", "Mở và đóng app đang tắt trong Hearth Agent.");
     private static IResult NoApp(AppRefDto r) => Error(404, "not_found", $"Không còn thấy {r.Name ?? "app này"} trên PC.");
 
+    private static string? BearerToken(HttpContext ctx)
+    {
+        var header = ctx.Request.Headers.Authorization.ToString();
+        return header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header[7..].Trim() : null;
+    }
+
     private async Task Guard(HttpContext ctx, Func<Task> next)
     {
         var path = ctx.Request.Path.Value ?? "";
         if (path is "/v1/health" or "/v1/pair") { await next(); return; }
-        var header = ctx.Request.Headers.Authorization.ToString();
-        var token = header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header[7..].Trim() : null;
-        if (!pairing.IsValid(token))
+        if (!pairing.IsValid(BearerToken(ctx)))
         {
             await Error(401, "unauthorized", "Tablet chưa ghép nối hoặc mã đã bị xóa. Ghép nối lại trong mục Tablet.").ExecuteAsync(ctx);
             return;
@@ -89,13 +94,14 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
     {
         app.MapGet("/v1/health", () => Results.Json(new HealthDto(true, os.Hostname, Version), Wire.Json));
 
-        app.MapPost("/v1/pair", (PairRequestDto req) =>
+        app.MapPost("/v1/pair", (PairRequestDto req, HttpContext ctx) =>
         {
-            var (result, token) = pairing.TryPair(req.Code, req.DeviceName);
+            var (result, token) = pairing.TryPair(req.Code, req.DeviceName, ctx.Connection.RemoteIpAddress?.ToString());
             return result switch
             {
                 Pairing.Result.Ok => Results.Json(new PairResponseDto(token!, os.Hostname), Wire.Json),
                 Pairing.Result.Locked => Error(429, "locked", "Sai mã quá nhiều lần. Đợi 1 phút rồi thử lại."),
+                Pairing.Result.Closed => Error(403, "not_open", "PC chưa mở ghép nối. Trên PC, bấm chuột phải biểu tượng Hearth → Ghép tablet (mã QR)… rồi dùng mã mới."),
                 _ => Error(403, "wrong_code", "Mã ghép nối không đúng hoặc đã hết hạn."),
             };
         });
@@ -206,7 +212,7 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
         {
             if (!ctx.WebSockets.IsWebSocketRequest) { ctx.Response.StatusCode = 400; return; }
             using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
-            await RunSocket(ws, ctx.RequestAborted);
+            await RunSocket(ws, Pairing.Hash(BearerToken(ctx) ?? ""), ctx.RequestAborted);
         });
     }
 
@@ -216,14 +222,28 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
 
     // ---------- WebSocket ----------
 
-    private sealed class Client(WebSocket ws)
+    private sealed class Client(WebSocket ws, string tokenSha256)
     {
         public readonly WebSocket Ws = ws;
+        /** Which paired tablet this is, see [PairedDevice.TokenSha256]. */
+        public readonly string TokenSha256 = tokenSha256;
         public readonly SemaphoreSlim SendLock = new(1, 1);
         public volatile int ScreenFps;
     }
 
     private readonly List<Client> _sockets = [];
+
+    /** The token is only checked when a socket opens, so a tablet that was removed has to be cut off here. */
+    private void DropRemoved()
+    {
+        Client[] gone;
+        lock (_sockets) gone = [.. _sockets.Where(c => !pairing.IsPaired(c.TokenSha256))];
+        foreach (var c in gone)
+        {
+            Log("Closed the connection of a removed tablet");
+            c.Ws.Abort();
+        }
+    }
 
     private async Task Broadcast(string text)
     {
@@ -243,10 +263,12 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
         finally { c.SendLock.Release(); }
     }
 
-    private async Task RunSocket(WebSocket ws, CancellationToken aborted)
+    private async Task RunSocket(WebSocket ws, string tokenSha256, CancellationToken aborted)
     {
-        var c = new Client(ws);
+        var c = new Client(ws, tokenSha256);
         lock (_sockets) _sockets.Add(c);
+        // Removed while the socket was opening: [DropRemoved] ran before it was in the list.
+        if (!pairing.IsPaired(tokenSha256)) ws.Abort();
         Interlocked.Increment(ref _clients);
         ClientsChanged?.Invoke();
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(aborted);
@@ -369,6 +391,7 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
     public async ValueTask DisposeAsync()
     {
         Timer.Dispose();
+        pairing.Changed -= DropRemoved;
         if (_app != null) { await _app.StopAsync(); await _app.DisposeAsync(); }
     }
 }

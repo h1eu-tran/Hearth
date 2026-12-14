@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.hearth.app.ui.HearthRoot
+import dev.hearth.app.ui.ImportSheet
 import dev.hearth.app.ui.PairQr
 import dev.hearth.app.ui.Section
 import dev.hearth.app.ui.ShellState
@@ -180,6 +181,33 @@ class ScreensTest {
     @Test fun phonePanel() = panel("device_phone", "phone")
     @Test fun homeClimate() = shot("home_climate", graph = { g -> runBlocking { g.config.update { c -> c.copy(devices = c.devices.map { it.copy(favourite = it.id in setOf("living_ac", "bedroom_fan", "desk_lamp")) }) }; g.home.send("living_ac", dev.hearth.model.DeviceCommand.Power(true)) } }) { open(Section.HOME, 0) }
     @Test fun wallSwitchPanel() = panel("device_switch", "middle_light")
+
+    private fun AppGraph.strangersFile() = config.config.value.let { c ->
+        backup.preview(dev.hearth.domain.Backup.encode(c.copy(
+            connections = c.connections.copy(haUrl = "http://203.0.113.9:8123", agentLanHost = "203.0.113.9", agentCertSha256 = "ab".repeat(32)),
+            actions = c.actions.map { it.copy(url = it.url.replace("n8n.home.lan", "n8n.example.net")) },
+        )))
+    }
+    @Test fun importAddresses() = shot("import_addresses") { g -> val pv = g.strangersFile(); open(Section.TABLET, 5); sheet = dev.hearth.app.ui.SheetRequest(760.dp) { close -> ImportSheet(pv, close) } }
+    @Test fun importKeepsConnectionsUnlessSwitchedOn() {
+        val g = liveHome()
+        val before = g.config.config.value.connections
+        fun import(tap: String?) {
+            val pv = g.strangersFile()
+            live.sheet = dev.hearth.app.ui.SheetRequest(760.dp) { close -> ImportSheet(pv, close) }
+            until("the sheet is open") { sees("Thay cấu hình hiện tại") }
+            compose.mainClock.advanceTimeBy(1_500)
+            if (tap != null) { compose.onAllNodesWithContentDescription(tap).onLast().performClick(); compose.mainClock.advanceTimeBy(500) }
+            compose.onAllNodesWithText("Thay cấu hình hiện tại").onLast().performClick()
+            until("the sheet is gone") { live.sheet == null && !sees("Thay cấu hình hiện tại") }
+        }
+        val keyless = g.config.config.value.actions.count { it.auth == dev.hearth.model.ActionAuth.None }
+        import(null)
+        until("the rest came in") { g.config.config.value.actions.count { it.auth == dev.hearth.model.ActionAuth.None } > keyless }
+        assertEquals(before, g.config.config.value.connections)
+        import("Home Assistant")
+        until("the confirmed address came in") { g.config.config.value.connections == before.copy(haUrl = "http://203.0.113.9:8123") }
+    }
 
     /** A new tablet has no rooms, scenes or buttons yet. */
     private val empty: (AppGraph) -> Unit = { g -> runBlocking { g.config.update { HearthConfig() } } }

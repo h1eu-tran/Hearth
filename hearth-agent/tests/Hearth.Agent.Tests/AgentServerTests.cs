@@ -20,6 +20,7 @@ public sealed class AgentServerTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         _pairing = new Pairing(_settings, () => { });
+        _pairing.Open();
         _server = new AgentServer(_settings, _pairing, _os, cert: null);
         await _server.StartAsync(portOverride: 0, localhostOnly: true);
         _http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{_server.Port}") };
@@ -60,6 +61,18 @@ public sealed class AgentServerTests : IAsyncLifetime
         }
         var locked = await _http.PostAsJsonAsync("/v1/pair", new { code = _pairing.Code, deviceName = "Good" });
         Assert.Equal((HttpStatusCode)429, locked.StatusCode);
+        Assert.Empty(_settings.Devices);
+    }
+
+    [Fact]
+    public async Task Pairing_is_refused_while_it_is_not_open()
+    {
+        var code = _pairing.Code;
+        _pairing.Close();
+        var res = await _http.PostAsJsonAsync("/v1/pair", new { code, deviceName = "Guesser" });
+        Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+        var err = await res.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("not_open", err.GetProperty("error").GetProperty("code").GetString());
         Assert.Empty(_settings.Devices);
     }
 
@@ -222,6 +235,43 @@ public sealed class AgentServerTests : IAsyncLifetime
         for (var i = 0; i < 50 && !_os.Calls.Contains("mouse 5 -3"); i++) await Task.Delay(50);
         Assert.Contains("mouse 5 -3", _os.Calls);
         await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "bye", CancellationToken.None);
+    }
+
+    private async Task<ClientWebSocket> ConnectAsync(string token)
+    {
+        var ws = new ClientWebSocket();
+        ws.Options.SetRequestHeader("Authorization", $"Bearer {token}");
+        await ws.ConnectAsync(new Uri($"ws://127.0.0.1:{_server.Port}/v1/ws"), CancellationToken.None);
+        // The first message shows that the server has finished opening it.
+        await ws.ReceiveAsync(new byte[16 * 1024], new CancellationTokenSource(5000).Token);
+        return ws;
+    }
+
+    private static async Task MoveMouse(ClientWebSocket ws, int dx) =>
+        await ws.SendAsync(Encoding.UTF8.GetBytes($$"""{"t":"mouse","dx":{{dx}},"dy":0}"""), WebSocketMessageType.Text, true, CancellationToken.None);
+
+    [Fact]
+    public async Task Removing_a_tablet_cuts_its_open_connection_and_no_other()
+    {
+        var removed = await PairAsync();
+        var kept = await PairAsync();
+        using var a = await ConnectAsync(removed);
+        using var b = await ConnectAsync(kept);
+        Assert.Equal(2, _server.ConnectedClients);
+
+        _pairing.Forget(Pairing.Hash(removed));
+
+        var buffer = new byte[16 * 1024];
+        using var limit = new CancellationTokenSource(5000);
+        await Assert.ThrowsAsync<WebSocketException>(async () => { while (true) await a.ReceiveAsync(buffer, limit.Token); });
+        try { await MoveMouse(a, 7); } catch (WebSocketException) { /* closed on this side too */ }
+        await MoveMouse(b, 9);
+        for (var i = 0; i < 50 && !_os.Calls.Contains("mouse 9 0"); i++) await Task.Delay(50);
+        Assert.Contains("mouse 9 0", _os.Calls);
+        Assert.DoesNotContain("mouse 7 0", _os.Calls);
+        for (var i = 0; i < 50 && _server.ConnectedClients != 1; i++) await Task.Delay(50);
+        Assert.Equal(1, _server.ConnectedClients);
+        await Assert.ThrowsAsync<WebSocketException>(() => ConnectAsync(removed));
     }
 }
 

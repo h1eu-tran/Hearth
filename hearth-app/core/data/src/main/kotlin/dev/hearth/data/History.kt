@@ -16,10 +16,13 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import dev.hearth.domain.AddressChange
 import dev.hearth.domain.Backup
+import dev.hearth.domain.BackupAddresses
 import dev.hearth.domain.ConfigIssue
 import dev.hearth.domain.ConfigRepository
 import dev.hearth.domain.MonitorHistory
+import dev.hearth.domain.SaveTracker
 import dev.hearth.model.HearthConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -97,22 +100,26 @@ class AppPrefs(private val context: Context) {
 }
 
 /** Export and import of the setup as JSON. Secrets are never included. */
-class BackupManager(private val config: ConfigRepository) {
+class BackupManager(private val config: ConfigRepository, private val saves: SaveTracker) {
     fun export(): String = Backup.encode(config.config.value)
 
-    data class Preview(val config: HearthConfig?, val issues: List<ConfigIssue>, val error: String?, val paused: List<String> = emptyList()) {
+    /** [addresses] are the new places the file would connect or send keys to. Each one needs a yes from the user. */
+    data class Preview(
+        val config: HearthConfig?, val issues: List<ConfigIssue>, val error: String?,
+        val paused: List<String> = emptyList(), val addresses: List<AddressChange> = emptyList(),
+    ) {
         val canImport get() = config != null && issues.none { it.error }
     }
 
     fun preview(text: String): Preview = Backup.decode(text).fold(
-        onSuccess = { Backup.paused(it).let { (c, names) -> Preview(c, Backup.validate(c), null, names) } },
+        onSuccess = { Backup.paused(it).let { (c, names) -> Preview(c, Backup.validate(c), null, names, BackupAddresses.changes(config.config.value, c)) } },
         onFailure = { Preview(null, emptyList(), it.message ?: "Invalid JSON") },
     )
 
-    suspend fun import(p: Preview): Boolean {
+    /** Puts the file in place, except for the addresses that are not in [confirmed]: those stay as they are now. False when it isn't on disk. */
+    suspend fun import(p: Preview, confirmed: Set<AddressChange>): Boolean {
         val c = p.config ?: return false
         if (!p.canImport) return false
-        config.replace(c)
-        return true
+        return saves.update { now -> BackupAddresses.keepUnconfirmed(now, c, confirmed) }.isSuccess
     }
 }

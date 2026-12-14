@@ -3,7 +3,7 @@ using QRCoder;
 
 namespace Hearth.Agent;
 
-/** Shows the pairing QR and the same details as text, for typing them in by hand. */
+/** Shows the pairing QR and the same details as text, for typing them in by hand. Tablets can only pair while this window is open. */
 internal sealed class PairWindow : Form
 {
     private readonly Pairing _pairing;
@@ -40,28 +40,40 @@ internal sealed class PairWindow : Form
         };
         var note = new Label
         {
-            Text = "Mã đổi sau 10 phút hoặc sau mỗi lần ghép xong.\nTablet và PC cần cùng mạng Wi-Fi, hoặc cùng mạng Tailscale.",
+            Text = "Chỉ ghép được khi cửa sổ này đang mở. Mã hết hạn sau 10 phút và đổi sau mỗi lần ghép xong.\nTablet và PC cần cùng mạng Wi-Fi, hoặc cùng mạng Tailscale.",
             AutoSize = true,
             ForeColor = Color.Silver,
         };
         var newCode = new Button { Text = "Tạo mã mới", AutoSize = true, ForeColor = Color.Black, BackColor = Color.FromArgb(0x8e, 0xe6, 0xb5), FlatStyle = FlatStyle.Flat };
-        newCode.Click += (_, _) => _pairing.NewCodeNow();
+        newCode.Click += (_, _) => _pairing.Open();
 
         var layout = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false };
         layout.Controls.AddRange([title, _qr, _details, note, newCode]);
         Controls.Add(layout);
 
+        _pairing.Open();
         _pairing.Changed += OnChanged;
         _timer.Tick += (_, _) => Render();
         _timer.Start();
         Render();
     }
 
-    private void OnChanged() { if (IsHandleCreated) BeginInvoke(Render); }
+    private void OnChanged()
+    {
+        // A tablet pairs on another thread, and the window may close at that very moment.
+        try { if (IsHandleCreated) BeginInvoke(Render); } catch (InvalidOperationException) { }
+    }
 
     private void Render()
     {
         var code = _pairing.Code;
+        if (code == null)
+        {
+            _qr.Image?.Dispose();
+            _qr.Image = null;
+            _details.Text = "Mã đã hết hạn.\nBấm \"Tạo mã mới\" để ghép tiếp.";
+            return;
+        }
         var lan = PairQr.LanAddress();
         var ts = _settings.TailscaleHost ?? PairQr.TailscaleAddress();
         var text = PairQr.Build(lan, ts, _port(), code, _fingerprint, Environment.MachineName);
@@ -87,6 +99,7 @@ internal sealed class PairWindow : Form
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         _pairing.Changed -= OnChanged;
+        _pairing.Close();
         _timer.Dispose();
         _qr.Image?.Dispose();
         base.OnFormClosed(e);

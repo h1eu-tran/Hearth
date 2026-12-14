@@ -32,7 +32,7 @@ internal sealed class TrayApp : ApplicationContext
         _save = save;
         _ = _ui.Handle;
         _os = new WindowsBridge(Program.Log);
-        _pairing = new Pairing(settings, save);
+        _pairing = new Pairing(settings, save, log: Program.Log);
         var cert = CertStore.LoadOrCreate();
         _fingerprint = CertStore.Fingerprint(cert);
         _server = new AgentServer(settings, _pairing, _os, cert, Program.Log);
@@ -47,6 +47,7 @@ internal sealed class TrayApp : ApplicationContext
         };
         _icon.DoubleClick += (_, _) => ShowPairing();
         _pairing.Changed += () => _ui.BeginInvoke(RefreshDevices);
+        _pairing.Paired += d => _ui.BeginInvoke(() => ShowPaired(d));
         _server.Timer.Changed += () => _ui.BeginInvoke(RefreshTimer);
         _server.ClientsChanged += () => _ui.BeginInvoke(RefreshStatus);
 
@@ -216,9 +217,18 @@ internal sealed class TrayApp : ApplicationContext
         }
     }
 
+    /** Whoever is at the PC finds out about every new tablet, also one they didn't pair. */
+    private void ShowPaired(PairedDevice d) =>
+        _icon.ShowBalloonTip(10_000, "Hearth Agent", $"Vừa ghép thiết bị mới: {d.Name}. Không phải do bạn ghép? Bấm chuột phải biểu tượng Hearth → Tablet đã ghép → Gỡ ghép.", ToolTipIcon.Info);
+
     private void ShowPairing()
     {
-        if (_pairWindow is { IsDisposed: false }) { _pairWindow.Activate(); return; }
+        if (_pairWindow is { IsDisposed: false })
+        {
+            if (_pairing.Code == null) _pairing.Open();
+            _pairWindow.Activate();
+            return;
+        }
         _pairWindow = new PairWindow(_pairing, _settings, _fingerprint, () => _server.Port == 0 ? _settings.Port : _server.Port);
         _pairWindow.Show();
     }

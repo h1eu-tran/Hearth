@@ -24,7 +24,6 @@ import kotlinx.coroutines.flow.StateFlow
 interface ConfigRepository {
     val config: StateFlow<HearthConfig>
     suspend fun update(transform: (HearthConfig) -> HearthConfig)
-    suspend fun replace(config: HearthConfig) = update { config }
 }
 
 /** Reads secrets by name. Values never leave the tablet and never go into the config or logs. */
