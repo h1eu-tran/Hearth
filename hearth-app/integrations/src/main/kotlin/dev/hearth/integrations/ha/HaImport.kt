@@ -20,7 +20,7 @@ data class HaEntity(
 /** Turns Home Assistant's entity list into devices for Hearth's rooms. Pure, so it is tested on the JVM. */
 object HaImport {
     /** Domains that make a useful tile. Everything else (automations, updates, zones…) is left out. */
-    private val domains = setOf("light", "switch", "fan", "climate", "camera", "sensor", "binary_sensor", "scene", "script", "button", "humidifier")
+    private val domains = setOf("light", "switch", "fan", "climate", "camera", "sensor", "binary_sensor", "scene", "script", "button", "humidifier", "device_tracker")
     private val lightWords = listOf("đèn", "light", "lamp", "bulb")
 
     /** Vietnamese can be typed with its marks as separate characters, which looks the same and doesn't match. */
@@ -42,6 +42,7 @@ object HaImport {
             "humidifier" -> DeviceType.PURIFIER
             "climate" -> DeviceType.CLIMATE
             "camera" -> DeviceType.CAMERA
+            "device_tracker" -> DeviceType.PHONE
             "sensor" -> if (s.string("device_class") in setOf("temperature", "humidity", "pm25", "power", "energy") || s.string("unit_of_measurement") != null) DeviceType.SENSOR else null
             "binary_sensor" -> DeviceType.SENSOR
             "scene", "script", "button" -> DeviceType.SCENE_BUTTON
@@ -49,7 +50,7 @@ object HaImport {
         }
     }
 
-    private val ownerDomains = listOf("fan", "climate", "humidifier")
+    private val ownerDomains = listOf("fan", "climate", "humidifier", "device_tracker")
 
     /**
      * What could become tiles, minus what is already in [existing]. With a registry, a purifier is one line instead of
@@ -57,13 +58,14 @@ object HaImport {
      */
     fun candidates(states: List<HaState>, existing: List<Device>, reg: HaRegistry = HaRegistry()): List<HaEntity> {
         val taken = existing.mapNotNull { (it.source as? DeviceSource.Ha)?.entityId }.toSet() + existing.flatMap { d -> d.buttons.map { it.entityId } + d.channels.map { it.entityId } }.toSet()
-        val byId = states.associateBy { it.entity_id }
+        // A router lists everything on the Wi-Fi as a tracker. Only a phone with the Home Assistant app also tells its battery.
+        val byId = states.filter { !it.entity_id.startsWith("device_tracker.") || isPhone(it.entity_id, states) }.associateBy { it.entity_id }
         fun domain(id: String) = id.substringBefore('.')
         /** The entity that stands for the whole device, if it has one. */
         val owners = reg.devices.keys.associateWith { d -> ownerDomains.firstNotNullOfOrNull { dom -> reg.ofDevice(d).firstOrNull { domain(it.entityId) == dom && !it.hidden && it.entityId in byId } }?.entityId }
         val ac = acRemotes(states.filter { it.entity_id !in taken })
         val inRemote = ac.flatMap { r -> r.buttons.map { it.entityId } }.toSet()
-        val single = states.asSequence()
+        val single = byId.values.asSequence()
             .filter { domain(it.entity_id) in domains && it.entity_id !in taken && it.entity_id !in inRemote }
             .filter { s -> !HaDetails.isDebug(s.string("friendly_name").orEmpty()) && !HaDetails.isDebug(reg.entities[s.entity_id]?.name.orEmpty()) }
             .mapNotNull { s ->
@@ -82,6 +84,8 @@ object HaImport {
             .toList()
         return (single + ac).sortedWith(compareBy({ !it.main }, { it.type.ordinal }, { it.name.lowercase() }))
     }
+
+    private fun isPhone(tracker: String, states: List<HaState>) = "sensor.${tracker.substringAfter('.')}_battery_level".let { id -> states.any { it.entity_id == id } }
 
     /** Whether this tile is the remote that [acRemotes] makes: nothing but scenes named after an AC. */
     fun isAcRemote(d: Device, states: Map<String, HaState>): Boolean = d.type == DeviceType.SCENE_BUTTON && d.buttons.size > 1 &&

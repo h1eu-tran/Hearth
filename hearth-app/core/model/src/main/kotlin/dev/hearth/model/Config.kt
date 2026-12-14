@@ -49,7 +49,7 @@ data class Room(
 )
 
 @Serializable
-enum class DeviceType { LIGHT, STRIP, PLUG, FAN, PURIFIER, CLIMATE, CAMERA, SENSOR, SCENE_BUTTON }
+enum class DeviceType { LIGHT, STRIP, PLUG, FAN, PURIFIER, CLIMATE, CAMERA, SENSOR, SCENE_BUTTON, PHONE }
 
 @Serializable
 sealed interface DeviceSource {

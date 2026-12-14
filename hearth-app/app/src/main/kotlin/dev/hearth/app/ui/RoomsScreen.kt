@@ -41,6 +41,8 @@ import dev.hearth.model.DeviceCommand
 import dev.hearth.model.DeviceControl
 import dev.hearth.model.DeviceState
 import dev.hearth.model.DeviceType
+import dev.hearth.model.Language
+import dev.hearth.model.PhoneState
 import dev.hearth.model.HearthConfig
 import dev.hearth.model.Link
 import dev.hearth.model.Room
@@ -216,7 +218,8 @@ fun ColumnScope.DevicePanel(d: Device, onClose: (() -> Unit)?) {
     Spacer(Modifier.height(22.dp))
     if (gone && d.type != DeviceType.CAMERA) {
         Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Unreachable(tr("Không liên lạc được", "Can't reach it"), tr("Kiểm tra nguồn điện, rồi mở app Smart Life hoặc Mi Home xem thiết bị còn online không.", "Check its power, then see whether it's online in the Smart Life or Mi Home app."), tr("Thử lại", "Retry"), { ui.run { g.home.refresh(); Result.success(Unit) } })
+            Unreachable(tr("Không liên lạc được", "Can't reach it"), if (d.type == DeviceType.PHONE) tr("Mở app Home Assistant trên điện thoại một lần để nó gửi lại thông tin.", "Open the Home Assistant app on the phone once, so it reports again.")
+                else tr("Kiểm tra nguồn điện, rồi mở app Smart Life hoặc Mi Home xem thiết bị còn online không.", "Check its power, then see whether it's online in the Smart Life or Mi Home app."), tr("Thử lại", "Retry"), { ui.run { g.home.refresh(); Result.success(Unit) } })
         }
         return
     }
@@ -234,6 +237,7 @@ fun ColumnScope.DevicePanel(d: Device, onClose: (() -> Unit)?) {
         d.type == DeviceType.CLIMATE -> ClimateControls(d, s, ::send)
         d.type == DeviceType.SCENE_BUTTON -> IrButtons(d, s, ::send)
         d.type == DeviceType.CAMERA -> CameraView(d, s)
+        d.type == DeviceType.PHONE -> PhoneView(s?.phone)
         else -> Row(horizontalArrangement = Arrangement.spacedBy(36.dp)) {
             s?.currentTempC?.let { Stat("${num(it, lang)}°", tr("Nhiệt độ", "Temperature"), style = HearthType.Hero) }
             s?.humidity?.let { Stat("$it", tr("Độ ẩm", "Humidity"), unit = "%", style = HearthType.Hero) }
@@ -255,6 +259,36 @@ fun ColumnScope.DevicePanel(d: Device, onClose: (() -> Unit)?) {
         }
         Toggle(d.favourite, { f -> flipped = true; g.scope.launchUpdate(g) { c -> c.copy(devices = c.devices.map { if (it.id == d.id) it.copy(favourite = f) else it }) } }, label = tr("Hiện ở trang chủ", "Show on Home"))
     }
+}
+
+/** What the phone told Home Assistant. Nothing here can be changed from the tablet. */
+@Composable
+private fun PhoneView(p: PhoneState?) {
+    val lang = LocalLang.current
+    if (p == null) { Text(tr("Điện thoại chưa gửi thông tin nào.", "The phone hasn't sent anything yet."), style = HearthType.Small); return }
+    val low = (p.battery ?: 100) <= 20 && !p.charging
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(36.dp)) {
+        p.battery?.let { Stat("$it", if (p.charging) tr("Pin, đang sạc", "Battery, charging") else tr("Pin", "Battery"), Modifier.weight(1f), color = if (low) HearthColors.Rose else HearthColors.Text, unit = "%", style = HearthType.Hero) }
+        placeText(p.place, lang)?.let { Stat(it, tr("Vị trí", "Where"), Modifier.weight(1f), style = HearthType.Hero) }
+    }
+    Spacer(Modifier.height(24.dp))
+    val walkedToday = java.time.Instant.ofEpochMilli(p.walkedAtMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate() == java.time.LocalDate.now()
+    val rows = listOfNotNull(
+        p.steps?.let { Triple("activity", tr("Bước chân hôm nay", "Steps today"), if (walkedToday) "%,d".format(if (lang == Language.VI) java.util.Locale("vi") else java.util.Locale.ENGLISH, it) else tr("Chưa có", "None yet")) },
+        p.distanceM?.takeIf { walkedToday }?.let { Triple("map-pin", tr("Quãng đường hôm nay", "Distance today"), if (it < 1000) "$it m" else "${num(it / 1000.0, lang)} km") },
+        p.focus?.let { Triple("moon", tr("Chế độ tập trung", "Focus"), if (it) tr("Đang bật", "On") else tr("Tắt", "Off")) },
+        p.storageFreePercent?.let { Triple("hard-drive", tr("Bộ nhớ còn trống", "Free storage"), "$it%") },
+    )
+    rows.forEach { (icon, label, value) ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(icon, null, 40.dp)
+            Spacer(Modifier.width(14.dp))
+            Text(label, style = HearthType.Body, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.width(12.dp))
+            Text(value, style = HearthType.Label, maxLines = 1)
+        }
+    }
+    if (p.heardAtMs > 0) { Spacer(Modifier.height(12.dp)); Text(tr("Điện thoại báo lần cuối ${ago(p.heardAtMs, lang)}", "Last heard from ${ago(p.heardAtMs, lang)}"), style = HearthType.Tiny) }
 }
 
 /** A big target for things that only turn on and off. */

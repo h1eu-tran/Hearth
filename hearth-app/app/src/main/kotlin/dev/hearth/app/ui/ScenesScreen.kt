@@ -270,7 +270,7 @@ private fun ColumnScope.StepEditor(initial: Step?, close: () -> Unit, onSave: (S
         when (kind) {
             StepKind.DEVICE -> {
                 val cur = step as? Step.DeviceSet
-                val usable = cfg.devices.filter { it.type != DeviceType.SENSOR && it.type != DeviceType.CAMERA }
+                val usable = cfg.devices.filter { it.type != DeviceType.SENSOR && it.type != DeviceType.CAMERA && it.type != DeviceType.PHONE }
                 if (usable.isEmpty()) Text(tr("Chưa có thiết bị nào. Thêm ở Tablet, trang Phòng và thiết bị.", "No devices yet. Add them in Tablet, on the Rooms and devices page."), style = HearthType.Small)
                 ChipFlow { usable.forEach { d -> Chip(d.name, cur?.deviceId == d.id, { step = Step.DeviceSet(d.id, defaultCommand(d)) }, icon = d.icon()) } }
                 cur?.let { c -> cfg.device(c.deviceId)?.let { d ->
@@ -774,7 +774,7 @@ private fun TriggerChips(cfg: HearthConfig, t: Trigger, set: (Trigger) -> Unit) 
     val lang = LocalLang.current
     val g = LocalGraph.current
     val link by g.home.link.state()
-    val people by produceState(emptyList<HomeThing>(), link) { if (link == Link.CONNECTED) g.home.things().onSuccess { l -> value = l.filter { it.domain == "person" } } }
+    val people by produceState(emptyList<HomeThing>(), link) { if (link == Link.CONNECTED) g.home.things().onSuccess { l -> value = l.filter { it.domain == "person" && it.state != "unknown" } } }
     val ha = t as? Trigger.HaState
     ChipGroup(tr("Thời gian", "Time")) {
         Chip(tr("Đến giờ", "At a time"), t is Trigger.Time, { set(Trigger.Time(18 * 60)) }, icon = "clock")

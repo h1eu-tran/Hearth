@@ -15,6 +15,7 @@ import dev.hearth.model.FanLevels
 import dev.hearth.model.HomeThing
 import dev.hearth.model.Link
 import dev.hearth.model.Trigger
+import dev.hearth.model.PhoneState
 import dev.hearth.model.Pressed
 import dev.hearth.model.ReadingKind
 import kotlinx.coroutines.CancellationException
@@ -138,7 +139,7 @@ class HaHomeRepository(
 
     /** Adds what the device's other entities say: readings, the child lock, the screen, a built-in lamp. */
     private fun withDetails(d: Device, entity: String, s: DeviceState): DeviceState {
-        if (d.type == DeviceType.SCENE_BUTTON || d.type == DeviceType.CAMERA || d.channels.isNotEmpty()) return s
+        if (d.type == DeviceType.SCENE_BUTTON || d.type == DeviceType.CAMERA || d.type == DeviceType.PHONE || d.channels.isNotEmpty()) return s
         val tiles = config.config.value.devices.mapNotNull { (it.source as? DeviceSource.Ha)?.entityId }.toSet()
         // A strip of sockets is one device with many switches. Only a fan or an AC owns everything beside it.
         val owner = d.type == DeviceType.FAN || d.type == DeviceType.PURIFIER || d.type == DeviceType.CLIMATE
@@ -216,8 +217,25 @@ class HaHomeRepository(
                 base.copy(on = available, personDetected = person?.state == "on",
                     lastChangedMs = person?.last_changed?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() } ?: changed)
             }
+            DeviceType.PHONE -> phone(s).let { p -> base.copy(on = false, phone = p, lastChangedMs = p.heardAtMs) }
             DeviceType.SCENE_BUTTON -> base.copy(on = false, mode = lastPress[d.id]?.label)
         }
+    }
+
+    /** The app names every sensor after the phone, so they are found by name. */
+    private fun phone(s: HaState): PhoneState {
+        fun part(name: String, domain: String = "sensor") = look("$domain.${objName(s.entity_id)}_$name")
+        fun HaState?.value() = this?.state?.takeUnless { it == "unknown" || it == "unavailable" || it.isBlank() }
+        val level = part("battery_level"); val power = part("battery_state"); val steps = part("steps"); val distance = part("distance"); val focus = part("focus", "binary_sensor")
+        return PhoneState(
+            place = s.value(), battery = level.value()?.toDoubleOrNull()?.roundToInt(),
+            // iPhones say "Charging", "Not Charging" or "Full"; Android says "charging", "discharging" or "full".
+            charging = power.value()?.lowercase() in setOf("charging", "full"),
+            focus = focus.value()?.let { it == "on" },
+            steps = steps.value()?.toDoubleOrNull()?.roundToInt(), distanceM = distance.value()?.toDoubleOrNull()?.roundToInt(), walkedAtMs = changedAt(steps),
+            storageFreePercent = part("storage").value()?.toDoubleOrNull()?.roundToInt(),
+            heardAtMs = listOf(s, level, power, steps, distance, focus).maxOf { changedAt(it) },
+        )
     }
 
     private fun objName(entity: String) = entity.substringAfter('.')

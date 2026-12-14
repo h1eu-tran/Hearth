@@ -67,6 +67,23 @@ data class PcState(
 /** The tablet's own battery. */
 data class Battery(val percent: Int, val charging: Boolean)
 
+/**
+ * A phone with the Home Assistant app. Its address, Wi-Fi name, SIM and health figures are left out on purpose: the tablet hangs where guests can read it.
+ * [place] is "home", "not_home" or the name of a zone.
+ */
+data class PhoneState(
+    val place: String? = null,
+    val battery: Int? = null,
+    val charging: Boolean = false,
+    val focus: Boolean? = null,
+    /** Today's, as long as [walkedAtMs] is today: the phone starts over at midnight but only says so once it's carried around. */
+    val steps: Int? = null,
+    val distanceM: Int? = null,
+    val walkedAtMs: Long = 0,
+    val storageFreePercent: Int? = null,
+    val heardAtMs: Long = 0,
+)
+
 /** An entity of Home Assistant, for automations and steps that need no tile. */
 data class HomeThing(val id: String, val name: String, val state: String, val unit: String? = null) {
     val domain get() = id.substringBefore('.')
@@ -118,6 +135,7 @@ data class DeviceState(
     val lastChangedMs: Long = 0,
     /** Everything else the device measures, from the other Home Assistant entities of the same device. */
     val readings: List<Reading> = emptyList(),
+    val phone: PhoneState? = null,
     /** Everything else that can be changed on it: a lock, a lamp, the screen. */
     val controls: List<DeviceControl> = emptyList(),
 ) {

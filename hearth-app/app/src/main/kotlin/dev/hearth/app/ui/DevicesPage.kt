@@ -63,6 +63,7 @@ fun DeviceType.label(): String = when (this) {
     DeviceType.CAMERA -> tr("Camera", "Camera")
     DeviceType.SENSOR -> tr("Cảm biến", "Sensor")
     DeviceType.SCENE_BUTTON -> tr("Nút / cảnh", "Button / scene")
+    DeviceType.PHONE -> tr("Điện thoại", "Phone")
 }
 
 /** What the room editor is doing: nothing, making a new room, or changing one. */

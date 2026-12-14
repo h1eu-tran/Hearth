@@ -39,6 +39,7 @@ import dev.hearth.model.MonitorStatus
 import dev.hearth.model.NetState
 import dev.hearth.model.HomeThing
 import dev.hearth.model.PcApp
+import dev.hearth.model.PhoneState
 import dev.hearth.model.Pressed
 import dev.hearth.model.PcPower
 import dev.hearth.model.PcState
@@ -301,6 +302,7 @@ class FakeHomeRepository(config: () -> HearthConfig) : HomeRepository {
                 controls = listOf("Auto", "Cool").map { DeviceControl("number.living_ac_${it.lowercase()}", it, ControlKind.NUMBER, "27", min = 16.0, max = 30.0, unit = "°C") })
             DeviceType.CAMERA -> DeviceState(d.id, available = d.id != "garage_cam", on = true, lastChangedMs = System.currentTimeMillis() - 4 * 60_000)
             DeviceType.SENSOR -> DeviceState(d.id, currentTempC = 27.4, humidity = 61)
+            DeviceType.PHONE -> System.currentTimeMillis().let { now -> DeviceState(d.id, phone = PhoneState("home", 64, charging = true, focus = false, steps = 5_230, distanceM = 3_840, walkedAtMs = now, storageFreePercent = 49, heardAtMs = now - 6 * 60_000)) }
             DeviceType.SCENE_BUTTON -> DeviceState(d.id, on = false, mode = null)
         }
         d.id to s.copy(lastChangedMs = if (s.lastChangedMs == 0L) System.currentTimeMillis() - 30 * 60_000 else s.lastChangedMs)

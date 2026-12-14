@@ -65,6 +65,7 @@ object DemoConfig {
             Device("living_ac", "Máy lạnh", "living", DeviceType.CLIMATE, ha("climate.living"),
                 buttons = listOf(SceneButton("Hẹn 30 phút", "scene.living_ac_30m"), SceneButton("Hẹn 1 giờ", "scene.living_ac_1h"), SceneButton("Hẹn 2 giờ", "scene.living_ac_2h"), SceneButton("Hủy hẹn giờ", "scene.living_ac_cancel"))),
             Device("living_climate", "Nhiệt ẩm kế", "living", DeviceType.SENSOR, ha("sensor.living_temperature")),
+            Device("phone", "iPhone", "living", DeviceType.PHONE, ha("device_tracker.iphone")),
             Device("porch", "Đèn cổng", "outside", DeviceType.LIGHT, ha("switch.porch")),
             Device("front_cam", "Camera cổng", "outside", DeviceType.CAMERA, ha("camera.front_door")),
             Device("garage_cam", "Camera nhà xe", "outside", DeviceType.CAMERA, ha("camera.garage")),
