@@ -212,6 +212,9 @@ fun speedText(s: DeviceState, lang: Language): String? = s.level?.let { lang.t("
 fun num(v: Double, lang: Language): String = (if (v % 1.0 == 0.0) v.toInt().toString() else "%.1f".format(Locale.ENGLISH, v)).let { if (lang == Language.VI) it.replace('.', ',') else it }
 
 /** Air colour by PM2.5, calm until it is worth acting on. */
+/** Filter life: fine above a quarter, amber below, red when it's nearly spent. */
+fun filterColor(percent: Double): Color = when { percent <= 10 -> HearthColors.Rose; percent <= 25 -> HearthColors.Amber; else -> HearthColors.Mint }
+
 fun airColor(pm25: Int?): Color = when {
     pm25 == null -> HearthColors.Faint
     pm25 <= 35 -> HearthColors.Mint

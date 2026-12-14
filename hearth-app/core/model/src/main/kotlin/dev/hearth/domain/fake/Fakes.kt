@@ -262,7 +262,7 @@ class FakeHomeRepository(config: () -> HearthConfig) : HomeRepository {
             DeviceType.PURIFIER -> DeviceState(d.id, on = true, speed = 33, speedLevels = 3, mode = "Auto", modes = listOf("Auto", "Sleep", "Manual", "Level"), pm25 = 29, humidity = 41, currentTempC = 29.2,
                 readings = listOf(
                     Reading(ReadingKind.PM25, "29", "µg/m³"), Reading(ReadingKind.PM10, "1", "µg/m³"), Reading(ReadingKind.AIR_QUALITY, "Good"), Reading(ReadingKind.TEMPERATURE, "29.2", "°C"), Reading(ReadingKind.HUMIDITY, "41", "%"),
-                    Reading(ReadingKind.FILTER_LIFE, "99", "%"), Reading(ReadingKind.FILTER_DAYS, "291", "d"), Reading(ReadingKind.FAULT, "No Faults"),
+                    Reading(ReadingKind.FILTER_LIFE, "99", "%"), Reading(ReadingKind.FILTER_DAYS, "291", "d"), Reading(ReadingKind.FILTER_USED, "15", "h"), Reading(ReadingKind.FAULT, "No Faults"),
                 ),
                 controls = listOf(
                     DeviceControl("number.vb4_favorite_level", "Favorite level", ControlKind.NUMBER, "11", max = 14.0),

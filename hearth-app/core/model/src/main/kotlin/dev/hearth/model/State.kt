@@ -95,7 +95,7 @@ data class DeviceState(
     fun reading(kind: ReadingKind): Reading? = readings.firstOrNull { it.kind == kind }
 }
 
-enum class ReadingKind { PM25, PM10, AIR_QUALITY, TEMPERATURE, HUMIDITY, CO2, TVOC, FILTER_LIFE, FILTER_DAYS, POWER, FAULT }
+enum class ReadingKind { PM25, PM10, AIR_QUALITY, TEMPERATURE, HUMIDITY, CO2, TVOC, FILTER_LIFE, FILTER_DAYS, FILTER_USED, POWER, FAULT }
 
 data class Reading(val kind: ReadingKind, val value: String, val unit: String? = null) {
     val number: Double? get() = value.toDoubleOrNull()

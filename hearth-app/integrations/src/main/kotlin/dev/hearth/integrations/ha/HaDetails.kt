@@ -33,7 +33,7 @@ object HaDetails {
             cls == "pm25" || "pm2.5" in n || "pm2 5" in n || "pm25" in n -> ReadingKind.PM25
             cls == "pm10" || "pm10" in n -> ReadingKind.PM10
             "filter" in n -> when {
-                "used" in n -> null
+                "used" in n -> if (unit.lowercase() in setOf("d", "day", "days", "h", "hour", "hours")) ReadingKind.FILTER_USED else null
                 unit == "%" -> ReadingKind.FILTER_LIFE
                 unit.lowercase() in setOf("d", "day", "days", "h", "hour", "hours") || (unit.isEmpty() && "left" in n) -> ReadingKind.FILTER_DAYS
                 else -> null
@@ -60,7 +60,13 @@ object HaDetails {
             kindOf(s, name)?.let { k ->
                 val unit = s.string("unit_of_measurement")
                 val hours = s.state.toDoubleOrNull()?.takeIf { k == ReadingKind.FILTER_DAYS && unit?.lowercase() in setOf("h", "hour", "hours") }
-                if (hours != null) Reading(k, (hours / 24).toInt().toString(), "d") else Reading(k, s.state, unit)
+                // Days left are kept in days; time used is kept in hours, the unit Xiaomi counts it in.
+                val usedDays = s.state.toDoubleOrNull()?.takeIf { k == ReadingKind.FILTER_USED && unit?.lowercase() in setOf("d", "day", "days") }
+                when {
+                    hours != null -> Reading(k, (hours / 24).toInt().toString(), "d")
+                    usedDays != null -> Reading(k, (usedDays * 24).toInt().toString(), "h")
+                    else -> Reading(k, s.state, unit)
+                }
             }
         }
         .distinctBy { it.kind }.sortedBy { it.kind.ordinal }.toList()

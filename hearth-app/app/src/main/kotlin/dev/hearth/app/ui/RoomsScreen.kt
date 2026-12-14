@@ -294,17 +294,16 @@ private fun ColumnScope.FanControls(d: Device, s: DeviceState, send: (DeviceComm
     val split = s.controls.size > 4
     var more by remember(d.id) { mutableStateOf(false) }
     if (split) {
-        Segmented(listOf(false to tr("Điều khiển", "Controls"), true to tr("Cài đặt và lõi lọc", "Settings and filter")), more, { more = it }, Modifier.fillMaxWidth(), fill = true)
+        Segmented(listOf(false to tr("Điều khiển", "Controls"), true to tr("Cài đặt máy", "Settings")), more, { more = it }, Modifier.fillMaxWidth(), fill = true)
         Spacer(Modifier.height(22.dp))
     }
     if (split && more) {
         ExtraControls(s, send)
-        FilterLife(s)
         return
     }
     if (air && (s.pm25 != null || s.readings.isNotEmpty())) {
-        AirSummary(s, 132.dp)
-        Spacer(Modifier.height(20.dp))
+        AirSummary(s, 112.dp)
+        Spacer(Modifier.height(14.dp))
     }
     FanSpeed(s, if (air) 44.dp else 84.dp, send)
     ModeChips(s, send)
@@ -312,7 +311,8 @@ private fun ColumnScope.FanControls(d: Device, s: DeviceState, send: (DeviceComm
         Spacer(Modifier.height(18.dp))
         ExtraControls(if (split) s.copy(controls = emptyList()) else s, send)
     }
-    if (!split) FilterLife(s)
+    FilterLife(s)
+    Fault(s)
 }
 
 /** Everything else on the device: swing, lamp, lock, screen. Switches are tiles, choices and amounts get a full line. */
@@ -377,21 +377,46 @@ private fun SwitchCell(icon: String, name: String, on: Boolean?, tint: Color, mo
     }
 }
 
+/**
+ * The filter at a glance: how much is left, how long it has run, and a plain word on whether it needs changing.
+ * Purifiers report it as separate sensors; any of them is enough to show the card.
+ */
 @Composable
 private fun FilterLife(s: DeviceState) {
     val lang = LocalLang.current
     val life = s.reading(ReadingKind.FILTER_LIFE)?.number
     val days = s.reading(ReadingKind.FILTER_DAYS)?.number?.toInt()
-    val fault = s.reading(ReadingKind.FAULT)?.value?.takeIf { it.trim().lowercase() !in setOf("no faults", "no fault", "none", "normal", "ok", "0") }
-    if (life != null || days != null) {
-        Spacer(Modifier.height(20.dp))
-        Row(Modifier.fillMaxWidth()) {
-            Text(tr("Lõi lọc", "Filter"), Modifier.weight(1f), style = HearthType.Label)
-            Text(listOfNotNull(life?.let { "${num(it, lang)}%" }, days?.let { tr("còn $it ngày", "$it days left") }).joinToString(", "), style = HearthType.Small)
-        }
-        if (life != null) Spacer(Modifier.height(10.dp))
-        if (life != null) Meter((life / 100).toFloat(), color = if (life <= 10) HearthColors.Rose else if (life <= 25) HearthColors.Amber else HearthColors.Mint)
+    val used = s.reading(ReadingKind.FILTER_USED)?.number?.toInt()
+    if (life == null && days == null && used == null) return
+    val tint = life?.let { filterColor(it) } ?: if (days != null && days <= 14) HearthColors.Amber else HearthColors.Mint
+    val word = when {
+        (life != null && life <= 5) || days == 0 -> tr("Cần thay ngay", "Replace now")
+        (life != null && life <= 15) || (days != null && days <= 14) -> tr("Sắp phải thay", "Replace soon")
+        else -> tr("Còn tốt", "Good")
     }
+    val facts = listOfNotNull(
+        word,
+        days?.let { tr("còn khoảng $it ngày", "about $it days left") },
+        used?.let { h -> if (h >= 48) tr("đã chạy ${h / 24} ngày", "run ${h / 24} days") else tr("đã chạy $h giờ", "run $h hours") },
+    ).joinToString(" · ")
+    Spacer(Modifier.height(14.dp))
+    Column(Modifier.fillMaxWidth().glass(HearthShapeTile, HearthColors.Card2, rim = false).padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconBadge("layers", tint, 34.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(tr("Lõi lọc", "Filter"), style = HearthType.Label, maxLines = 1)
+                Text(facts, style = HearthType.Small.copy(color = tint), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            life?.let { Text("${num(it, lang)}%", style = HearthType.Title.copy(color = HearthColors.Text), maxLines = 1) }
+        }
+        if (life != null) { Spacer(Modifier.height(10.dp)); Meter((life / 100).toFloat(), color = tint, height = 4.dp) }
+    }
+}
+
+@Composable
+private fun Fault(s: DeviceState) {
+    val fault = s.reading(ReadingKind.FAULT)?.value?.takeIf { it.trim().lowercase() !in setOf("no faults", "no fault", "none", "normal", "ok", "0") }
     if (fault != null) {
         Spacer(Modifier.height(14.dp))
         StatusPill(tr("Máy báo lỗi: $fault", "Fault: $fault"), Tone.BAD, icon = "triangle-alert")

@@ -131,8 +131,9 @@ class HaImportTest {
         val p = repo.devices.value["p"]!!
         assertEquals(3, p.speedLevels); assertEquals(1, p.level)
         assertEquals(29, p.pm25); assertEquals(41, p.humidity); assertEquals(29.2, p.currentTempC!!, 0.01)
-        assertEquals(listOf(ReadingKind.PM25, ReadingKind.TEMPERATURE, ReadingKind.HUMIDITY, ReadingKind.FILTER_LIFE, ReadingKind.FILTER_DAYS), p.readings.map { it.kind })
+        assertEquals(listOf(ReadingKind.PM25, ReadingKind.TEMPERATURE, ReadingKind.HUMIDITY, ReadingKind.FILTER_LIFE, ReadingKind.FILTER_DAYS, ReadingKind.FILTER_USED), p.readings.map { it.kind })
         assertEquals("291", p.reading(ReadingKind.FILTER_DAYS)!!.value)
+        assertEquals("6", p.reading(ReadingKind.FILTER_USED)!!.value)
         assertEquals(listOf("select.zhimi_vb4_screen", "switch.zhimi_vb4_child"), p.controls.map { it.entityId })
         val f = repo.devices.value["f"]!!
         assertEquals(8, f.speedLevels); assertEquals(3, f.level)
