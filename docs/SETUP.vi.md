@@ -263,6 +263,18 @@ Tệp của agent: cài đặt `%APPDATA%\Hearth\agent.json`, log `%LOCALAPPDATA
 
 **Xong khi:** mở `https://localhost:7710/v1/health` trên trình duyệt PC (bỏ qua cảnh báo chứng chỉ) thấy `{"ok":true,...}`.
 
+### 7b. Đưa PC vào Home Assistant qua MQTT
+1. HA cần có tích hợp **MQTT** trỏ tới broker `192.168.1.199`, và broker có user `mqtt-agent`.
+2. Chuột phải biểu tượng agent → **Mở thư mục cài đặt**, mở `agent.json`, điền mật khẩu vào phần `mqtt`, lưu lại:
+   ```
+   "mqtt": { "host": "192.168.1.199", "port": 1883, "user": "mqtt-agent", "password": "…", "discoveryPrefix": "homeassistant", "intervalSec": 30 }
+   ```
+   File này chỉ nằm trên PC của bạn, đừng đưa lên GitHub hay gửi qua chat.
+3. Chuột phải agent → **Đọc lại cài đặt MQTT**. Dòng *Home Assistant* trong menu phải đổi thành **đã kết nối**.
+4. HA → **Settings → Devices & services → MQTT**: có thiết bị mang tên PC, gồm CPU, RAM, từng ổ đĩa, thời gian đã bật và 4 nút Khóa máy, Ngủ, Khởi động lại, Tắt máy.
+
+Lần đầu có mật khẩu, agent tự bật **Chạy cùng Windows** (chạy ngầm sau khi bạn đăng nhập Windows). Khi PC tắt hay mất điện, HA báo offline, chậm nhất khoảng 30 giây. Bỏ tích **Cho tắt máy / khởi động lại** thì cả 4 nút đều bị từ chối. Cổng 1883 không mã hóa và ai đăng nhập được broker cũng tắt được PC, nên chỉ để broker trong mạng nhà.
+
 ---
 
 ## 8. Chuyển app sang chế độ thật và ghép với PC

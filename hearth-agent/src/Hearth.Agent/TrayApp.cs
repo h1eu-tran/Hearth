@@ -17,6 +17,10 @@ internal sealed class TrayApp : ApplicationContext
     private LegacyEspListener? _legacy;
     private PairWindow? _pairWindow;
     private readonly ToolStripMenuItem _status = new("Đang khởi động…") { Enabled = false };
+    private readonly ToolStripMenuItem _mqttStatus = new("Home Assistant: …") { Enabled = false };
+    private readonly MqttLink _mqtt;
+    private ToolStripMenuItem? _startItem;
+    private volatile bool _quitting;
     private readonly ToolStripMenuItem _devices = new("Tablet đã ghép");
     /** A hidden control whose handle lets background threads post work to the UI thread. */
     private readonly Control _ui = new();
@@ -31,6 +35,7 @@ internal sealed class TrayApp : ApplicationContext
         var cert = CertStore.LoadOrCreate();
         _fingerprint = CertStore.Fingerprint(cert);
         _server = new AgentServer(settings, _pairing, _os, cert, Program.Log);
+        _mqtt = new MqttLink(settings, _os, Program.Log);
 
         _icon = new NotifyIcon
         {
@@ -43,7 +48,11 @@ internal sealed class TrayApp : ApplicationContext
         _pairing.Changed += () => _ui.BeginInvoke(RefreshDevices);
         _server.ClientsChanged += () => _ui.BeginInvoke(RefreshStatus);
 
+        _mqtt.StatusChanged += () => _ui.BeginInvoke(RefreshMqtt);
+        SystemEvents.PowerModeChanged += OnPowerMode;
+
         _ = StartAsync(showPairing);
+        StartMqtt();
     }
 
     private async Task StartAsync(bool showPairing)
@@ -67,10 +76,59 @@ internal sealed class TrayApp : ApplicationContext
         });
     }
 
+    private void StartMqtt()
+    {
+        if (_settings.Mqtt.IsSetUp && !_settings.StartWithWindowsSet)
+        {
+            // Home Assistant should see this PC after every boot. Done once, so unticking it later sticks.
+            _settings.StartWithWindowsSet = true;
+            _save();
+            SetStartWithWindows(true);
+            if (_startItem != null) _startItem.Checked = true;
+        }
+        RefreshMqtt();
+        _ = Task.Run(() => _mqtt.StartAsync());
+    }
+
+    /** Reads the MQTT part of agent.json again, so a new password works without restarting the agent. */
+    private void ReloadMqtt()
+    {
+        try { _settings.Mqtt = AgentSettings.ReadMqtt(Program.SettingsPath); }
+        catch (Exception e) when (e is IOException or System.Text.Json.JsonException)
+        {
+            Program.Log($"agent.json can't be read: {e.GetType().Name}");
+            MessageBox.Show("Không đọc được agent.json. Kiểm tra dấu phẩy và dấu ngoặc kép rồi thử lại.", "Hearth Agent");
+            return;
+        }
+        if (!_settings.Mqtt.IsSetUp) MessageBox.Show("Chưa có mật khẩu MQTT. Điền vào \"password\" trong phần \"mqtt\" của agent.json, lưu lại rồi chọn mục này lần nữa.", "Hearth Agent");
+        StartMqtt();
+    }
+
+    /** Says "offline" before the PC sleeps, and comes back as soon as it wakes. */
+    private void OnPowerMode(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Suspend)
+        {
+            Task.Run(() => _mqtt.StopAsync()).Wait(TimeSpan.FromSeconds(3));
+            // Windows doesn't report a wake that nobody is at the PC for, such as Wake-on-LAN. This runs once the PC is awake again.
+            _ = Task.Run(async () => { await Task.Delay(TimeSpan.FromSeconds(10)); if (!_quitting) await _mqtt.StartAsync(); });
+        }
+        else if (e.Mode == PowerModes.Resume) _ = Task.Run(() => _mqtt.StartAsync());
+    }
+
+    private void RefreshMqtt() => _mqttStatus.Text = "Home Assistant: " + _mqtt.Status switch
+    {
+        MqttStatus.Connected => "đã kết nối",
+        MqttStatus.Connecting => "đang kết nối",
+        MqttStatus.NotSetUp => "chưa có mật khẩu MQTT",
+        _ => "mất kết nối, sẽ tự thử lại",
+    };
+
     private ContextMenuStrip BuildMenu()
     {
         var m = new ContextMenuStrip();
         m.Items.Add(_status);
+        m.Items.Add(_mqttStatus);
         m.Items.Add(new ToolStripSeparator());
         m.Items.Add("Ghép tablet (mã QR)…", null, (_, _) => ShowPairing());
         m.Items.Add(_devices);
@@ -83,8 +141,9 @@ internal sealed class TrayApp : ApplicationContext
             _settings.LegacyEspListener = v;
             if (v) StartLegacy(); else { _legacy?.Dispose(); _legacy = null; }
         }));
-        m.Items.Add(Check("Chạy cùng Windows", StartsWithWindows, SetStartWithWindows, save: false));
+        m.Items.Add(_startItem = Check("Chạy cùng Windows", StartsWithWindows, SetStartWithWindows, save: false));
         m.Items.Add(new ToolStripSeparator());
+        m.Items.Add("Đọc lại cài đặt MQTT", null, (_, _) => ReloadMqtt());
         m.Items.Add("Mở thư mục cài đặt", null, (_, _) => System.Diagnostics.Process.Start("explorer.exe", Program.AppData));
         m.Items.Add("Mở file log", null, (_, _) => { if (File.Exists(Program.LogPath)) System.Diagnostics.Process.Start("notepad.exe", Program.LogPath); });
         m.Items.Add("Thoát", null, async (_, _) => await QuitAsync());
@@ -156,7 +215,7 @@ internal sealed class TrayApp : ApplicationContext
     private static void SetStartWithWindows(bool on)
     {
         using var k = Registry.CurrentUser.CreateSubKey(RunKey);
-        if (on) k.SetValue("HearthAgent", $"\"{Environment.ProcessPath}\"");
+        if (on) k.SetValue("HearthAgent", $"\"{Environment.ProcessPath}\" --background");
         else k.DeleteValue("HearthAgent", false);
     }
 
@@ -164,6 +223,9 @@ internal sealed class TrayApp : ApplicationContext
     {
         _icon.Visible = false;
         _legacy?.Dispose();
+        _quitting = true;
+        SystemEvents.PowerModeChanged -= OnPowerMode;
+        await _mqtt.StopAsync();
         await _server.DisposeAsync();
         _os.Dispose();
         ExitThread();

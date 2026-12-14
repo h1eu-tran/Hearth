@@ -41,10 +41,11 @@ internal static class Program
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log($"Fatal: {e.ExceptionObject}");
 
         var settings = AgentSettings.Load(SettingsPath);
-        void Save() { lock (settings) settings.Save(SettingsPath); }
-        if (!File.Exists(SettingsPath)) Save();
+        void Save() { lock (settings) settings.SaveKeepingMqtt(SettingsPath); }
+        // Written out once so the new MQTT part is there to be filled in.
+        if (!File.Exists(SettingsPath) || !File.ReadAllText(SettingsPath).Contains("\"mqtt\"")) Save();
 
-        using var tray = new TrayApp(settings, Save, showPairing: args.Contains("--pair") || settings.Devices.Count == 0);
+        using var tray = new TrayApp(settings, Save, showPairing: args.Contains("--pair") || (settings.Devices.Count == 0 && !args.Contains("--background")));
         Application.Run(tray);
     }
 }

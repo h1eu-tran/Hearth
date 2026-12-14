@@ -88,6 +88,18 @@ internal sealed class WindowsBridge : IOsBridge, IDisposable
         return new StatsDto(cpuLoad ?? 0, cpuTemp, gpu, gpuTemp, (mem.ullTotalPhys - mem.ullAvailPhys) / gb, mem.ullTotalPhys / gb, disk, down, up, Environment.TickCount64 / 1000);
     }
 
+    public IReadOnlyList<DriveDto> ReadDrives()
+    {
+        const double gb = 1024d * 1024 * 1024;
+        var list = new List<DriveDto>();
+        foreach (var d in DriveInfo.GetDrives())
+        {
+            try { if (d.DriveType == DriveType.Fixed && d.IsReady) list.Add(new DriveDto(d.Name[..1].ToUpperInvariant(), d.TotalSize / gb, d.AvailableFreeSpace / gb)); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        return list;
+    }
+
     private float CpuFromSystemTimes()
     {
         GetSystemTimes(out var idle, out var kernel, out var user);
@@ -197,8 +209,8 @@ internal sealed class WindowsBridge : IOsBridge, IDisposable
         void Shutdown(string args) => Process.Start(new ProcessStartInfo("shutdown.exe", args) { CreateNoWindow = true, UseShellExecute = false });
         switch (action)
         {
-            case "shutdown": Shutdown($"/s /t {delaySec} /c \"Hearth: tắt máy theo yêu cầu từ tablet\""); break;
-            case "restart": Shutdown($"/r /t {delaySec} /c \"Hearth: khởi động lại theo yêu cầu từ tablet\""); break;
+            case "shutdown": Shutdown($"/s /t {delaySec} /c \"Hearth: tắt máy theo yêu cầu từ xa\""); break;
+            case "restart": Shutdown($"/r /t {delaySec} /c \"Hearth: khởi động lại theo yêu cầu từ xa\""); break;
             case "logoff": ExitWindowsEx(0, 0); break;
             case "lock": LockWorkStation(); break;
             case "sleep": After(delaySec, () => SetSuspendState(false, false, false)); break;
