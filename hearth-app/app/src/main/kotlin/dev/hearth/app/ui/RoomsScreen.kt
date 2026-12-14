@@ -1,5 +1,7 @@
 package dev.hearth.app.ui
 
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -417,22 +419,31 @@ private fun GatedChoice(deviceId: String, gate: DeviceControl, c: DeviceControl)
     }
 }
 
-/** A switch as a tile with its name. [on] is null for a plain button. */
+/**
+ * A switch as a tile with its name. [on] is null for a plain button. [brief] is for small buttons: the name goes under
+ * the icon, and on, off or unavailable is left to the colour.
+ */
 @Composable
-private fun SwitchCell(icon: String, name: String, on: Boolean?, tint: Color, modifier: Modifier, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    val lit = on == true
-    Row(
-        modifier.height(60.dp)
-            .semantics(mergeDescendants = true) { if (on != null) { role = Role.Switch; toggleableState = ToggleableState(on) } else role = Role.Button }
-            .pressable({ onChange(!lit) }, enabled = enabled, shape = HearthShapeTile).clip(HearthShapeTile)
-            .background(if (lit) tint.copy(alpha = 0.14f) else HearthColors.Card2).padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+internal fun SwitchCell(icon: String, name: String, on: Boolean?, tint: Color, modifier: Modifier, enabled: Boolean = true, brief: Boolean = false, onChange: (Boolean) -> Unit) {
+    val lit = on == true && enabled
+    val gone = tr("Không phản hồi", "Unavailable")
+    val box = modifier.height(60.dp)
+        .semantics(mergeDescendants = true) { if (on != null) { role = Role.Switch; toggleableState = ToggleableState(lit); if (!enabled) stateDescription = gone } else role = Role.Button }
+        .pressable({ onChange(!lit) }, enabled = enabled, shape = HearthShapeTile).clip(HearthShapeTile)
+        .background(if (lit) tint.copy(alpha = 0.14f) else HearthColors.Card2)
+    if (brief) {
+        Column(box.padding(horizontal = 6.dp).alpha(if (enabled) 1f else 0.45f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            HIcon(icon, tint = if (lit) tint else HearthColors.Muted, size = 16.dp)
+            Text(name, style = HearthType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        return
+    }
+    Row(box.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         HIcon(icon, tint = if (lit) tint else HearthColors.Muted, size = 20.dp)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(name, style = HearthType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (on != null) Text(if (!enabled) tr("Không phản hồi", "Unavailable") else if (on) tr("Bật", "On") else tr("Tắt", "Off"), style = HearthType.Tiny)
+            if (on != null) Text(if (!enabled) gone else if (on) tr("Bật", "On") else tr("Tắt", "Off"), style = HearthType.Tiny, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

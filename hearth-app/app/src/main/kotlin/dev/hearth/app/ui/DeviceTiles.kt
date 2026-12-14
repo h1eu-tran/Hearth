@@ -129,6 +129,54 @@ internal fun RichTile(d: Device, modifier: Modifier = Modifier) {
     }
 }
 
+/** A wall switch with several lamps, for Home: one button for all of them and each lamp under it. Tap anywhere else to open the rest. */
+@Composable
+internal fun LampsTile(d: Device, modifier: Modifier = Modifier) {
+    val g = LocalGraph.current
+    val ui = LocalUi.current
+    val shell = LocalShell.current
+    val devices by g.home.devices.state()
+    val s = devices[d.id] ?: DeviceState(d.id, available = false)
+    BoxWithConstraints(modifier) {
+        val scale = LocalDensity.current.fontScale
+        // Too low for a row of lamps under the name: the plain tile, which switches them all.
+        if (maxHeight < 100.dp * (scale / 1.15f).coerceAtLeast(1f) || s.channels.isEmpty()) { DeviceCell(d, Modifier.fillMaxSize()); return@BoxWithConstraints }
+        // Under each other where the height allows, two by two from four lamps on, otherwise all in one row.
+        val n = s.channels.size
+        val tallCols = if (n <= 3) 1 else 2
+        val cols = if (maxHeight >= 130.dp + 56.dp * ((n + tallCols - 1) / tallCols)) tallCols else n
+        val rows = s.channels.chunked(cols)
+        val low = maxHeight < 160.dp
+        val lowest = maxHeight < 112.dp
+        val gap = if (lowest) 6.dp else if (low) 8.dp else 10.dp
+        val on = s.on && s.available
+        HearthCard(Modifier.fillMaxSize(), onClick = { shell.deviceSheet = d.id }, padding = if (low) PaddingValues(horizontal = 16.dp, vertical = if (lowest) 8.dp else 10.dp) else PaddingValues(HearthDims.PadSmall)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconBadge(d.icon(), if (on) HearthColors.Amber else null, if (low) 34.dp else 40.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(d.name, style = if (low) HearthType.Label else HearthType.Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(deviceSub(d.type, s, LocalLang.current), style = if (low) HearthType.Tiny else HearthType.Small, maxLines = 1)
+                }
+                PowerDot(on, d.name, HearthColors.Amber, enabled = s.available, size = if (lowest) 40.dp else if (low) 44.dp else HearthDims.Touch) { ui.run { g.home.send(d.id, DeviceCommand.Power(it)) } }
+            }
+            Spacer(Modifier.height(if (low) gap else 16.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(gap)) {
+                rows.forEach { row ->
+                    Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                        row.forEach { c ->
+                            SwitchCell("lightbulb", c.name, c.on, HearthColors.Amber, Modifier.weight(1f).fillMaxHeight(), c.available, brief = low || cols > 2 || scale > 1.5f) {
+                                ui.run { g.home.send(d.id, DeviceCommand.Control(c.entityId, if (it) "on" else "off", c.name)) }
+                            }
+                        }
+                        repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** PM2.5 on a dial with what it means beside it, then the room's temperature and humidity. */
 @Composable
 internal fun AirSummary(s: DeviceState, dial: Dp) {
@@ -204,12 +252,12 @@ internal fun DeviceCell(d: Device, modifier: Modifier = Modifier, base: Color = 
     BoxWithConstraints(
         modifier.pressable({ if (onSelect != null) onSelect() else if (can && !gone) flip() else shell.deviceSheet = d.id }, { shell.deviceSheet = d.id }, shape = HearthShapeTile)
             .clip(HearthShapeTile).background(fill)
-            .border(1.5.dp, if (selected) HearthColors.Text.copy(alpha = 0.7f) else Color.Transparent, HearthShapeTile)
-            .padding(16.dp),
+            .border(1.5.dp, if (selected) HearthColors.Text.copy(alpha = 0.7f) else Color.Transparent, HearthShapeTile),
     ) {
+        val pad = if (maxHeight < 92.dp) 12.dp else 16.dp
         // A long name takes a second line wherever the tile is tall enough for one.
-        val lines = if (maxHeight >= 40.dp + 56.dp * LocalDensity.current.fontScale) 2 else 1
-        Column(Modifier.fillMaxSize()) {
+        val lines = if (maxHeight - pad * 2 >= 40.dp + 56.dp * LocalDensity.current.fontScale) 2 else 1
+        Column(Modifier.fillMaxSize().padding(pad)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                 HIcon(d.icon(), tint = if (on) tint else HearthColors.Muted, size = 22.dp)
                 Spacer(Modifier.weight(1f))

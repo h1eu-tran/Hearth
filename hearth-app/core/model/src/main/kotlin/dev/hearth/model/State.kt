@@ -95,7 +95,7 @@ data class DeviceState(
     fun reading(kind: ReadingKind): Reading? = readings.firstOrNull { it.kind == kind }
 
     /** The lamps of a wall switch that has several. */
-    val channels: List<DeviceControl> get() = controls.filter { it.kind == ControlKind.CHANNEL }
+    val channels: List<DeviceControl> get() = controls.filter { it.kind == ControlKind.CHANNEL }.map { if (available) it else it.copy(available = false) }
 
     /** Switched as a whole, which takes every lamp along. */
     fun withPower(to: Boolean) = copy(on = to, controls = controls.map { if (it.kind == ControlKind.CHANNEL) it.copy(value = if (to) "on" else "off") else it })
