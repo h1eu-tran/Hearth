@@ -22,7 +22,12 @@ import dev.hearth.model.AlertLevel
 import dev.hearth.model.AudioState
 import dev.hearth.model.BootStep
 import dev.hearth.model.CustomAction
+import dev.hearth.model.ControlKind
 import dev.hearth.model.DeviceCommand
+import dev.hearth.model.DeviceControl
+import dev.hearth.model.DeviceSource
+import dev.hearth.model.Reading
+import dev.hearth.model.ReadingKind
 import dev.hearth.model.DeviceState
 import dev.hearth.model.DeviceType
 import dev.hearth.model.HearthConfig
@@ -117,6 +122,8 @@ class FakePcRepository(
             gpuHistory = List(40) { Random.nextFloat() * 6 + 4 },
             lastSeenMs = System.currentTimeMillis(),
             screenPreviewAllowed = true,
+            stats = if (startOn) PcStats(18f, 44f, 7f, 37f, 14f, 32f, 62f, 3200f, 400f, 3600L * 5 + 1234) else null,
+            powerDrawW = if (startOn) 128 else 2,
         ),
     )
     override val state = _state.asStateFlow()
@@ -159,7 +166,7 @@ class FakePcRepository(
 
     override suspend fun powerOn(): Result<Unit> {
         if (_state.value.power == PcPower.ON) return Result.success(Unit)
-        val labels = listOf("Gửi lệnh bật qua Blynk V0", "ESP gửi Wake-on-LAN", "Windows đang khởi động", "Agent Hearth đã kết nối")
+        val labels = listOf("Gửi lệnh bật qua Blynk V0", "Gửi Wake-on-LAN từ ESP", "Khởi động Windows", "Nối agent Hearth")
         fun steps(done: Int, detail: String? = null) = labels.mapIndexed { i, l ->
             BootStep(l, when { i < done -> StepStatus.DONE; i == done -> StepStatus.RUNNING; else -> StepStatus.PENDING }, if (i == done - 1) detail else null)
         }
@@ -181,7 +188,7 @@ class FakePcRepository(
                 _state.update { it.copy(power = PcPower.SHUTTING_DOWN, agent = Link.OFFLINE) }
                 scope.launch {
                     delay(3000)
-                    _state.update { it.copy(power = PcPower.OFF, stats = null, media = it.media?.copy(playing = false)) }
+                    _state.update { it.copy(power = PcPower.OFF, stats = null, powerDrawW = 2, media = it.media?.copy(playing = false)) }
                     if (action == AgentPowerAction.RESTART) { delay(1200); powerOn() }
                 }
             }
@@ -240,13 +247,32 @@ class FakeHomeRepository(config: () -> HearthConfig) : HomeRepository {
 
     private fun seed(c: HearthConfig): Map<String, DeviceState> = c.devices.associate { d ->
         val s = when (d.type) {
-            DeviceType.LIGHT -> DeviceState(d.id, on = d.id in setOf("desk_lamp", "porch"), brightness = 80, colorTempK = if (d.id == "porch") 2700 else 4200)
+            DeviceType.LIGHT -> DeviceState(d.id, on = d.id in setOf("desk_lamp", "porch", "middle_light"), dimmable = (d.source as? DeviceSource.Ha)?.entityId?.startsWith("switch.") != true, brightness = if ((d.source as? DeviceSource.Ha)?.entityId?.startsWith("switch.") == true) null else 80, colorTempK = if (d.id == "porch") 2700 else 4200)
             DeviceType.STRIP -> DeviceState(d.id, on = d.id == "desk_strip", brightness = 55, colorRgb = if (d.id == "desk_strip") 0xFF7A59 else 0x93B8FF,
                 effect = "Solid", effects = listOf("Solid", "Breathe", "Rainbow", "Fire", "Candle"))
             DeviceType.PLUG -> DeviceState(d.id, on = d.id == "speaker_plug", powerW = if (d.id == "speaker_plug") 14.0 else 0.0)
-            DeviceType.FAN -> DeviceState(d.id, on = false, speed = 40, mode = "Thường", modes = listOf("Thường", "Gió tự nhiên"))
-            DeviceType.PURIFIER -> DeviceState(d.id, on = true, speed = 30, mode = "Tự động", modes = listOf("Tự động", "Ngủ", "Yêu thích"), pm25 = 12)
-            DeviceType.CLIMATE -> DeviceState(d.id, on = false, targetTempC = 26.0, currentTempC = 29.5, mode = "Làm mát", modes = listOf("Làm mát", "Quạt", "Khô"))
+            // The same readings and switches Xiaomi Home gives for a Smart Air Purifier 4 Pro and a Lumias F09.
+            DeviceType.FAN -> DeviceState(d.id, on = true, speed = 37, speedLevels = 8, oscillating = false, mode = "Natural", modes = listOf("Natural", "Sleep", "Normal"),
+                readings = listOf(Reading(ReadingKind.FAULT, "No Faults")),
+                controls = listOf(
+                    DeviceControl("light.nwt_lusf09_light", "Light", ControlKind.LIGHT, "off"),
+                    DeviceControl("switch.nwt_lusf09_vertical", "Vertical", ControlKind.SWITCH, "off"),
+                    DeviceControl("switch.nwt_lusf09_vertical_angle", "Vertical Angle", ControlKind.SWITCH, "off"),
+                ))
+            DeviceType.PURIFIER -> DeviceState(d.id, on = true, speed = 33, speedLevels = 3, mode = "Auto", modes = listOf("Auto", "Sleep", "Manual", "Level"), pm25 = 29, humidity = 41, currentTempC = 29.2,
+                readings = listOf(
+                    Reading(ReadingKind.PM25, "29", "µg/m³"), Reading(ReadingKind.PM10, "1", "µg/m³"), Reading(ReadingKind.AIR_QUALITY, "Good"), Reading(ReadingKind.TEMPERATURE, "29.2", "°C"), Reading(ReadingKind.HUMIDITY, "41", "%"),
+                    Reading(ReadingKind.FILTER_LIFE, "99", "%"), Reading(ReadingKind.FILTER_DAYS, "291", "d"), Reading(ReadingKind.FAULT, "No Faults"),
+                ),
+                controls = listOf(
+                    DeviceControl("number.vb4_favorite_level", "Favorite level", ControlKind.NUMBER, "11", max = 14.0),
+                    DeviceControl("switch.vb4_negative_ion", "Negative ion", ControlKind.SWITCH, "on"),
+                    DeviceControl("select.vb4_screen", "Screen Brightness", ControlKind.SELECT, "Dim", options = listOf("On", "Dim", "Off")),
+                    DeviceControl("switch.vb4_alarm", "Alarm", ControlKind.SWITCH, "off"),
+                    DeviceControl("switch.vb4_child_lock", "Physical Control Locked Child lock", ControlKind.SWITCH, "off"),
+                    DeviceControl("select.vb4_unit", "Temperature Display Unit", ControlKind.SELECT, "Celsius", options = listOf("Celsius", "Fahrenheit")),
+                ))
+            DeviceType.CLIMATE -> DeviceState(d.id, on = false, targetTempC = 26.0, currentTempC = 29.5, mode = "cool", modes = listOf("cool", "dry", "fan_only"))
             DeviceType.CAMERA -> DeviceState(d.id, available = d.id != "garage_cam", on = true, lastChangedMs = System.currentTimeMillis() - 4 * 60_000)
             DeviceType.SENSOR -> DeviceState(d.id, currentTempC = 27.4, humidity = 61)
             DeviceType.SCENE_BUTTON -> DeviceState(d.id, on = false, mode = null)
@@ -269,6 +295,8 @@ class FakeHomeRepository(config: () -> HearthConfig) : HomeRepository {
             is DeviceCommand.Mode -> cur.copy(on = true, mode = command.name)
             is DeviceCommand.Temperature -> cur.copy(on = true, targetTempC = command.celsius)
             is DeviceCommand.Press -> cur.copy(on = !command.buttonLabel.contains("Tắt", true) && !command.buttonLabel.contains("off", true), mode = command.buttonLabel)
+            is DeviceCommand.Oscillate -> cur.copy(oscillating = command.on)
+            is DeviceCommand.Control -> cur.copy(controls = cur.controls.map { if (it.entityId == command.entityId && it.kind != ControlKind.BUTTON) it.copy(value = command.value) else it })
         }.let { if (it.powerW != null) it.copy(powerW = if (it.on) 14.0 + Random.nextInt(4) else 0.0) else it }
         _devices.update { it + (deviceId to next.copy(lastChangedMs = System.currentTimeMillis())) }
         return Result.success(Unit)

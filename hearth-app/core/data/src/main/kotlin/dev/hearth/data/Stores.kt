@@ -37,6 +37,9 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.UUID
 
 /** Writes to a temp file, then renames, so a crash never leaves half a file. */
@@ -44,10 +47,25 @@ internal object AtomicFile {
     fun write(file: File, text: String) {
         file.parentFile?.mkdirs()
         val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(text)
-        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        // On disk for real before it takes the old file's place, or a power cut could leave an empty one.
+        FileOutputStream(tmp).use { it.write(text.encodeToByteArray()); it.fd.sync() }
+        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
     }
     fun read(file: File): String? = if (file.exists()) runCatching { file.readText() }.getOrNull() else null
+}
+
+/** Reads the setup file. One that can't be read is kept beside it as ".bad" instead of being overwritten by an empty setup. */
+internal object ConfigFile {
+    class Loaded(val config: HearthConfig?, val damaged: File? = null)
+
+    fun load(file: File): Loaded {
+        if (!file.exists()) return Loaded(null)
+        AtomicFile.read(file)?.let { Backup.decode(it).getOrNull() }?.let { return Loaded(it) }
+        val bad = File(file.parentFile, "${file.name}.${System.currentTimeMillis()}.bad")
+        val kept = runCatching { Files.move(file.toPath(), bad.toPath()) }.isSuccess
+        val spare = AtomicFile.read(File(file.parentFile, file.name + ".tmp"))?.let { Backup.decode(it).getOrNull() }
+        return Loaded(spare, bad.takeIf { kept })
+    }
 }
 
 /**
@@ -57,10 +75,12 @@ internal object AtomicFile {
 class FileConfigRepository(context: Context, private val io: CoroutineScope, seed: () -> HearthConfig = { DemoConfig.config }) : ConfigRepository {
     private val file = File(context.filesDir, "hearth-config.json")
     private val lock = Mutex()
-    private val _config = MutableStateFlow(load() ?: seed().also { save(it) })
+    private val loaded = ConfigFile.load(file)
+    /** Where the old setup was kept when it couldn't be read at start. */
+    val damaged: File? get() = loaded.damaged
+    private val _config = MutableStateFlow(loaded.config ?: seed().also { c -> runCatching { save(c) } })
     override val config: StateFlow<HearthConfig> = _config.asStateFlow()
 
-    private fun load(): HearthConfig? = AtomicFile.read(file)?.let { Backup.decode(it).getOrNull() }
     private fun save(c: HearthConfig) = AtomicFile.write(file, Backup.encode(c))
 
     override suspend fun update(transform: (HearthConfig) -> HearthConfig) {
@@ -139,7 +159,8 @@ class FileAlertCenter(context: Context, private val io: CoroutineScope, private 
     private fun persist() = io.launch(Dispatchers.IO) {
         writeLock.withLock {
             val f = AlertFile(_alerts.value, _activity.value.map { ActivityDto(it.text, it.atMs, it.icon) })
-            AtomicFile.write(file, HearthJson.encodeToString(AlertFile.serializer(), f))
+            // A full disk must not close the app over a log entry.
+            runCatching { AtomicFile.write(file, HearthJson.encodeToString(AlertFile.serializer(), f)) }
         }
     }
 

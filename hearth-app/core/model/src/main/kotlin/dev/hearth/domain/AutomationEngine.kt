@@ -44,7 +44,8 @@ class AutomationEngine(
     private val zone: ZoneId = ZoneId.systemDefault(),
 ) {
     private val lastFired = mutableMapOf<String, Long>()
-    private val firedToday = mutableMapOf<String, LocalDate>()
+    /** The scheduled minute each one last ran for. Moving a schedule to later the same day is a new minute, so it runs again. */
+    private val lastMoment = mutableMapOf<String, LocalDateTime>()
     private val offlineSince = mutableMapOf<String, Long>()
     private var internetDownSince: Long? = null
     private var jobs = listOf<Job>()
@@ -92,18 +93,17 @@ class AutomationEngine(
         val local = LocalDateTime.ofInstant(Instant.ofEpochMilli(now), zone)
         val minute = local.hour * 60 + local.minute
         val today = local.toLocalDate()
+        val moment = today.atTime(local.hour, local.minute)
         val cfg = config.config.value
         val devices = home.devices.value
 
         for (a in cfg.automations.filter { it.enabled }) {
             when (val t = a.trigger) {
-                is Trigger.Time -> if (minute == t.minuteOfDay && local.dayOfWeek.value in t.days && firedToday[a.id] != today) {
-                    firedToday[a.id] = today; fire(a)
+                is Trigger.Time -> if (minute == t.minuteOfDay && local.dayOfWeek.value in t.days && lastMoment[a.id] != moment) {
+                    lastMoment[a.id] = moment; fire(a)
                 }
-                is Trigger.Sun -> {
-                    val sun = SunCalc.times(today, cfg.connections.latitude, cfg.connections.longitude, zone) ?: continue
-                    val at = (if (t.event == SunEvent.SUNRISE) sun.first else sun.second).plusMinutes(t.offsetMin.toLong())
-                    if (at.hour * 60 + at.minute == minute && firedToday[a.id] != today) { firedToday[a.id] = today; fire(a) }
+                is Trigger.Sun -> if (minute == sunMinute(t.event, t.offsetMin, today) && lastMoment[a.id] != moment) {
+                    lastMoment[a.id] = moment; fire(a)
                 }
                 is Trigger.DeviceOffline -> {
                     val available = devices[t.deviceId]?.available ?: true
@@ -118,7 +118,30 @@ class AutomationEngine(
                 else -> Unit
             }
         }
+
+        for (s in cfg.scenes) {
+            val sch = s.schedule?.takeIf { it.enabled && local.dayOfWeek.value in it.days } ?: continue
+            val at = sch.sun?.let { sunMinute(it, sch.sunOffsetMin, today) } ?: sch.minuteOfDay.takeIf { sch.sun == null }
+            val key = "scene:${s.id}"
+            if (minute != at || lastMoment[key] == moment) continue
+            lastMoment[key] = moment
+            if (Conditions.all(s.conditions, context(now))) { alerts.log("${s.name}: chạy theo lịch", s.icon); scenes.runWhenFree(s) }
+        }
     }
+
+    private fun sunMinute(event: SunEvent, offsetMin: Int, day: LocalDate): Int? {
+        val c = config.config.value.connections
+        val sun = SunCalc.times(day, c.latitude, c.longitude, zone) ?: return null
+        val at = (if (event == SunEvent.SUNRISE) sun.first else sun.second).plusMinutes(offsetMin.toLong())
+        return at.hour * 60 + at.minute
+    }
+
+    private fun context(now: Long) = ConditionContext(
+        pc = pc.state.value,
+        net = network.state.value,
+        deviceOn = { id -> home.devices.value[id]?.on },
+        now = LocalDateTime.ofInstant(Instant.ofEpochMilli(now), zone).toLocalTime(),
+    )
 
     private fun fireWhere(match: (Trigger) -> Boolean) {
         config.config.value.automations.filter { it.enabled && match(it.trigger) }.forEach { fire(it) }
@@ -128,19 +151,13 @@ class AutomationEngine(
         val now = clock.nowMs()
         val last = lastFired[a.id]
         if (last != null && now - last < a.cooldownMin * 60_000L) return
-        val ctx = ConditionContext(
-            pc = pc.state.value,
-            net = network.state.value,
-            deviceOn = { id -> home.devices.value[id]?.on },
-            now = LocalDateTime.ofInstant(Instant.ofEpochMilli(now), zone).toLocalTime(),
-        )
-        if (!Conditions.all(a.conditions, ctx)) return
+        if (!Conditions.all(a.conditions, context(now))) return
         lastFired[a.id] = now
         alerts.log("Automation: ${a.name}", "workflow")
         when (val act = a.action) {
-            is AutomationAction.RunScene -> config.config.value.scene(act.sceneId)?.let { scenes.run(it) }
+            is AutomationAction.RunScene -> config.config.value.scene(act.sceneId)?.let { scenes.runWhenFree(it) }
                 ?: alerts.raise("${a.name}: scene not found", AlertLevel.WARN)
-            is AutomationAction.RunSteps -> scenes.runSteps(a.name, act.steps)
+            is AutomationAction.RunSteps -> scenes.runStepsWhenFree(a.name, act.steps)
             is AutomationAction.Alert -> alerts.raise(act.title, act.level, source = a.name)
         }
     }
@@ -153,7 +170,8 @@ object SunCalc {
         val set = calc(date, lat, lon, false) ?: return null
         fun toLocal(utcHours: Double): LocalDateTime {
             val base = date.atStartOfDay(ZoneId.of("UTC")).plusSeconds((utcHours * 3600).toLong())
-            return base.withZoneSameInstant(zone).toLocalDateTime()
+            // East of Greenwich the UTC sum can land on the next day, so keep the time and the day that was asked for.
+            return date.atTime(base.withZoneSameInstant(zone).toLocalTime())
         }
         return toLocal(rise) to toLocal(set)
     }

@@ -1,5 +1,13 @@
 package dev.hearth.app.ui
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
+import dev.hearth.model.BrightnessSchedule
+import dev.hearth.ui.components.Divider
+import dev.hearth.ui.components.TextLink
 import android.app.Activity
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -38,6 +46,7 @@ import dev.hearth.model.HearthConfig
 import dev.hearth.model.Language
 import dev.hearth.model.Link
 import dev.hearth.model.ReconnectPolicy
+import dev.hearth.model.UiSize
 import dev.hearth.model.TabletSettings
 import dev.hearth.ui.components.ButtonStyle
 import dev.hearth.ui.components.CardHeader
@@ -46,7 +55,6 @@ import dev.hearth.ui.components.HSlider
 import dev.hearth.ui.components.HearthCard
 import dev.hearth.ui.components.HearthPager
 import dev.hearth.ui.components.IconButtonH
-import dev.hearth.ui.components.PageHeader
 import dev.hearth.ui.components.Segmented
 import dev.hearth.ui.components.Sheet
 import dev.hearth.ui.components.StatusPill
@@ -65,15 +73,10 @@ private enum class PinMode { EXIT, SET, RELEASE }
 @Composable
 fun TabletScreen(onRestart: () -> Unit, activity: Activity?) {
     var pin by remember { mutableStateOf<PinMode?>(null) }
-    val shell = LocalShell.current
-    val pager = androidx.compose.foundation.pager.rememberPagerState(shell.tabletPage) { 5 }
-    androidx.compose.runtime.LaunchedEffect(pager.currentPage) { shell.tabletPage = pager.currentPage }
-    androidx.compose.runtime.LaunchedEffect(shell.tabletPage) { if (pager.currentPage != shell.tabletPage) pager.scrollToPage(shell.tabletPage) }
     Box(Modifier.fillMaxSize()) {
         HearthPager(
-            state = pager,
-            labels = listOf(tr("Hiển thị", "Display"), tr("Kết nối", "Connections"), tr("Phòng & thiết bị", "Rooms & devices"), tr("PC & Blynk", "PC & Blynk"), tr("Bảo mật & sao lưu", "Security & backup")),
-            header = { ind -> PageHeader(tr("Cài đặt trên máy này", "Settings on this tablet"), tr("Tablet", "Tablet"), Modifier.padding(bottom = 18.dp)) { ind() } },
+            listOf(tr("Hiển thị", "Display"), tr("Kết nối", "Connections"), tr("Phòng và thiết bị", "Rooms and devices"), tr("PC và Blynk", "PC and Blynk"), tr("Bảo mật", "Security")),
+            state = rememberSectionPager(Section.TABLET, 5), prevLabel = tr("Trang trước", "Previous page"), nextLabel = tr("Trang sau", "Next page"),
         ) { p ->
             when (p) {
                 0 -> DisplayPage()
@@ -87,14 +90,18 @@ fun TabletScreen(onRestart: () -> Unit, activity: Activity?) {
     }
 }
 
+/** A setting with its control on the right, or on its own line below when [wide]. */
 @Composable
-private fun SettingRow(title: String, sub: String? = null, content: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = HearthType.Body)
-            sub?.let { Text(it, style = HearthType.Tiny) }
+private fun SettingRow(title: String, sub: String? = null, wide: Boolean = false, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = if (wide) 10.dp else 14.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = HearthType.Label)
+                sub?.let { Text(it, style = HearthType.Tiny) }
+            }
+            if (!wide) { Spacer(Modifier.width(14.dp)); content() }
         }
-        content()
+        if (wide) { Spacer(Modifier.height(10.dp)); content() }
     }
 }
 
@@ -102,41 +109,71 @@ private fun SettingRow(title: String, sub: String? = null, content: @Composable 
 private fun DisplayPage() {
     val g = LocalGraph.current
     val lang = LocalLang.current
+    val shell = LocalShell.current
     val cfg by g.config.config.state()
     val t = cfg.tablet
-    fun set(n: TabletSettings) = g.scope.launchUpdate(g) { it.copy(tablet = n) }
+    fun set(f: (TabletSettings) -> TabletSettings) = g.scope.launchUpdate(g) { it.copy(tablet = f(it.tablet)) }
+    fun bright(f: (BrightnessSchedule) -> BrightnessSchedule) = set { it.copy(brightness = f(it.brightness)) }
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(HearthDims.Gap)) {
         HearthCard(Modifier.weight(1f).fillMaxHeight()) {
-            CardHeader("sun-medium", tr("Độ sáng theo giờ", "Brightness by time"), HearthColors.Amber) { Toggle(t.brightness.enabled, { set(t.copy(brightness = t.brightness.copy(enabled = it))) }) }
-            Spacer(Modifier.height(10.dp))
             val b = t.brightness
+            CardHeader("sun-medium", tr("Độ sáng theo giờ", "Brightness by time")) { Toggle(b.enabled, { on -> bright { it.copy(enabled = on) } }, label = tr("Độ sáng theo giờ", "Brightness by time")) }
+            Spacer(Modifier.height(18.dp))
+            BrightnessDay(b)
+            Spacer(Modifier.height(22.dp))
             var day by remember(b.day) { mutableStateOf(b.day.toFloat()) }
             var eve by remember(b.evening) { mutableStateOf(b.evening.toFloat()) }
             var night by remember(b.night) { mutableStateOf(b.night.toFloat()) }
-            HSlider(day, { day = it }, label = tr("Ban ngày từ ${minuteLabel(b.dayStartMinute)}", "Day from ${minuteLabel(b.dayStartMinute)}"), icon = "sun", color = HearthColors.Amber, range = 5f..100f, onDone = { set(t.copy(brightness = b.copy(day = it.toInt()))) }, enabled = b.enabled)
+            HSlider(day, { day = it }, label = tr("Ban ngày, từ ${minuteLabel(b.dayStartMinute)}", "Day, from ${minuteLabel(b.dayStartMinute)}"), icon = "sun", color = HearthColors.Amber, range = 5f..100f, onDone = { v -> bright { it.copy(day = v.toInt()) } }, enabled = b.enabled)
             Spacer(Modifier.height(10.dp))
-            HSlider(eve, { eve = it }, label = tr("Buổi tối từ ${minuteLabel(b.eveningStartMinute)}", "Evening from ${minuteLabel(b.eveningStartMinute)}"), icon = "sunset", color = HearthColors.Amber, range = 5f..100f, onDone = { set(t.copy(brightness = b.copy(evening = it.toInt()))) }, enabled = b.enabled)
+            HSlider(eve, { eve = it }, label = tr("Buổi tối, từ ${minuteLabel(b.eveningStartMinute)}", "Evening, from ${minuteLabel(b.eveningStartMinute)}"), icon = "sunset", color = HearthColors.Amber, range = 5f..100f, onDone = { v -> bright { it.copy(evening = v.toInt()) } }, enabled = b.enabled)
             Spacer(Modifier.height(10.dp))
-            HSlider(night, { night = it }, label = tr("Ban đêm từ ${minuteLabel(b.nightStartMinute)}", "Night from ${minuteLabel(b.nightStartMinute)}"), icon = "moon", color = HearthColors.Sky, range = 1f..100f, onDone = { set(t.copy(brightness = b.copy(night = it.toInt()))) }, enabled = b.enabled)
+            HSlider(night, { night = it }, label = tr("Ban đêm, từ ${minuteLabel(b.nightStartMinute)}", "Night, from ${minuteLabel(b.nightStartMinute)}"), icon = "moon", color = HearthColors.Sky, range = 1f..100f, onDone = { v -> bright { it.copy(night = v.toInt()) } }, enabled = b.enabled)
             Spacer(Modifier.weight(1f))
-            Text(tr("Chỉnh tay ở thanh trên cùng sẽ giữ trong 1 giờ rồi quay về lịch.", "A manual change holds for 1 hour, then the schedule takes over."), style = HearthType.Tiny)
+            Divider()
+            val current by g.env.brightness.state()
+            var now by remember(current) { mutableStateOf((current ?: 70).toFloat()) }
+            Spacer(Modifier.height(16.dp))
+            HSlider(now, { now = it }, label = tr("Ngay bây giờ", "Right now"), icon = "sun-medium", color = HearthColors.Text, range = 5f..100f, onDone = { g.env.tabletControl.setBrightness(it.toInt()) })
+            Text(tr("Chỉnh tay giữ trong 1 giờ, sau đó về lại lịch.", "A manual change holds for 1 hour, then the schedule takes over."), style = HearthType.Tiny)
         }
         HearthCard(Modifier.weight(1f).fillMaxHeight()) {
-            CardHeader("moon", tr("Màn chờ và hiển thị", "Screensaver and display"))
-            Spacer(Modifier.height(6.dp))
-            SettingRow(tr("Bật màn chờ sau", "Screensaver after")) {
-                Segmented(listOf(0 to lang.t("Tắt", "Off"), 2 to "2′", 5 to "5′", 10 to "10′", 30 to "30′"), t.screensaverAfterMin, { set(t.copy(screensaverAfterMin = it)) })
+            CardHeader("tablet-smartphone", tr("Màn hình", "Screen")) { TextLink(tr("Xem màn hình chờ", "Preview rest screen"), { shell.resting = true }, icon = null) }
+            Spacer(Modifier.height(8.dp))
+            SettingRow(tr("Tự nghỉ sau khi không ai chạm", "Rest after nobody touches it"), wide = true) {
+                Segmented(listOf(0 to lang.t("Không", "Never"), 2 to lang.t("2 phút", "2 min"), 5 to lang.t("5 phút", "5 min"), 10 to lang.t("10 phút", "10 min"), 30 to lang.t("30 phút", "30 min")), t.screensaverAfterMin, { v -> set { it.copy(screensaverAfterMin = v) } }, Modifier.fillMaxWidth(), fill = true)
             }
-            SettingRow(tr("Giữ màn hình sáng khi sạc", "Stay awake while charging")) { Toggle(t.keepAwakeWhileCharging, { set(t.copy(keepAwakeWhileCharging = it)) }) }
-            SettingRow(tr("Ngôn ngữ", "Language")) { Segmented(listOf(Language.VI to "Tiếng Việt", Language.EN to "English"), t.language, { set(t.copy(language = it)) }) }
-            SettingRow(tr("Giờ 24h", "24-hour clock")) { Toggle(t.use24h, { set(t.copy(use24h = it)) }) }
-            SettingRow(tr("Giảm chuyển động", "Reduce motion")) { Toggle(t.reduceMotion, { set(t.copy(reduceMotion = it)) }) }
-            SettingRow(tr("Xem trước màn hình PC", "PC screen preview"), tr("Chỉ hiện khi agent trên PC cũng cho phép.", "Shows only when the PC agent allows it too.")) { Toggle(t.screenPreviewEnabled, { set(t.copy(screenPreviewEnabled = it)) }) }
-            SettingRow(tr("Kết nối lại", "Reconnect"), tr("“Nhẹ” đỡ tốn pin và lượt gọi Blynk.", "Gentle saves battery and Blynk messages.")) {
-                Segmented(listOf(ReconnectPolicy.GENTLE to lang.t("Nhẹ", "Gentle"), ReconnectPolicy.AGGRESSIVE to lang.t("Nhanh", "Fast")), t.reconnect, { set(t.copy(reconnect = it)) })
+            var dim by remember(t.screensaverDimPercent) { mutableStateOf(t.screensaverDimPercent.toFloat()) }
+            HSlider(dim, { dim = it }, label = tr("Độ sáng màn hình chờ", "Rest screen brightness"), color = HearthColors.Sky, range = 10f..100f, onDone = { v -> set { it.copy(screensaverDimPercent = v.toInt()) } })
+            SettingRow(tr("Luôn sáng khi cắm sạc", "Stay awake while charging")) { Toggle(t.keepAwakeWhileCharging, { v -> set { it.copy(keepAwakeWhileCharging = v) } }, label = tr("Luôn sáng khi cắm sạc", "Stay awake while charging")) }
+            SettingRow(tr("Giảm chuyển động", "Reduce motion")) { Toggle(t.reduceMotion, { v -> set { it.copy(reduceMotion = v) } }, label = tr("Giảm chuyển động", "Reduce motion")) }
+            SettingRow(tr("Đồng hồ 24 giờ", "24-hour clock")) { Toggle(t.use24h, { v -> set { it.copy(use24h = v) } }, label = tr("Đồng hồ 24 giờ", "24-hour clock")) }
+            SettingRow(tr("Cỡ giao diện", "Interface size")) { Segmented(listOf(UiSize.SMALL to lang.t("Nhỏ", "Small"), UiSize.NORMAL to lang.t("Vừa", "Medium"), UiSize.LARGE to lang.t("Lớn", "Large")), t.uiSize, { v -> set { it.copy(uiSize = v) } }) }
+            SettingRow(tr("Ngôn ngữ", "Language")) { Segmented(listOf(Language.VI to "Tiếng Việt", Language.EN to "English"), t.language, { v -> set { it.copy(language = v) } }) }
+            SettingRow(tr("Nối lại khi mất kết nối", "Reconnecting"), tr("Nhẹ đỡ tốn pin và lượt gọi Blynk", "Gentle saves battery and Blynk messages")) {
+                Segmented(listOf(ReconnectPolicy.GENTLE to lang.t("Nhẹ", "Gentle"), ReconnectPolicy.AGGRESSIVE to lang.t("Nhanh", "Fast")), t.reconnect, { v -> set { it.copy(reconnect = v) } })
             }
         }
     }
+}
+
+/** A whole day of screen brightness at a glance, with a marker for now. */
+@Composable
+private fun BrightnessDay(b: BrightnessSchedule) {
+    rememberNow(60_000)
+    val minute = java.time.LocalTime.now().let { it.hour * 60 + it.minute }
+    fun level(m: Int) = when { m >= b.nightStartMinute || m < b.dayStartMinute -> b.night; m >= b.eveningStartMinute -> b.evening; else -> b.day }
+    Canvas(Modifier.fillMaxWidth().height(150.dp).graphicsLayer { alpha = if (b.enabled) 1f else 0.4f }) {
+        val n = 48; val gap = 3.dp.toPx(); val w = (size.width - gap * (n - 1)) / n
+        for (i in 0 until n) {
+            val m = i * 30; val v = level(m)
+            val h = size.height * (0.1f + 0.9f * v / 100f)
+            val c = if (m >= b.nightStartMinute || m < b.dayStartMinute) HearthColors.Sky else HearthColors.Amber
+            val here = minute in m until m + 30
+            drawRoundRect(if (here) HearthColors.Text else c.copy(alpha = 0.25f + 0.45f * v / 100f), Offset(i * (w + gap), size.height - h), Size(w, h), CornerRadius(w / 2))
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) { listOf("00", "06", "12", "18", "24").forEach { Text(it, style = HearthType.Tiny) } }
 }
 
 /** Parsed `hearth://pair?h=..&t=..&p=..&c=..&s=..&n=..` from the agent's QR code. */
@@ -162,14 +199,16 @@ private fun ConnectionsPage() {
     val pc by g.pc.state.state()
     val c = cfg.connections
     val scope = rememberCoroutineScope()
-    var manualHost by remember { mutableStateOf("") }
-    var manualCode by remember { mutableStateOf("") }
-    var manualSha by remember { mutableStateOf("") }
+    val shell = LocalShell.current
+    val manualHost = shell.drafts["pair:host"].orEmpty()
+    val manualCode = shell.drafts["pair:code"].orEmpty()
+    val manualSha = shell.drafts["pair:sha"].orEmpty()
     fun pair(q: PairQr) {
         val host = (if (g.env.atHome.value) q.lanHost else q.tsHost) ?: q.lanHost ?: q.tsHost ?: return ui.say(lang.t("Mã QR thiếu địa chỉ", "The QR code has no address"), Tone.BAD)
         ui.run(lang.t("Đã ghép nối với ${q.name ?: "PC"}", "Paired with ${q.name ?: "PC"}")) {
             g.pc.pair(host, q.port, q.code, q.sha256, android.os.Build.MODEL ?: "Tablet").onSuccess {
-                g.config.update { x ->
+                listOf("pair:host", "pair:code", "pair:sha").forEach { shell.drafts.remove(it) }
+                g.saves.update { x ->
                     x.copy(connections = x.connections.copy(
                         agentLanHost = q.lanHost ?: x.connections.agentLanHost,
                         agentTailscaleHost = q.tsHost ?: x.connections.agentTailscaleHost,
@@ -183,33 +222,33 @@ private fun ConnectionsPage() {
         if (q != null) pair(q) else if (r.contents != null) ui.say(lang.t("Đây không phải mã ghép nối Hearth", "That isn't a Hearth pairing code"), Tone.WARN)
     }
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(HearthDims.Gap)) {
-        HearthCard(Modifier.weight(1f).fillMaxHeight()) {
+        HearthCard(Modifier.weight(1f)) {
             CardHeader("house", tr("Home Assistant", "Home Assistant")) { StatusPill(home.label(lang), home.tone()) }
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Spacer(Modifier.height(2.dp))
                 Field(tr("Địa chỉ (qua Tailscale)", "Address (over Tailscale)"), c.haUrl, { v -> g.scope.launchUpdate(g) { it.copy(connections = it.connections.copy(haUrl = v.trim())) } }, hint = "http://100.x.y.z:8123", mono = true, key = "ha")
                 SecretField(c.haToken.name, tr("Mã truy cập dài hạn", "Long-lived access token"))
-                Text(tr("Tạo mã trong HA: ảnh đại diện → Bảo mật → Mã truy cập dài hạn. Dán trực tiếp ở đây, đừng gửi qua chat.", "Create it in HA: profile → Security → Long-lived access tokens. Paste it here, never in a chat."), style = HearthType.Tiny)
+                Text(tr("Tạo mã trong HA: bấm ảnh đại diện, vào Bảo mật, chọn Mã truy cập dài hạn. Dán trực tiếp ở đây, đừng gửi qua chat.", "Create it in HA: open your profile, then Security, then Long-lived access tokens. Paste it here, never in a chat."), style = HearthType.Tiny)
                 Field(tr("Tên Wi-Fi ở nhà (cách nhau bằng dấu phẩy)", "Home Wi-Fi names (comma separated)"), c.homeSsids.joinToString(", "), { v -> g.scope.launchUpdate(g) { it.copy(connections = it.connections.copy(homeSsids = v.split(',').map { s -> s.trim() }.filter { s -> s.isNotEmpty() })) } }, hint = lang.t("Để trống: Wi-Fi nào cũng tính là ở nhà", "Empty: any Wi-Fi counts as home"), key = "ssid")
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Field(tr("Vĩ độ (thời tiết)", "Latitude (weather)"), c.latitude.toString(), { v -> v.toDoubleOrNull()?.let { d -> g.scope.launchUpdate(g) { it.copy(connections = it.connections.copy(latitude = d)) } } }, Modifier.weight(1f), number = true, key = "lat")
-                    Field(tr("Kinh độ", "Longitude"), c.longitude.toString(), { v -> v.toDoubleOrNull()?.let { d -> g.scope.launchUpdate(g) { it.copy(connections = it.connections.copy(longitude = d)) } } }, Modifier.weight(1f), number = true, key = "lon")
+                    Field(tr("Vĩ độ (thời tiết)", "Latitude (weather)"), c.latitude.toString(), { v -> coord(v, 90.0)?.let { d -> g.scope.launchUpdate(g) { it.copy(connections = it.connections.copy(latitude = d)) } } }, Modifier.weight(1f), number = true, key = "lat", error = { if (coord(it, 90.0) == null) lang.t("Chưa lưu. Nhập số, ví dụ 10.77", "Not saved. Enter a number, such as 10.77") else null })
+                    Field(tr("Kinh độ", "Longitude"), c.longitude.toString(), { v -> coord(v, 180.0)?.let { d -> g.scope.launchUpdate(g) { it.copy(connections = it.connections.copy(longitude = d)) } } }, Modifier.weight(1f), number = true, key = "lon", error = { if (coord(it, 180.0) == null) lang.t("Chưa lưu. Nhập số, ví dụ 106.7", "Not saved. Enter a number, such as 106.7") else null })
                 }
             }
         }
-        HearthCard(Modifier.weight(1f).fillMaxHeight()) {
+        HearthCard(Modifier.weight(1f)) {
             CardHeader("monitor", tr("Agent trên PC", "PC agent")) { StatusPill(pc.agent.label(lang), pc.agent.tone()) }
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Spacer(Modifier.height(2.dp))
-                if (c.agentCertSha256.isNotBlank()) Text(tr("Đã ghép nối · LAN ${c.agentLanHost.ifBlank { "—" }} · Tailscale ${c.agentTailscaleHost.ifBlank { "—" }}", "Paired · LAN ${c.agentLanHost.ifBlank { "—" }} · Tailscale ${c.agentTailscaleHost.ifBlank { "—" }}"), style = HearthType.Small)
+                if (c.agentCertSha256.isNotBlank()) Text(tr("Đã ghép nối. Mạng nhà ${c.agentLanHost.ifBlank { "–" }}, Tailscale ${c.agentTailscaleHost.ifBlank { "–" }}", "Paired. Home network ${c.agentLanHost.ifBlank { "–" }}, Tailscale ${c.agentTailscaleHost.ifBlank { "–" }}"), style = HearthType.Small)
                 HButton(tr("Quét mã QR trên PC", "Scan the QR on the PC"), {
                     scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(lang.t("Hướng camera vào mã QR trong cửa sổ Hearth Agent", "Point at the QR in the Hearth Agent window")).setBeepEnabled(false).setOrientationLocked(false))
                 }, icon = "qr-code")
                 Text(tr("Hoặc nhập tay (xem cửa sổ Hearth Agent):", "Or type it in (see the Hearth Agent window):"), style = HearthType.Small)
-                Field(tr("Địa chỉ PC", "PC address"), manualHost, { manualHost = it }, hint = "192.168.1.20", mono = true)
+                Field(tr("Địa chỉ PC", "PC address"), manualHost, { shell.draft("pair:host", it) }, hint = "192.168.1.20", mono = true)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Field(tr("Mã 6 số", "6-digit code"), manualCode, { manualCode = it }, Modifier.width(150.dp), number = true)
-                    Field(tr("Vân tay chứng chỉ (SHA-256)", "Certificate fingerprint (SHA-256)"), manualSha, { manualSha = it }, Modifier.weight(1f), mono = true)
+                    Field(tr("Mã 6 số", "6-digit code"), manualCode, { shell.draft("pair:code", it) }, Modifier.width(150.dp), number = true)
+                    Field(tr("Vân tay chứng chỉ (SHA-256)", "Certificate fingerprint (SHA-256)"), manualSha, { shell.draft("pair:sha", it) }, Modifier.weight(1f), mono = true)
                 }
                 HButton(tr("Ghép nối", "Pair"), {
                     val ts = manualHost.startsWith("100.") || manualHost.endsWith(".ts.net")
@@ -229,8 +268,8 @@ private fun PcPage() {
     val c = cfg.connections
     fun setPc(f: (dev.hearth.model.PcConfig) -> dev.hearth.model.PcConfig) = g.scope.launchUpdate(g) { it.copy(pc = f(it.pc)) }
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(HearthDims.Gap)) {
-        HearthCard(Modifier.weight(1f).fillMaxHeight()) {
-            CardHeader("zap", tr("Blynk (ESP8266 Wake on LAN)", "Blynk (ESP8266 Wake on LAN)"), HearthColors.Amber)
+        HearthCard(Modifier.weight(1f)) {
+            CardHeader("zap", tr("Blynk (ESP8266 Wake on LAN)", "Blynk (ESP8266 Wake on LAN)"))
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Spacer(Modifier.height(2.dp))
                 Field(tr("Máy chủ Blynk", "Blynk server"), c.blynkServer, { v -> g.scope.launchUpdate(g) { it.copy(connections = it.connections.copy(blynkServer = v.trim())) } }, mono = true, key = "bs")
@@ -239,12 +278,12 @@ private fun PcPage() {
                     Field(tr("Chân bật/tắt PC", "PC switch pin"), p.blynkPowerPin, { v -> setPc { it.copy(blynkPowerPin = v.trim()) } }, Modifier.weight(1f), hint = "V0", key = "bp")
                     Field(tr("Chân trạng thái mạng", "Network status pin"), p.blynkStatusPin.orEmpty(), { v -> setPc { it.copy(blynkStatusPin = v.trim().ifBlank { null }) } }, Modifier.weight(1f), hint = "V2", key = "bst")
                 }
-                SettingRow(tr("Đọc trạng thái mỗi", "Read state every"), tr("Gói Free có 30.000 lượt/tháng. 60 giây ≈ 43.000 lượt nếu chạy cả tháng, nên app chỉ đọc khi màn hình bật.", "Free has 30,000 messages a month; the app reads only while the screen is on.")) {
-                    Segmented(listOf(30 to "30s", 60 to "60s", 120 to "2′", 300 to "5′"), p.blynkPollSec, { v -> setPc { it.copy(blynkPollSec = v) } })
+                SettingRow(tr("Đọc trạng thái mỗi", "Read state every"), tr("Gói miễn phí có 30.000 lượt một tháng. Đọc mỗi 2 phút tốn khoảng 22.000 lượt.", "The free plan has 30,000 messages a month. Every 2 minutes uses about 22,000."), wide = true) {
+                    Segmented(listOf(30 to lang.t("30 giây", "30 s"), 60 to lang.t("1 phút", "1 min"), 120 to lang.t("2 phút", "2 min"), 300 to lang.t("5 phút", "5 min")), p.blynkPollSec, { v -> setPc { it.copy(blynkPollSec = v) } }, Modifier.fillMaxWidth(), fill = true)
                 }
             }
         }
-        HearthCard(Modifier.weight(1f).fillMaxHeight()) {
+        HearthCard(Modifier.weight(1f)) {
             CardHeader("monitor", tr("PC trong mạng nhà", "PC on the home network"))
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Spacer(Modifier.height(2.dp))
@@ -255,9 +294,9 @@ private fun PcPage() {
                 }
                 Field(tr("Ổ cắm đo điện của PC (entity HA, nếu có)", "PC's power plug (HA entity, optional)"), p.plugPowerEntity.orEmpty(), { v -> setPc { it.copy(plugPowerEntity = v.trim().ifBlank { null }) } }, hint = "sensor.pc_plug_power", mono = true, key = "plug")
                 SettingRow(tr("Chờ PC khởi động tối đa", "Wait for boot up to")) {
-                    Segmented(listOf(120 to "2′", 180 to "3′", 300 to "5′"), p.bootTimeoutSec, { v -> setPc { it.copy(bootTimeoutSec = v) } })
+                    Segmented(listOf(120 to lang.t("2 phút", "2 min"), 180 to lang.t("3 phút", "3 min"), 300 to lang.t("5 phút", "5 min")), p.bootTimeoutSec, { v -> setPc { it.copy(bootTimeoutSec = v) } })
                 }
-                Text(tr("Thứ tự đoán trạng thái PC: agent → Blynk V0 → ổ cắm đo điện → thử kết nối LAN.", "Power state comes from: agent → Blynk V0 → plug watts → LAN reachability."), style = HearthType.Tiny)
+                Text(tr("Thứ tự đoán trạng thái PC: agent, Blynk V0, ổ cắm đo điện, rồi thử kết nối mạng nhà.", "Power state comes from the agent, then Blynk V0, plug watts, and the home network."), style = HearthType.Tiny)
             }
         }
     }
@@ -289,8 +328,9 @@ private fun SecurityPage(onRestart: () -> Unit, activity: Activity?, askPin: (Pi
     }
     val owner = remember { Kiosk.isOwner(ctx) }
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(HearthDims.Gap)) {
-        HearthCard(Modifier.weight(1f).fillMaxHeight()) {
-            CardHeader("lock", tr("Chế độ kiosk", "Kiosk mode"), HearthColors.Mint) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(HearthDims.Gap)) {
+        HearthCard(Modifier.fillMaxWidth()) {
+            CardHeader("lock", tr("Chế độ kiosk", "Kiosk mode")) {
                 StatusPill(if (owner) tr("Đang khóa vào Hearth", "Locked to Hearth") else tr("Chưa bật", "Off"), if (owner) Tone.GOOD else Tone.NEUTRAL)
             }
             Spacer(Modifier.height(8.dp))
@@ -308,8 +348,9 @@ private fun SecurityPage(onRestart: () -> Unit, activity: Activity?, askPin: (Pi
                 Spacer(Modifier.height(8.dp))
                 HButton(tr("Gỡ kiosk hẳn (bỏ Device Owner)", "Remove kiosk (drop Device Owner)"), { askPin(PinMode.RELEASE) }, icon = "circle-x", style = ButtonStyle.DANGER, compact = true)
             }
-            Spacer(Modifier.weight(1f))
-            CardHeader("sparkles", tr("Chế độ demo", "Demo mode"), HearthColors.Sky) {
+        }
+        HearthCard(Modifier.fillMaxWidth()) {
+            CardHeader("sparkles", tr("Chế độ demo", "Demo mode")) {
                 Toggle(g.demo, { on ->
                     shell.ask(
                         if (on) lang.t("Chuyển sang dữ liệu mẫu?", "Switch to demo data?") else lang.t("Chuyển sang kết nối thật?", "Switch to real connections?"),
@@ -318,9 +359,10 @@ private fun SecurityPage(onRestart: () -> Unit, activity: Activity?, askPin: (Pi
                     ) { scope.launch { g.prefs.setDemoMode(on); onRestart() } }
                 })
             }
-            Text(tr("Cấu hình ở chế độ thật được lưu riêng, không lẫn với dữ liệu mẫu.", "Real mode keeps its own configuration, separate from the demo."), style = HearthType.Tiny)
+            Text(tr("Cấu hình ở chế độ thật được lưu riêng, không lẫn với dữ liệu mẫu.", "Real mode keeps its own configuration, separate from the demo."), style = HearthType.Small)
         }
-        HearthCard(Modifier.weight(1f).fillMaxHeight()) {
+        }
+        HearthCard(Modifier.weight(1f)) {
             CardHeader("download", tr("Sao lưu", "Backup"))
             Spacer(Modifier.height(8.dp))
             Text(tr("File JSON gồm phòng, thiết bị, cảnh, nút và bố cục. Khóa bí mật không bao giờ nằm trong file.", "A JSON file with rooms, devices, scenes, buttons and layout. Secrets are never in it."), style = HearthType.Small)
@@ -333,8 +375,8 @@ private fun SecurityPage(onRestart: () -> Unit, activity: Activity?, askPin: (Pi
             if (pv != null) {
                 Spacer(Modifier.height(14.dp))
                 pv.error?.let { StatusPill(it, Tone.BAD, icon = "circle-x") }
-                pv.config?.let { x -> Text(tr("${x.rooms.size} phòng · ${x.devices.size} thiết bị · ${x.scenes.size} cảnh · ${x.actions.size} nút", "${x.rooms.size} rooms · ${x.devices.size} devices · ${x.scenes.size} scenes · ${x.actions.size} buttons"), style = HearthType.Body) }
-                pv.issues.take(5).forEach { i -> Text((if (i.error) "✕ " else "! ") + i.message, style = HearthType.Small, color = if (i.error) HearthColors.Rose else HearthColors.Amber) }
+                pv.config?.let { x -> Text(tr("${x.rooms.size} phòng, ${x.devices.size} thiết bị, ${x.scenes.size} cảnh, ${x.actions.size} nút", "${x.rooms.size} rooms, ${x.devices.size} devices, ${x.scenes.size} scenes, ${x.actions.size} buttons"), style = HearthType.Body) }
+                pv.issues.take(5).forEach { i -> Text(i.message, style = HearthType.Small, color = if (i.error) HearthColors.Rose else HearthColors.Amber) }
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     HButton(tr("Thay cấu hình hiện tại", "Replace current config"), {
@@ -347,8 +389,8 @@ private fun SecurityPage(onRestart: () -> Unit, activity: Activity?, askPin: (Pi
                     HButton(tr("Hủy", "Cancel"), { preview = null }, style = ButtonStyle.GHOST, compact = true)
                 }
             }
-            Spacer(Modifier.weight(1f))
-            Text("Hearth 0.1.0 · ${if (g.demo) "demo" else lang.t("thật", "real")}", style = HearthType.Tiny)
+            Spacer(Modifier.height(18.dp))
+            Text("Hearth 0.1.0, " + if (g.demo) lang.t("dữ liệu mẫu", "demo data") else lang.t("kết nối thật", "real connections"), style = HearthType.Tiny)
         }
     }
 }
@@ -360,25 +402,30 @@ private fun BoxScope.PinSheet(mode: PinMode?, activity: Activity?, onClose: () -
     val ui = LocalUi.current
     val scope = rememberCoroutineScope()
     var entry by remember(mode) { mutableStateOf("") }
+    // Changing a PIN needs the current one first.
+    val hasPin by g.prefs.hasPin.collectAsStateWithLifecycle(true)
+    var verified by remember(mode) { mutableStateOf(false) }
+    val setting = mode == PinMode.SET && (verified || !hasPin)
     Sheet(mode != null, onClose, maxWidth = 460.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (mode == PinMode.SET) tr("Mã PIN mới (4–8 số)", "New PIN (4–8 digits)") else if (mode == PinMode.RELEASE) tr("Nhập PIN để gỡ kiosk hẳn", "Enter the PIN to remove kiosk") else tr("Nhập PIN để thoát kiosk", "Enter the PIN to leave kiosk"), style = HearthType.Title, modifier = Modifier.weight(1f))
-            IconButtonH("x", onClose, size = 42.dp)
+            Text(if (mode == PinMode.SET && !setting) tr("Nhập PIN hiện tại", "Enter the current PIN") else if (mode == PinMode.SET) tr("Mã PIN mới (4–8 số)", "New PIN (4–8 digits)") else if (mode == PinMode.RELEASE) tr("Nhập PIN để gỡ kiosk hẳn", "Enter the PIN to remove kiosk") else tr("Nhập PIN để thoát kiosk", "Enter the PIN to leave kiosk"), style = HearthType.Title, modifier = Modifier.weight(1f))
+            IconButtonH("x", onClose, bare = true, contentDescription = tr("Đóng", "Close"))
         }
         Spacer(Modifier.height(14.dp))
         Text(entry.map { '•' }.joinToString(" ").ifEmpty { " " }, style = HearthType.Big, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(14.dp))
-        listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("⌫", "0", "OK")).forEach { row ->
+        listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("Xóa", "0", "OK")).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 10.dp)) {
                 row.forEach { k ->
                     HButton(k, {
                         when (k) {
-                            "⌫" -> entry = entry.dropLast(1)
+                            "Xóa" -> entry = entry.dropLast(1)
                             "OK" -> scope.launch {
-                                if (mode == PinMode.SET) {
+                                if (setting) {
                                     if (entry.length in 4..8) { g.prefs.setPin(entry); ui.say(lang.t("Đã lưu PIN", "PIN saved"), Tone.GOOD); onClose() } else ui.say(lang.t("PIN cần 4 đến 8 số", "Use 4 to 8 digits"), Tone.WARN)
                                 } else {
                                     if (g.prefs.checkPin(entry)) {
+                                        if (mode == PinMode.SET) { verified = true; entry = ""; return@launch }
                                         runCatching { activity?.stopLockTask() }
                                         if (mode == PinMode.RELEASE) activity?.let { a -> Kiosk.release(a); ui.say(lang.t("Đã gỡ quyền Device Owner. Có thể gỡ app như bình thường.", "Device Owner removed. The app can be uninstalled normally."), Tone.GOOD) }
                                         onClose()
@@ -393,3 +440,6 @@ private fun BoxScope.PinSheet(mode: PinMode?, activity: Activity?, onClose: () -
         }
     }
 }
+
+/** Degrees, typed with a dot or a comma. */
+private fun coord(v: String, max: Double): Double? = v.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in -max..max }

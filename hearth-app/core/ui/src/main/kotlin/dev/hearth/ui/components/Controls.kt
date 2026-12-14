@@ -1,5 +1,27 @@
 package dev.hearth.ui.components
 
+import androidx.compose.ui.semantics.disabled
+import kotlinx.coroutines.delay
+import dev.hearth.ui.theme.HearthShapeTile
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import dev.hearth.ui.theme.HearthShapeSmall
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -31,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -56,23 +79,131 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
-fun Toggle(checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, color: Color = HearthColors.Mint, enabled: Boolean = true) {
+fun Toggle(checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, color: Color = HearthColors.Mint, enabled: Boolean = true, label: String? = null) {
     val reduce = LocalReduceMotion.current
     val track by animateColorAsState(if (checked) color else HearthColors.Card3, if (reduce) snap() else HearthMotion.fast(), label = "track")
-    val x by animateDpAsState(if (checked) 22.dp else 2.dp, if (reduce) snap() else HearthMotion.normal(), label = "thumb")
+    val x by animateDpAsState(if (checked) 25.dp else 3.dp, if (reduce) snap() else HearthMotion.normal(), label = "thumb")
     Box(
         modifier
-            .size(width = 48.dp, height = 28.dp)
-            .semantics { role = Role.Switch; stateDescription = if (checked) "on" else "off" }
-            .pressable(if (enabled) ({ onChange(!checked) }) else null, shape = CircleShape)
-            .clip(CircleShape).background(track),
+            .size(width = 52.dp, height = 30.dp)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .semantics { role = Role.Switch; toggleableState = ToggleableState(checked); if (label != null) contentDescription = label }
+            .pressable({ onChange(!checked) }, enabled = enabled, shape = CircleShape)
+            .clip(CircleShape).background(track).border(1.dp, if (checked) Color.Transparent else HearthColors.Border2, CircleShape),
     ) {
-        Box(Modifier.offset(x = x).align(Alignment.CenterStart).size(24.dp).clip(CircleShape).background(if (checked) HearthColors.Bg else HearthColors.Muted))
+        Box(Modifier.offset(x = x).align(Alignment.CenterStart).size(24.dp).clip(CircleShape).background(if (checked) HearthColors.OnMint else HearthColors.Muted))
+    }
+}
+
+/** A hand-sized dimmer: drag anywhere across it, or tap where you want it. Shows "off" as an empty pad. */
+@Composable
+fun LevelPad(
+    percent: Int,
+    on: Boolean,
+    label: String,
+    offText: String,
+    color: Color,
+    onDone: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    min: Int = 1,
+) {
+    val done by rememberUpdatedState(onDone)
+    var drag by remember { mutableFloatStateOf(Float.NaN) }
+    val frac = if (!drag.isNaN()) drag else if (on) percent / 100f else 0f
+    val shown = (frac * 100).roundToInt()
+    fun set(f: Float) = done((f * 100).roundToInt().coerceIn(min, 100))
+    Box(
+        modifier.fillMaxWidth().height(128.dp).clip(HearthShapeTile).background(HearthColors.Card2)
+            .semantics(mergeDescendants = true) {
+                contentDescription = label
+                progressBarRangeInfo = ProgressBarRangeInfo(shown.toFloat(), 0f..100f)
+                setProgress { v -> set(v / 100f); true }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { drag = (it.x / size.width).coerceIn(0f, 1f) },
+                    onDragEnd = { val v = drag; drag = Float.NaN; if (!v.isNaN()) set(v) },
+                    onDragCancel = { drag = Float.NaN },
+                ) { ch, _ -> ch.consume(); drag = (ch.position.x / size.width).coerceIn(0f, 1f) }
+            }
+            .pointerInput(Unit) { detectTapGestures { set(it.x / size.width) } }
+            .drawBehind {
+                if (frac <= 0f) return@drawBehind
+                val x = (size.width * frac).coerceAtLeast(14.dp.toPx())
+                drawRect(color.copy(alpha = 0.26f), size = Size(x, size.height))
+                val h = 44.dp.toPx(); val w = 4.dp.toPx()
+                drawRoundRect(color, Offset(x - 10.dp.toPx(), (size.height - h) / 2), Size(w, h), CornerRadius(w / 2))
+            }
+            .border(1.dp, HearthColors.Border2, HearthShapeTile),
+    ) {
+        Column(Modifier.align(Alignment.CenterStart).padding(start = 20.dp)) {
+            Text(if (frac <= 0f) offText else "$shown%", style = HearthType.Hero.copy(color = if (frac <= 0f) HearthColors.Muted else HearthColors.Text), maxLines = 1)
+            Text(label, style = HearthType.Small.copy(color = HearthColors.Text.copy(alpha = 0.75f)), maxLines = 1)
+        }
     }
 }
 
 /**
- * A wide slider with the value drawn inside the track. Drag or tap anywhere.
+ * A fan's own numbered speeds as rising bars. Tap a bar, or slide across them. One command goes out when the finger lifts.
+ */
+@Composable
+fun LevelBars(
+    level: Int,
+    count: Int,
+    on: Boolean,
+    label: String,
+    onPick: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    color: Color = HearthColors.Sky,
+    height: Dp = 64.dp,
+) {
+    val pick by rememberUpdatedState(onPick)
+    var drag by remember { mutableIntStateOf(0) }
+    val shown = if (drag > 0) drag else if (on) level else 0
+    Row(
+        modifier.fillMaxWidth()
+            .semantics(mergeDescendants = true) {
+                contentDescription = label
+                stateDescription = "$shown / $count"
+                progressBarRangeInfo = ProgressBarRangeInfo(shown.toFloat(), 0f..count.toFloat(), count - 1)
+                setProgress { v -> pick(v.roundToInt().coerceIn(1, count)); true }
+            }
+            .pointerInput(count) {
+                fun at(x: Float) = (x / size.width * count).toInt().coerceIn(0, count - 1) + 1
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    drag = at(down.position.x)
+                    while (true) {
+                        val e = awaitPointerEvent()
+                        val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!c.pressed) { if (!c.isConsumed) { c.consume(); pick(drag) }; break }
+                        drag = at(c.position.x)
+                        c.consume()
+                    }
+                    drag = 0
+                }
+            },
+        horizontalArrangement = Arrangement.spacedBy(if (count > 6) 6.dp else 10.dp),
+    ) {
+        for (i in 1..count) {
+            val lit = i <= shown
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.BottomCenter) {
+                    Box(
+                        Modifier.fillMaxWidth().height(height * (0.32f + 0.68f * i / count)).clip(RoundedCornerShape(10.dp))
+                            .background(if (lit) color.copy(alpha = 0.45f + 0.55f * i / count) else HearthColors.Card3),
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text("$i", style = HearthType.Tiny.copy(color = if (i == shown) HearthColors.Text else HearthColors.Muted, fontWeight = if (i == shown) FontWeight.SemiBold else FontWeight.Normal), maxLines = 1)
+            }
+        }
+    }
+}
+
+/**
+ * Label and value on top, the track below, so text never sits on the fill.
  * [onChange] fires while dragging, [onDone] once when the finger lifts, so a device gets one command.
  */
 @Composable
@@ -87,74 +218,106 @@ fun HSlider(
     format: (Float) -> String = { "${it.roundToInt()}%" },
     onDone: (Float) -> Unit = {},
     enabled: Boolean = true,
+    /** Paints the whole track instead of filling it, for colour temperature. */
+    track: List<Color>? = null,
 ) {
     val change by rememberUpdatedState(onChange)
     val done by rememberUpdatedState(onDone)
     var drag by remember { mutableFloatStateOf(Float.NaN) }
     val shown = if (drag.isNaN()) value else drag
-    val frac = ((shown - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
-    BoxWithConstraints(
-        modifier.fillMaxWidth().height(HearthDims.Touch + 4.dp).clip(RoundedCornerShape(14.dp)).background(HearthColors.Card3)
-            .then(
-                if (!enabled) Modifier else Modifier
-                    .pointerInput(range) {
-                        fun at(x: Float) = range.start + (x / size.width).coerceIn(0f, 1f) * (range.endInclusive - range.start)
-                        detectHorizontalDragGestures(
-                            onDragStart = { drag = at(it.x); change(drag) },
-                            onDragEnd = { val v = drag; drag = Float.NaN; if (!v.isNaN()) done(v) },
-                            onDragCancel = { drag = Float.NaN },
-                        ) { ch, _ -> drag = at(ch.position.x); change(drag) }
-                    }
-                    .pointerInput(range) {
-                        detectTapGestures { o ->
-                            val v = range.start + (o.x / size.width).coerceIn(0f, 1f) * (range.endInclusive - range.start)
-                            change(v); done(v)
+    val span = range.endInclusive - range.start
+    val frac = ((shown - range.start) / span).coerceIn(0f, 1f)
+    Column(modifier.fillMaxWidth().graphicsLayer { alpha = if (enabled) 1f else 0.45f }) {
+        if (label != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) { HIcon(icon, tint = HearthColors.Muted, size = 16.dp); Spacer(Modifier.width(8.dp)) }
+            Text(label, style = HearthType.Small, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(format(shown), style = HearthType.Label, maxLines = 1)
+        }
+        Canvas(
+            Modifier.fillMaxWidth().height(if (label != null) 40.dp else HearthDims.Touch)
+                .semantics {
+                    if (label != null) contentDescription = label
+                    stateDescription = format(shown)
+                    progressBarRangeInfo = ProgressBarRangeInfo(shown.coerceIn(range), range)
+                    if (enabled) setProgress { v -> val n = v.coerceIn(range); change(n); done(n); true }
+                }
+                .then(
+                    if (!enabled) Modifier else Modifier
+                        .pointerInput(range) {
+                            fun at(x: Float) = range.start + ((x - 12.dp.toPx()) / (size.width - 24.dp.toPx())).coerceIn(0f, 1f) * span
+                            detectHorizontalDragGestures(
+                                onDragStart = { drag = at(it.x); change(drag) },
+                                onDragEnd = { val v = drag; drag = Float.NaN; if (!v.isNaN()) done(v) },
+                                onDragCancel = { drag = Float.NaN },
+                            ) { ch, _ -> drag = at(ch.position.x); change(drag) }
                         }
-                    },
-            ),
-    ) {
-        Box(Modifier.fillMaxHeight().width(maxWidth * frac).background(color.copy(alpha = if (enabled) 0.9f else 0.35f)))
-        Row(Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            val onFill = frac > 0.18f
-            if (icon != null) { HIcon(icon, tint = if (onFill) HearthColors.Bg else HearthColors.Text, size = 18.dp); Spacer(Modifier.width(10.dp)) }
-            if (label != null) Text(label, style = HearthType.Label.copy(color = if (frac > 0.4f) HearthColors.Bg else HearthColors.Text), maxLines = 1)
-            Spacer(Modifier.weight(1f))
-            Text(format(shown), style = HearthType.Label.copy(color = if (frac > 0.92f) HearthColors.Bg else HearthColors.Text))
+                        .pointerInput(range) {
+                            detectTapGestures { o ->
+                                val v = range.start + ((o.x - 12.dp.toPx()) / (size.width - 24.dp.toPx())).coerceIn(0f, 1f) * span
+                                change(v); done(v)
+                            }
+                        },
+                ),
+        ) {
+            val h = 8.dp.toPx(); val r = 12.dp.toPx(); val cy = size.height / 2
+            val x = r + (size.width - 2 * r) * frac
+            val corner = CornerRadius(h / 2)
+            if (track != null) drawRoundRect(Brush.horizontalGradient(track), Offset(0f, cy - h / 2), Size(size.width, h), corner)
+            else {
+                drawRoundRect(HearthColors.Card3, Offset(0f, cy - h / 2), Size(size.width, h), corner)
+                drawRoundRect(color, Offset(0f, cy - h / 2), Size(x, h), corner)
+            }
+            drawCircle(HearthColors.Card, r, Offset(x, cy))
+            drawCircle(HearthColors.Text, r - 3.dp.toPx(), Offset(x, cy))
         }
     }
 }
 
-/** A row of choices where exactly one is picked. */
+/** A row of choices where exactly one is picked. Sizes to its labels; [fill] shares the full width instead. */
 @Composable
-fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier, fill: Boolean = false) {
     Row(
-        modifier.clip(RoundedCornerShape(14.dp)).background(HearthColors.Card2).border(1.dp, HearthColors.Border, RoundedCornerShape(14.dp)).padding(4.dp),
+        modifier.clip(HearthShapeSmall).background(HearthColors.Bg.copy(alpha = 0.55f)).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         options.forEach { (key, text) ->
             val on = key == selected
             Box(
-                Modifier.weight(1f).height(40.dp).pressable({ onSelect(key) }, shape = RoundedCornerShape(11.dp))
+                (if (fill) Modifier.weight(1f) else Modifier).height(40.dp)
+                    .semantics { role = Role.RadioButton; this.selected = on }
+                    .pressable({ onSelect(key) }, shape = RoundedCornerShape(11.dp))
                     .clip(RoundedCornerShape(11.dp)).background(if (on) HearthColors.Card3 else Color.Transparent)
-                    .semantics { role = Role.Tab },
+                    .padding(horizontal = if (fill) 4.dp else 12.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text(text, style = HearthType.Label.copy(color = if (on) HearthColors.Text else HearthColors.Muted, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium), maxLines = 1) }
+            ) { Text(text, style = HearthType.TileLabel.copy(color = if (on) HearthColors.Text else HearthColors.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
 }
 
 @Composable
-fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, icon: String? = null, color: Color = HearthColors.Mint) {
+fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, icon: String? = null, enabled: Boolean = true) {
     Row(
-        modifier.height(38.dp).pressable(onClick, shape = CircleShape).clip(CircleShape)
-            .background(if (selected) color.copy(alpha = 0.16f) else HearthColors.Card2)
-            .border(1.dp, if (selected) color.copy(alpha = 0.5f) else HearthColors.Border, CircleShape)
-            .padding(horizontal = 14.dp),
+        modifier.semantics { this.selected = selected }.graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .height(40.dp).pressable(onClick, enabled = enabled, shape = CircleShape).clip(CircleShape)
+            .background(if (selected) HearthColors.Mint.copy(alpha = 0.14f) else HearthColors.Card2)
+            .border(1.dp, if (selected) HearthColors.Mint.copy(alpha = 0.4f) else Color.Transparent, CircleShape)
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) { HIcon(icon, tint = if (selected) color else HearthColors.Muted, size = 16.dp); Spacer(Modifier.width(6.dp)) }
-        Text(text, style = HearthType.Tiny.copy(color = if (selected) color else HearthColors.Text, fontWeight = FontWeight.SemiBold), maxLines = 1)
+        if (icon != null) { HIcon(icon, tint = if (selected) HearthColors.Mint else HearthColors.Muted, size = 16.dp); if (text.isNotEmpty()) Spacer(Modifier.width(8.dp)) }
+        if (text.isNotEmpty()) Text(text, style = HearthType.Small.copy(color = if (selected) HearthColors.Mint else HearthColors.Text, fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+/** A colour to pick, for light swatches and button tints. */
+@Composable
+fun Swatch(color: Color, selected: Boolean, onClick: () -> Unit, name: String, modifier: Modifier = Modifier, size: Dp = 40.dp) {
+    Box(
+        modifier.size(size).semantics { contentDescription = name; this.selected = selected }
+            .pressable(onClick, shape = CircleShape)
+            .border(2.dp, if (selected) HearthColors.Text else Color.Transparent, CircleShape)
+            .padding(5.dp).clip(CircleShape).background(color),
+    )
 }
 
 /**
@@ -170,34 +333,49 @@ fun HoldButton(
     color: Color = HearthColors.Rose,
     holdMs: Int = 1000,
     hint: String? = null,
+    enabled: Boolean = true,
+    /** Called when the finger lifts too early, to explain that this one needs a hold. */
+    onShortPress: () -> Unit = {},
+    /** What a screen reader's double tap does, since it can't hold. Risky buttons must ask here instead of acting. */
+    onAccessibilityClick: () -> Unit = onConfirm,
 ) {
     val scope = rememberCoroutineScope()
     val progress = remember { Animatable(0f) }
     val confirm by rememberUpdatedState(onConfirm)
-    val shape = RoundedCornerShape(14.dp)
+    val short by rememberUpdatedState(onShortPress)
+    val spoken by rememberUpdatedState(onAccessibilityClick)
+    val shape = HearthShapeSmall
     BoxWithConstraints(
-        modifier.height(HearthDims.Touch).clip(shape).background(color.copy(alpha = 0.12f)).border(1.dp, color.copy(alpha = 0.35f), shape)
-            .semantics { role = Role.Button }
-            .pointerInput(holdMs) {
-                awaitEachGesture {
-                    awaitFirstDown()
+        modifier.height(HearthDims.Touch).clip(shape).background(HearthColors.Card3).border(1.dp, if (progress.value > 0f) color.copy(alpha = 0.6f) else Color.Transparent, shape)
+            .semantics(mergeDescendants = true) { role = Role.Button; if (enabled) onClick { spoken(); true } else disabled() }
+            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .pointerInput(holdMs, enabled) {
+                if (enabled) awaitEachGesture {
+                    // Consumed, so a card behind the button never counts this as a tap of its own.
+                    awaitFirstDown().consume()
+                    val fill = scope.launch { progress.snapTo(0f); progress.animateTo(1f, tween(holdMs, easing = LinearEasing)) }
+                    // Timed by the clock, never by the animation: with animations removed the fill ends at once.
                     val job = scope.launch {
-                        progress.snapTo(0f)
-                        progress.animateTo(1f, tween(holdMs, easing = LinearEasing))
+                        delay(holdMs.toLong())
                         confirm()
+                        fill.cancel()
                         progress.snapTo(0f)
                     }
-                    waitForUpOrCancellation()
-                    if (progress.value < 1f) {
+                    waitForUpOrCancellation()?.consume()
+                    fill.cancel()
+                    if (job.isActive) {
                         job.cancel()
+                        short()
                         scope.launch { progress.animateTo(0f, tween(150)) }
                     }
                 }
             },
         contentAlignment = Alignment.Center,
     ) {
+        // An empty track along the bottom says "hold me" before anyone touches it.
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp).background(color.copy(alpha = 0.28f)))
         Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().width(maxWidth * progress.value).background(color.copy(alpha = 0.35f)))
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp)) {
             if (icon != null) { HIcon(icon, tint = color, size = 18.dp); Spacer(Modifier.width(8.dp)) }
             Text(if (progress.value > 0f && hint != null) hint else text, style = HearthType.Label.copy(color = color), maxLines = 1)
         }

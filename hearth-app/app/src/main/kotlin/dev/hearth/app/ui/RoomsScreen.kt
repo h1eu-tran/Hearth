@@ -1,30 +1,16 @@
 package dev.hearth.app.ui
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,250 +19,445 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.hearth.domain.HomeRepository
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import dev.hearth.domain.DeviceWords
+import dev.hearth.model.ControlKind
+import dev.hearth.model.ReadingKind
 import dev.hearth.model.Device
 import dev.hearth.model.DeviceCommand
 import dev.hearth.model.DeviceState
 import dev.hearth.model.DeviceType
-import dev.hearth.ui.components.ButtonStyle
-import dev.hearth.ui.components.Chip
-import dev.hearth.ui.components.HButton
-import dev.hearth.ui.components.HSlider
-import dev.hearth.ui.components.HearthPager
-import dev.hearth.ui.components.IconBadge
-import dev.hearth.ui.components.IconButtonH
-import dev.hearth.ui.components.PageHeader
-import dev.hearth.ui.components.Sheet
-import dev.hearth.ui.components.Stat
-import dev.hearth.ui.components.StatusPill
-import dev.hearth.ui.components.Tile
-import dev.hearth.ui.components.Toggle
-import dev.hearth.ui.components.Tone
-import dev.hearth.ui.components.Unreachable
-import dev.hearth.ui.components.pressable
+import dev.hearth.model.HearthConfig
+import dev.hearth.model.Link
+import dev.hearth.model.Room
+import dev.hearth.model.Scene
+import dev.hearth.model.Step
+import dev.hearth.ui.components.*
 import dev.hearth.ui.icons.HIcon
 import dev.hearth.ui.theme.HearthColors
 import dev.hearth.ui.theme.HearthDims
+import dev.hearth.ui.theme.HearthShapeTile
 import dev.hearth.ui.theme.HearthType
-import kotlinx.coroutines.delay
+
+private const val PER_PAGE = 9
+
+/** One page per room. A room with more than nine devices continues on another page. */
+private fun roomPages(cfg: HearthConfig): List<Pair<Room, List<Device>>> =
+    cfg.rooms.flatMap { r -> cfg.devicesIn(r.id).chunked(PER_PAGE).ifEmpty { listOf(emptyList()) }.map { r to it } }
+
+/** Opens the Rooms section at one room. */
+fun ShellState.openRoom(cfg: HearthConfig, roomId: String) {
+    roomPage = roomId
+    open(Section.ROOMS, roomPages(cfg).indexOfFirst { it.first.id == roomId }.coerceAtLeast(0))
+}
 
 @Composable
 fun RoomsScreen() {
     val g = LocalGraph.current
     val shell = LocalShell.current
-    val lang = LocalLang.current
     val cfg by g.config.config.state()
-    val link by g.home.link.state()
-    val rooms = cfg.rooms
-    if (rooms.isEmpty()) {
+    val pages = roomPages(cfg)
+    if (pages.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Unreachable(tr("Chưa có phòng nào", "No rooms yet"), tr("Thêm phòng và thiết bị ở Tablet → Phòng & thiết bị.", "Add rooms and devices in Tablet → Rooms & devices."), tr("Tạo phòng", "Create a room"), { shell.openRoomEditor() }, icon = "sofa")
+            Unreachable(tr("Chưa có phòng nào", "No rooms yet"), tr("Tạo phòng rồi thêm đèn, quạt, điều hòa từ Home Assistant.", "Create a room, then add lights, fans and ACs from Home Assistant."), tr("Tạo phòng", "Create a room"), { shell.openRoomEditor() }, icon = "sofa", actionIcon = "plus")
         }
         return
     }
-    val start = rooms.indexOfFirst { it.id == shell.roomPage }.coerceAtLeast(0)
-    val state = rememberPagerState(start) { rooms.size }
-    LaunchedEffect(state.currentPage) { shell.roomPage = rooms.getOrNull(state.currentPage)?.id }
+    val state = rememberSectionPager(Section.ROOMS, pages.size)
+    LaunchedEffect(state.settledPage) { shell.roomPage = pages.getOrNull(state.settledPage)?.first?.id }
+    val labels = pages.mapIndexed { i, (r, _) ->
+        val n = pages.take(i).count { it.first.id == r.id }
+        if (n == 0) r.name else "${r.name} ${n + 1}"
+    }
     HearthPager(
-        rooms.map { it.name }, state = state,
-        header = { ind ->
-            PageHeader(tr("Phòng · Home Assistant ${link.label(lang).lowercase()}", "Rooms · Home Assistant ${link.label(lang).lowercase()}"), rooms.getOrNull(state.currentPage)?.name.orEmpty(), Modifier.padding(bottom = 18.dp)) {
-                if (rooms.size > 1) ind()
-                RoomAllOff(rooms.getOrNull(state.currentPage)?.id)
-                HButton(tr("Sửa phòng", "Edit rooms"), { shell.roomPage = rooms.getOrNull(state.currentPage)?.id; shell.openRoomEditor() }, icon = "pencil", compact = true, style = ButtonStyle.GHOST)
-            }
-        },
-    ) { p -> RoomPage(rooms[p].id) }
+        labels, state = state, prevLabel = tr("Phòng trước", "Previous room"), nextLabel = tr("Phòng sau", "Next room"),
+        end = { if (pages.size <= 6) HButton(tr("Sửa phòng", "Edit rooms"), { shell.openRoomEditor() }, icon = "pencil", compact = true, style = ButtonStyle.GHOST) },
+    ) { p -> pages.getOrNull(p)?.let { (r, list) -> RoomPage(r, list) } }
 }
 
 @Composable
-private fun RoomAllOff(roomId: String?) {
+private fun RoomPage(room: Room, list: List<Device>) {
     val g = LocalGraph.current
-    val ui = LocalUi.current
-    val lang = LocalLang.current
-    val cfg by g.config.config.state()
-    val devices by g.home.devices.state()
-    val onDevices = cfg.devicesIn(roomId ?: return).filter { isToggleable(it.type) && devices[it.id]?.on == true }
-    if (onDevices.isNotEmpty()) HButton(tr("Tắt hết", "All off"), {
-        ui.run(lang.t("Đã tắt ${onDevices.size} thiết bị", "Turned off ${onDevices.size}")) {
-            onDevices.map { g.home.send(it.id, DeviceCommand.Power(false)) }.firstOrNull { it.isFailure } ?: Result.success(Unit)
-        }
-    }, icon = "power", compact = true, style = ButtonStyle.GHOST)
-}
-
-@Composable
-private fun RoomPage(roomId: String) {
-    val g = LocalGraph.current
-    val cfg by g.config.config.state()
     val shell = LocalShell.current
-    val list = cfg.devicesIn(roomId)
+    val cfg by g.config.config.state()
     if (list.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Unreachable(tr("Phòng này chưa có thiết bị", "No devices in this room yet"), tr("Thêm đèn, quạt, điều hòa… từ Home Assistant.", "Add lights, fans, ACs and more from Home Assistant."), tr("Thêm thiết bị", "Add devices"), { shell.roomPage = roomId; shell.openRoomEditor() }, icon = "layout-grid")
+            Unreachable(tr("${room.name} chưa có thiết bị", "No devices in ${room.name} yet"), tr("Chọn từ những thứ Home Assistant đã biết.", "Pick from what Home Assistant already knows."), tr("Thêm thiết bị", "Add devices"), { shell.roomPage = room.id; shell.openRoomEditor() }, icon = room.icon, actionIcon = "plus")
         }
         return
     }
-    LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(HearthDims.Gap), verticalArrangement = Arrangement.spacedBy(HearthDims.Gap)) {
-        items(list, key = { it.id }) { d -> DeviceTile(d, Modifier.height(168.dp)) }
+    var selected by remember(room.id) { mutableStateOf(list.first().id) }
+    val device = list.firstOrNull { it.id == selected } ?: list.first()
+    val ids = cfg.devicesIn(room.id).map { it.id }.toSet()
+    val scenes = cfg.scenes.filter { s -> s.steps.any { it is Step.DeviceSet && it.deviceId in ids } }
+    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            RoomHeader(room)
+            Spacer(Modifier.height(20.dp))
+            FitGrid(list, Modifier.weight(1f).fillMaxWidth(), 150.dp, 104.dp, 140.dp, maxCols = if (list.size <= 6) 2 else 3, gap = HearthDims.TileGap, all = true) { d, tm ->
+                DeviceCell(d, tm, selected = d.id == device.id, onSelect = { selected = d.id })
+            }
+            if (scenes.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                Text(tr("Cảnh dùng phòng này", "Scenes using this room"), style = HearthType.Small)
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    scenes.take(3).forEach { s -> HButton(s.name, { g.scenes.run(s) }, Modifier.weight(1f, fill = false), icon = s.icon) }
+                }
+            }
+        }
+        HearthCard(Modifier.weight(1.12f).fillMaxHeight(), padding = PaddingValues(28.dp)) { DevicePanel(device, onClose = null) }
     }
 }
 
 @Composable
-fun DeviceTile(d: Device, modifier: Modifier = Modifier) {
+private fun RoomHeader(room: Room) {
     val g = LocalGraph.current
     val ui = LocalUi.current
-    val shell = LocalShell.current
     val lang = LocalLang.current
+    val cfg by g.config.config.state()
     val devices by g.home.devices.state()
-    val s = devices[d.id]
-    val toggle = isToggleable(d.type)
-    Tile(
-        d.type.icon(), d.name, deviceSub(d.type, s, lang), modifier,
-        on = s?.on == true || (d.type == DeviceType.CAMERA && s?.available == true),
-        glow = glowFor(s), unavailable = s?.available == false,
-        onClick = {
-            if (toggle && s?.available != false) ui.run { g.home.send(d.id, DeviceCommand.Toggle) } else shell.deviceSheet = d.id
-        },
-        onLongClick = { shell.deviceSheet = d.id },
-        trailing = if (toggle) ({ IconButtonH("sliders-horizontal", { shell.deviceSheet = d.id }, size = 36.dp, tint = HearthColors.Muted) }) else null,
-    )
+    val link by g.home.link.state()
+    val usable = cfg.devicesIn(room.id).filter { isToggleable(it.type) && devices[it.id]?.available != false }
+    val lights = usable.filter { it.type == DeviceType.LIGHT || it.type == DeviceType.STRIP }
+    val on = usable.filter { devices[it.id]?.on == true }
+    fun switch(list: List<Device>, to: Boolean, text: String) {
+        val change = list.filter { (devices[it.id]?.on == true) != to }
+        ui.run(text, undo = { setAll(g.home, change, !to) }) { setAll(g.home, change, to) }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(room.name, style = HearthType.Big, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val air = cfg.devicesIn(room.id).mapNotNull { devices[it.id] }.firstOrNull { it.available && it.currentTempC != null }
+            Text(
+                listOfNotNull(air?.currentTempC?.let { "${num(it, lang)}°" }, air?.humidity?.let { tr("ẩm $it%", "$it% humidity") }).joinToString("") { "$it, " } +
+                if (link != Link.CONNECTED) "Home Assistant: ${link.label(lang).lowercase()}" else if (on.isEmpty()) tr("đang tắt hết", "everything is off") else tr("${on.size} đang bật", "${on.size} on"),
+                style = HearthType.Small,
+            )
+        }
+        if (lights.size > 1) {
+            val lit = lights.any { devices[it.id]?.on == true }
+            HButton(if (lit) tr("Tắt đèn", "Lights off") else tr("Bật đèn", "Lights on"), { switch(lights, !lit, if (lit) lang.t("Đã tắt đèn ${room.name}", "${room.name} lights off") else lang.t("Đã bật đèn ${room.name}", "${room.name} lights on")) }, icon = "lightbulb", compact = true)
+        }
+        if (on.isNotEmpty()) HButton(tr("Tắt hết", "All off"), { switch(on, false, lang.t("Đã tắt ${on.size} thiết bị", "${on.size} devices off")) }, icon = "power", compact = true)
+    }
 }
 
-private val swatches = listOf(0xFFB36B, 0xFFE4B5, 0xFFFFFF, 0x93B8FF, 0x8EE6B5, 0xC79BFF, 0xFF8F8F, 0xF2C98A)
+/** Switches several devices and reports the first failure, if any. */
+private suspend fun setAll(home: HomeRepository, list: List<Device>, on: Boolean): Result<Unit> =
+    list.map { home.send(it.id, DeviceCommand.Power(on)) }.firstOrNull { it.isFailure } ?: Result.success(Unit)
 
-/** Full controls for one device, chosen by its type. */
+/** Full controls for one device over any page, opened with a press and hold. */
 @Composable
 fun BoxScope.DeviceSheet(deviceId: String?, onClose: () -> Unit) {
     val g = LocalGraph.current
+    val cfg by g.config.config.state()
+    var last by remember { mutableStateOf<String?>(null) }
+    if (deviceId != null) last = deviceId
+    val d = last?.let { cfg.device(it) }
+    Sheet(deviceId != null && d != null, onClose, maxWidth = 640.dp) {
+        if (d != null) Column(Modifier.height(if (d.type == DeviceType.CAMERA) 480.dp else 600.dp)) { DevicePanel(d, onClose) }
+    }
+}
+
+private val whites = listOf(2700, 4000, 5500)
+private val swatches = listOf(
+    Triple(0xFFB36B, "Cam ấm", "Warm orange"), Triple(0xFF7A59, "San hô", "Coral"), Triple(0xFF8F8F, "Hồng", "Rose"), Triple(0xC79BFF, "Tím", "Violet"),
+    Triple(0x93B8FF, "Xanh dương", "Blue"), Triple(0x7FE3E0, "Xanh ngọc", "Teal"), Triple(0x8EE6B5, "Xanh lá", "Green"), Triple(0xF2C98A, "Vàng", "Yellow"),
+)
+
+/** Every control for one device. Beside the grid in Rooms, and in a sheet everywhere else. */
+@Composable
+fun ColumnScope.DevicePanel(d: Device, onClose: (() -> Unit)?) {
+    val g = LocalGraph.current
     val ui = LocalUi.current
     val lang = LocalLang.current
     val cfg by g.config.config.state()
     val devices by g.home.devices.state()
-    val d = deviceId?.let { cfg.device(it) }
-    val s = d?.let { devices[it.id] }
-    Sheet(d != null, onClose, maxWidth = 760.dp) {
-        if (d == null) return@Sheet
-        fun send(c: DeviceCommand) = ui.run { g.home.send(d.id, c) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconBadge(d.type.icon(), if (s?.on == true) glowFor(s) else HearthColors.Sky, 48.dp, filled = s?.on == true)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(d.name, style = HearthType.Title)
-                Text(listOfNotNull(cfg.room(d.roomId)?.name, deviceSub(d.type, s, lang)).joinToString(" · "), style = HearthType.Small)
-            }
-            if (isToggleable(d.type)) Toggle(s?.on == true, { send(DeviceCommand.Power(it)) }, enabled = s?.available != false)
-            Spacer(Modifier.width(10.dp))
-            IconButtonH("x", onClose, size = 42.dp)
+    val s = devices[d.id]
+    val gone = s?.available == false
+    val on = s?.on == true && !gone
+    val tint = deviceTint(d.type, s)
+    fun send(c: DeviceCommand) { ui.run { g.home.send(d.id, c) } }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconBadge(d.icon(), if (on) tint else null, 48.dp)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(d.name, style = HearthType.Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(3.dp))
+            Text(if (onClose != null) listOfNotNull(cfg.room(d.roomId)?.name, deviceSub(d.type, s, lang)).joinToString(", ") else deviceSub(d.type, s, lang), style = HearthType.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Spacer(Modifier.height(18.dp))
-        if (s?.available == false) {
-            StatusPill(tr("Thiết bị không phản hồi. Kiểm tra nguồn điện và app Smart Life/Mi Home.", "The device isn't responding. Check its power and the Smart Life or Mi Home app."), Tone.BAD, icon = "wifi-off")
-            Spacer(Modifier.height(12.dp))
+        if (isToggleable(d.type)) PowerDot(on, d.name, tint ?: HearthColors.Mint, enabled = !gone) { send(DeviceCommand.Power(it)) }
+        if (onClose != null) { Spacer(Modifier.width(8.dp)); IconButtonH("x", onClose, bare = true, tint = HearthColors.Muted, contentDescription = tr("Đóng", "Close")) }
+    }
+    Spacer(Modifier.height(22.dp))
+    if (gone && d.type != DeviceType.CAMERA) {
+        Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Unreachable(tr("Không liên lạc được", "Can't reach it"), tr("Kiểm tra nguồn điện, rồi mở app Smart Life hoặc Mi Home xem thiết bị còn online không.", "Check its power, then see whether it's online in the Smart Life or Mi Home app."), tr("Thử lại", "Retry"), { ui.run { g.home.refresh(); Result.success(Unit) } })
         }
-        when (d.type) {
-            DeviceType.LIGHT, DeviceType.STRIP -> LightControls(s, ::send)
-            DeviceType.FAN, DeviceType.PURIFIER -> FanControls(d, s, ::send)
-            DeviceType.CLIMATE -> ClimateControls(s, ::send)
-            DeviceType.SCENE_BUTTON -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (d.buttons.isEmpty()) Text(tr("Chưa có nút nào. Thêm cảnh IR trong Home Assistant rồi gán vào thiết bị này.", "No buttons yet. Add IR scenes in Home Assistant and attach them here."), style = HearthType.Small)
-                d.buttons.forEach { b -> HButton(b.label, { send(DeviceCommand.Press(b.label)) }, Modifier.weight(1f), icon = "radio") }
-            }
-            DeviceType.PLUG -> Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                Stat(s?.powerW?.let { "${it.toInt()} W" } ?: "—", tr("Công suất", "Power"))
-                Stat(if (s?.on == true) tr("Bật", "On") else tr("Tắt", "Off"), tr("Trạng thái", "State"))
-            }
-            DeviceType.CAMERA -> CameraView(d, s)
-            DeviceType.SENSOR -> Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                Stat(s?.currentTempC?.let { "%.1f°".format(it) } ?: "—", tr("Nhiệt độ", "Temperature"))
-                Stat(s?.humidity?.let { "$it%" } ?: "—", tr("Độ ẩm", "Humidity"))
-            }
+        return
+    }
+    // A wall switch that HA lists as a light only turns on and off.
+    val plain = d.type == DeviceType.PLUG || (d.type == DeviceType.LIGHT && s?.dimmable == false)
+    when {
+        plain -> PowerPad(d, s, on, tint ?: HearthColors.Mint, ::send)
+        d.type == DeviceType.LIGHT || d.type == DeviceType.STRIP -> LightControls(d, s, ::send)
+        (d.type == DeviceType.FAN || d.type == DeviceType.PURIFIER) && s != null -> FanControls(d, s, ::send)
+        d.type == DeviceType.CLIMATE -> ClimateControls(s, ::send)
+        d.type == DeviceType.SCENE_BUTTON -> IrButtons(d, s, ::send)
+        d.type == DeviceType.CAMERA -> CameraView(d, s)
+        else -> Row(horizontalArrangement = Arrangement.spacedBy(36.dp)) {
+            s?.currentTempC?.let { Stat("${num(it, lang)}°", tr("Nhiệt độ", "Temperature"), style = HearthType.Hero) }
+            s?.humidity?.let { Stat("$it", tr("Độ ẩm", "Humidity"), unit = "%", style = HearthType.Hero) }
+            s?.pm25?.let { Stat("$it", "PM2.5", unit = "µg/m³", style = HearthType.Hero) }
+            val other = s?.mode.takeIf { s?.currentTempC == null && s?.humidity == null && s?.pm25 == null }
+            if (other != null) Stat(other, d.name, style = HearthType.Hero)
+            else if (s?.currentTempC == null && s?.humidity == null && s?.pm25 == null) Text(tr("Cảm biến chưa gửi số liệu nào.", "The sensor hasn't sent anything yet."), style = HearthType.Small)
         }
-        Spacer(Modifier.height(10.dp))
+    }
+    Spacer(Modifier.weight(1f))
+    Divider()
+    val saving by g.saves.state.state()
+    var flipped by remember(d.id) { mutableStateOf(false) }
+    Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(tr("Hiện ở trang chủ", "Show on Home"), style = HearthType.Label)
+            Spacer(Modifier.height(2.dp))
+            if (flipped) SaveMark(saving) else Text(tr("Tự động lưu", "Saves by itself"), style = HearthType.Tiny)
+        }
+        Toggle(d.favourite, { f -> flipped = true; g.scope.launchUpdate(g) { c -> c.copy(devices = c.devices.map { if (it.id == d.id) it.copy(favourite = f) else it }) } }, label = tr("Hiện ở trang chủ", "Show on Home"))
     }
 }
 
+/** A big target for things that only turn on and off. */
 @Composable
-private fun LightControls(s: DeviceState?, send: (DeviceCommand) -> Unit) {
-    var b by remember(s?.brightness) { mutableStateOf((s?.brightness ?: 0).toFloat()) }
-    HSlider(b, { b = it }, icon = "sun-medium", label = tr("Độ sáng", "Brightness"), color = HearthColors.Amber, range = 1f..100f, onDone = { send(DeviceCommand.Brightness(it.toInt())) })
-    Spacer(Modifier.height(12.dp))
-    var k by remember(s?.colorTempK) { mutableStateOf((s?.colorTempK ?: 4000).toFloat()) }
-    HSlider(k, { k = it }, icon = "thermometer", label = tr("Nhiệt độ màu", "Colour temperature"), color = Color(0xFFF4E3C3), range = 2700f..6500f, format = { "${it.toInt()}K" }, onDone = { send(DeviceCommand.ColorTemp(it.toInt())) })
-    Spacer(Modifier.height(14.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        swatches.forEach { rgb ->
-            val sel = s?.colorRgb == rgb
-            Box(
-                Modifier.size(44.dp).pressable({ send(DeviceCommand.Color(rgb)) }, shape = CircleShape).clip(CircleShape)
-                    .background(Color(0xFF000000.toInt() or rgb)).border(if (sel) 3.dp else 1.dp, if (sel) HearthColors.Text else HearthColors.Border2, CircleShape),
-            )
-        }
-    }
-    if (s != null && s.effects.isNotEmpty()) {
-        Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            s.effects.take(6).forEach { e -> Chip(e, s.effect == e, { send(DeviceCommand.Effect(e)) }, icon = "sparkles") }
-        }
-    }
-}
-
-@Composable
-private fun FanControls(d: Device, s: DeviceState?, send: (DeviceCommand) -> Unit) {
-    var sp by remember(s?.speed) { mutableStateOf((s?.speed ?: 0).toFloat()) }
-    HSlider(sp, { sp = it }, icon = "fan", label = tr("Tốc độ", "Speed"), color = HearthColors.Sky, onDone = { send(DeviceCommand.Speed(it.toInt())) })
-    if (s != null && s.modes.isNotEmpty()) {
-        Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { s.modes.take(6).forEach { m -> Chip(m, s.mode == m, { send(DeviceCommand.Mode(m)) }) } }
-    }
-    if (d.type == DeviceType.PURIFIER || s?.pm25 != null || s?.humidity != null) {
+private fun PowerPad(d: Device, s: DeviceState?, on: Boolean, tint: Color, send: (DeviceCommand) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().height(220.dp).pressable({ send(DeviceCommand.Power(!on)) }, shape = HearthShapeTile).clip(HearthShapeTile)
+            .background(HearthColors.Card2).border(1.dp, if (on) tint.copy(alpha = 0.35f) else HearthColors.Border2, HearthShapeTile),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        IconBadge("power", if (on) tint else null, 76.dp, active = on)
         Spacer(Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-            s?.pm25?.let { Stat("$it", "PM2.5 µg/m³", color = if (it > 35) HearthColors.Amber else HearthColors.Mint) }
-            s?.humidity?.let { Stat("$it%", tr("Độ ẩm", "Humidity")) }
-            s?.currentTempC?.let { Stat("%.0f°".format(it), tr("Nhiệt độ", "Temperature")) }
+        Text(if (on) tr("Đang bật", "On") else tr("Đang tắt", "Off"), style = HearthType.Title)
+        Text(if (on) tr("Chạm để tắt", "Tap to turn off") else tr("Chạm để bật", "Tap to turn on"), style = HearthType.Small)
+    }
+    if (d.type == DeviceType.PLUG && s?.powerW != null) {
+        Spacer(Modifier.height(20.dp))
+        Stat("${s.powerW!!.toInt()}", tr("Điện đang dùng", "Power draw"), unit = "W")
+    }
+}
+
+/** A small heading over a group of controls. */
+@Composable
+private fun Group(text: String) = Text(text, style = HearthType.Small, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
+
+@Composable
+private fun LightControls(d: Device, s: DeviceState?, send: (DeviceCommand) -> Unit) {
+    LevelPad(s?.brightness ?: 100, s?.on == true, tr("Độ sáng, kéo ngang để chỉnh", "Brightness, drag to change"), tr("Đang tắt", "Off"), deviceTint(d.type, s) ?: HearthColors.Amber, { send(DeviceCommand.Brightness(it)) })
+    if (s?.hasWhite != false) Spacer(Modifier.height(14.dp))
+    var k by remember(d.id, s?.colorTempK) { mutableStateOf((s?.colorTempK ?: 4000).toFloat()) }
+    if (s?.hasWhite != false) HSlider(k, { k = it }, label = tr("Ánh sáng trắng", "White light"), icon = "thermometer", range = 2700f..6500f, track = listOf(Color(0xFFFFB56B), Color(0xFFFFF1DC), Color(0xFFC9DDFF)),
+        format = { "${it.toInt()} K" }, onDone = { send(DeviceCommand.ColorTemp(it.toInt())) })
+    if (s?.hasColor != false) Group(tr("Màu", "Colour"))
+    if (s?.hasColor != false) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        swatches.forEach { (rgb, vi, en) -> Swatch(Color(0xFF000000.toInt() or rgb), s?.colorRgb == rgb, { send(DeviceCommand.Color(rgb)) }, tr(vi, en)) }
+    }
+    if (d.type == DeviceType.STRIP && s != null && s.effects.isNotEmpty()) {
+        Group(tr("Hiệu ứng", "Effect"))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            s.effects.take(9).forEach { e -> Chip(e, s.effect == e, { send(DeviceCommand.Effect(e)) }) }
         }
+    } else if (s?.hasWhite != false) {
+        Group(tr("Chọn nhanh", "Quick picks"))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(tr("Ấm", "Warm"), tr("Tự nhiên", "Neutral"), tr("Tập trung", "Focus")).forEachIndexed { i, n ->
+                Chip(n, s?.on == true && s.colorRgb == null && s.colorTempK == whites[i], { send(DeviceCommand.ColorTemp(whites[i])) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.FanControls(d: Device, s: DeviceState, send: (DeviceCommand) -> Unit) {
+    val air = d.type == DeviceType.PURIFIER
+    // A purifier has more settings than fit under its readings, so they get a page of their own.
+    val split = s.controls.size > 4
+    var more by remember(d.id) { mutableStateOf(false) }
+    if (split) {
+        Segmented(listOf(false to tr("Điều khiển", "Controls"), true to tr("Cài đặt và lõi lọc", "Settings and filter")), more, { more = it }, Modifier.fillMaxWidth(), fill = true)
+        Spacer(Modifier.height(22.dp))
+    }
+    if (split && more) {
+        ExtraControls(s, send)
+        FilterLife(s)
+        return
+    }
+    if (air && (s.pm25 != null || s.readings.isNotEmpty())) {
+        AirSummary(s, 132.dp)
+        Spacer(Modifier.height(20.dp))
+    }
+    FanSpeed(s, if (air) 44.dp else 84.dp, send)
+    ModeChips(s, send)
+    if (s.oscillating != null || (!split && s.controls.isNotEmpty())) {
+        Spacer(Modifier.height(18.dp))
+        ExtraControls(if (split) s.copy(controls = emptyList()) else s, send)
+    }
+    if (!split) FilterLife(s)
+}
+
+/** Everything else on the device: swing, lamp, lock, screen. Switches are tiles, choices and amounts get a full line. */
+@Composable
+private fun ExtraControls(s: DeviceState, send: (DeviceCommand) -> Unit) {
+    val lang = LocalLang.current
+    val switches = s.controls.filter { it.kind == ControlKind.SWITCH || it.kind == ControlKind.LIGHT || it.kind == ControlKind.BUTTON }
+    val cells: List<@Composable (Modifier) -> Unit> = buildList {
+        s.oscillating?.let { sw -> add { m -> SwitchCell("move-horizontal", tr("Đảo gió ngang", "Swing"), sw, HearthColors.Sky, m) { send(DeviceCommand.Oscillate(it)) } } }
+        switches.forEach { c ->
+            val light = c.kind == ControlKind.LIGHT
+            add { m ->
+                SwitchCell(DeviceWords.controlIcon(c.name, light), DeviceWords.control(c.name, lang, light), if (c.kind == ControlKind.BUTTON) null else c.on, if (light) HearthColors.Amber else HearthColors.Sky, m, c.available) {
+                    send(DeviceCommand.Control(c.entityId, if (c.kind == ControlKind.BUTTON) "press" else if (it) "on" else "off", c.name))
+                }
+            }
+        }
+    }
+    cells.chunked(2).forEach { row ->
+        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            row.forEach { it(Modifier.weight(1f)) }
+            if (row.size == 1) Spacer(Modifier.weight(1f))
+        }
+    }
+    s.controls.filter { it.kind == ControlKind.SELECT && it.options.isNotEmpty() }.forEach { c ->
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(DeviceWords.control(c.name, lang), Modifier.weight(1f), style = HearthType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.width(12.dp))
+            if (c.options.size <= 4) Segmented(c.options.map { it to DeviceWords.option(it, lang) }, c.value.orEmpty(), { send(DeviceCommand.Control(c.entityId, it, c.name)) })
+            else HButton(c.value?.let { DeviceWords.option(it, lang) } ?: "–", { send(DeviceCommand.Control(c.entityId, c.options[(c.options.indexOf(c.value) + 1) % c.options.size], c.name)) }, icon = "refresh-cw", compact = true)
+        }
+    }
+    s.controls.filter { it.kind == ControlKind.NUMBER }.forEach { c ->
+        val now = c.value?.toDoubleOrNull()?.toFloat() ?: c.min.toFloat()
+        var v by remember(c.entityId, now) { mutableStateOf(now) }
+        // If the device never takes the new value, go back to the one it has.
+        LaunchedEffect(v, now) { if (v != now) { delay(5_000); v = now } }
+        fun snap(x: Float): Double = (c.min + Math.round((x - c.min) / c.step) * c.step).coerceIn(c.min, c.max)
+        Spacer(Modifier.height(14.dp))
+        HSlider(v, { v = it }, label = DeviceWords.control(c.name, lang), icon = DeviceWords.controlIcon(c.name), color = HearthColors.Sky, range = c.min.toFloat()..c.max.toFloat(), enabled = c.available,
+            format = { num(snap(it), lang) + (c.unit?.let { u -> " $u" } ?: " / ${num(c.max, lang)}") }, onDone = { x -> send(DeviceCommand.Control(c.entityId, snap(x).let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() }, c.name)) })
+    }
+}
+
+/** A switch as a tile with its name. [on] is null for a plain button. */
+@Composable
+private fun SwitchCell(icon: String, name: String, on: Boolean?, tint: Color, modifier: Modifier, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    val lit = on == true
+    Row(
+        modifier.height(60.dp)
+            .semantics(mergeDescendants = true) { if (on != null) { role = Role.Switch; toggleableState = ToggleableState(on) } else role = Role.Button }
+            .pressable({ onChange(!lit) }, enabled = enabled, shape = HearthShapeTile).clip(HearthShapeTile)
+            .background(if (lit) tint.copy(alpha = 0.14f) else HearthColors.Card2).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        HIcon(icon, tint = if (lit) tint else HearthColors.Muted, size = 20.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(name, style = HearthType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (on != null) Text(if (!enabled) tr("Không phản hồi", "Unavailable") else if (on) tr("Bật", "On") else tr("Tắt", "Off"), style = HearthType.Tiny)
+        }
+    }
+}
+
+@Composable
+private fun FilterLife(s: DeviceState) {
+    val lang = LocalLang.current
+    val life = s.reading(ReadingKind.FILTER_LIFE)?.number
+    val days = s.reading(ReadingKind.FILTER_DAYS)?.number?.toInt()
+    val fault = s.reading(ReadingKind.FAULT)?.value?.takeIf { it.trim().lowercase() !in setOf("no faults", "no fault", "none", "normal", "ok", "0") }
+    if (life != null || days != null) {
+        Spacer(Modifier.height(20.dp))
+        Row(Modifier.fillMaxWidth()) {
+            Text(tr("Lõi lọc", "Filter"), Modifier.weight(1f), style = HearthType.Label)
+            Text(listOfNotNull(life?.let { "${num(it, lang)}%" }, days?.let { tr("còn $it ngày", "$it days left") }).joinToString(", "), style = HearthType.Small)
+        }
+        if (life != null) Spacer(Modifier.height(10.dp))
+        if (life != null) Meter((life / 100).toFloat(), color = if (life <= 10) HearthColors.Rose else if (life <= 25) HearthColors.Amber else HearthColors.Mint)
+    }
+    if (fault != null) {
+        Spacer(Modifier.height(14.dp))
+        StatusPill(tr("Máy báo lỗi: $fault", "Fault: $fault"), Tone.BAD, icon = "triangle-alert")
+    }
+}
+
+@Composable
+private fun ModeChips(s: DeviceState?, send: (DeviceCommand) -> Unit) {
+    if (s == null || s.modes.isEmpty()) return
+    val lang = LocalLang.current
+    Group(tr("Chế độ", "Mode"))
+    if (s.modes.size <= 4) ModeBar(s, send, Modifier.fillMaxWidth())
+    else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        s.modes.take(12).forEach { m -> Chip(DeviceWords.mode(m, lang), s.on && s.mode == m, { send(DeviceCommand.Mode(m)) }) }
     }
 }
 
 @Composable
 private fun ClimateControls(s: DeviceState?, send: (DeviceCommand) -> Unit) {
     val target = s?.targetTempC ?: 26.0
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-        IconButtonH("minus", { send(DeviceCommand.Temperature(target - 1)) }, size = 56.dp)
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("%.0f°".format(target), style = HearthType.Display)
-            Text(tr("Mục tiêu", "Target"), style = HearthType.Tiny)
+    Row(Modifier.fillMaxWidth().clip(HearthShapeTile).background(HearthColors.Card2).padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButtonH("minus", { send(DeviceCommand.Temperature((target - 1).coerceAtLeast(16.0))) }, size = 60.dp, contentDescription = tr("Giảm 1 độ", "1 degree cooler"))
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("${num(target, LocalLang.current)}°", style = HearthType.Hero.copy(fontSize = HearthType.Hero.fontSize * 1.3f, lineHeight = HearthType.Hero.lineHeight * 1.3f))
+            Text(if (s?.on == true) tr("Đang làm mát tới", "Cooling to") else tr("Sẽ đặt khi bật", "Set when it turns on"), style = HearthType.Small)
         }
-        IconButtonH("plus", { send(DeviceCommand.Temperature(target + 1)) }, size = 56.dp)
-        Spacer(Modifier.width(18.dp))
-        s?.currentTempC?.let { Stat("%.0f°".format(it), tr("Trong phòng", "Room")) }
-        s?.humidity?.let { Stat("$it%", tr("Độ ẩm", "Humidity")) }
+        IconButtonH("plus", { send(DeviceCommand.Temperature((target + 1).coerceAtMost(30.0))) }, size = 60.dp, contentDescription = tr("Tăng 1 độ", "1 degree warmer"))
     }
-    if (s != null && s.modes.isNotEmpty()) {
-        Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { s.modes.take(6).forEach { m -> Chip(m, s.mode == m, { send(DeviceCommand.Mode(m)) }) } }
+    Spacer(Modifier.height(18.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+        s?.currentTempC?.let { Stat("${num(it, LocalLang.current)}°", tr("Trong phòng", "In the room")) }
+        s?.humidity?.let { Stat("$it", tr("Độ ẩm", "Humidity"), unit = "%") }
+    }
+    ModeChips(s, send)
+    if (s != null && s.controls.isNotEmpty()) {
+        Spacer(Modifier.height(18.dp))
+        val scroll = rememberScrollState()
+        Column(Modifier.fillMaxWidth().heightIn(max = 150.dp).fadeEnd(scroll).verticalScroll(scroll)) { ExtraControls(s, send) }
+    }
+}
+
+private fun buttonIcon(label: String): String = label.lowercase().let { if ("hẹn" in it || "timer" in it) "timer" else if (it == "bật" || it == "tắt" || it == "on" || it == "off") "power" else "radio" }
+
+@Composable
+private fun IrButtons(d: Device, s: DeviceState?, send: (DeviceCommand) -> Unit) {
+    if (d.buttons.isEmpty()) { Text(tr("Chưa có nút nào. Tạo cảnh hồng ngoại trong Home Assistant rồi gán vào thiết bị này.", "No buttons yet. Create infrared scenes in Home Assistant and attach them here."), style = HearthType.Small); return }
+    Text(tr("Mỗi nút phát một lệnh hồng ngoại. Thiết bị không báo lại trạng thái. ", "Each button sends an infrared command. The device doesn't report back. ") + (s?.mode?.let { tr("Lệnh gần nhất: $it.", "Last sent: $it.") } ?: tr("Chưa gửi lệnh nào.", "Nothing sent yet.")), style = HearthType.Small)
+    Spacer(Modifier.height(16.dp))
+    d.buttons.chunked(2).forEach { row ->
+        Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            row.forEach { b -> RowTile(buttonIcon(b.label), b.label, Modifier.weight(1f).height(64.dp), selected = s?.mode == b.label, tint = if (s?.mode == b.label) HearthColors.Sky else null) { send(DeviceCommand.Press(b.label)) } }
+            if (row.size == 1) Spacer(Modifier.weight(1f))
+        }
     }
 }
 
 @Composable
 private fun CameraView(d: Device, s: DeviceState?) {
-    val g = LocalGraph.current
-    val snap by g.snapshot.state()
-    var img by remember { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(d.id, snap) {
-        val f = snap ?: return@LaunchedEffect
-        while (true) { f(d.id)?.let { b -> BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() }?.let { img = it }; delay(3_000) }
-    }
-    Box(Modifier.fillMaxWidth().height(340.dp).clip(RoundedCornerShape(16.dp)).background(HearthColors.Card2), contentAlignment = Alignment.Center) {
-        val bm = img
-        if (bm != null) Image(bm, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            HIcon("cctv", tint = HearthColors.Faint, size = 40.dp)
-            Text(if (g.demo) tr("Ảnh camera hiện ở chế độ thật", "The live image shows in real mode") else tr("Đang tải ảnh…", "Loading…"), style = HearthType.Small)
+    val img = rememberSnapshot(d.id, 3_000)
+    Box(Modifier.fillMaxWidth().height(260.dp).clip(HearthShapeTile).background(HearthColors.Card2), contentAlignment = Alignment.Center) {
+        if (img != null) Image(img, d.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            HIcon("cctv", tint = HearthColors.Faint, size = 36.dp)
+            Spacer(Modifier.height(10.dp))
+            Text(cameraHint(s?.available != false), style = HearthType.Small, textAlign = TextAlign.Center)
         }
-        if (s?.personDetected == true) Box(Modifier.align(Alignment.TopStart).padding(14.dp)) { StatusPill(tr("Phát hiện người", "Person detected"), Tone.WARN, icon = "scan-face") }
+        if (s?.personDetected == true) StatusPill(tr("Có người", "Person"), Tone.WARN, Modifier.align(Alignment.TopStart).padding(12.dp), icon = "scan-face")
     }
 }

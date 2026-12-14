@@ -10,6 +10,7 @@ import dev.hearth.integrations.pc.WolSender
 import dev.hearth.model.ActionAuth
 import dev.hearth.model.CustomAction
 import dev.hearth.model.DeviceCommand
+import dev.hearth.model.FanLevels
 import dev.hearth.model.ReconnectPolicy
 import dev.hearth.model.SecretRef
 import io.ktor.client.HttpClient
@@ -41,9 +42,18 @@ class IntegrationsTest {
         val lamp = cfg.config.value.device("desk_lamp")!!
         val (svc, data) = repo.serviceFor(lamp, "light", "light.desk_lamp", DeviceCommand.Brightness(40))
         assertEquals("light.turn_on", svc); assertEquals("40", data["brightness_pct"].toString())
-        val ac = cfg.config.value.device("living_ac")!!
-        val (svc2, data2) = repo.serviceFor(ac, "scene", "scene.ac_living", DeviceCommand.Press("Tắt"))
-        assertEquals("scene.turn_on", svc2); assertTrue(data2.toString().contains("scene.ac_living_off"))
+        val ac = cfg.config.value.device("bedroom_ac")!!
+        val (svc2, data2) = repo.serviceFor(ac, "scene", "scene.ac_on", DeviceCommand.Press("Tắt"))
+        assertEquals("scene.turn_on", svc2); assertTrue(data2.toString().contains("scene.ac_off"))
+        val fan = cfg.config.value.device("bedroom_fan")!!
+        val (svc3, data3) = repo.serviceFor(fan, "fan", "fan.f", FanLevels.speed(3, 8))
+        assertEquals("fan.set_percentage", svc3); assertEquals("37", data3["percentage"].toString())
+        val (svc4, data4) = repo.serviceFor(fan, "fan", "fan.f", DeviceCommand.Oscillate(true))
+        assertEquals("fan.oscillate", svc4); assertEquals("true", data4["oscillating"].toString())
+        val (svc5, data5) = repo.serviceFor(fan, "fan", "fan.f", DeviceCommand.Control("select.screen", "Dim"))
+        assertEquals("select.select_option", svc5); assertEquals("\"Dim\"", data5["option"].toString())
+        assertEquals("light.turn_off", repo.serviceFor(fan, "fan", "fan.f", DeviceCommand.Control("light.fan", "off")).first)
+        assertEquals("number.set_value", repo.serviceFor(fan, "fan", "fan.f", DeviceCommand.Control("number.favorite", "11")).first)
     }
 
     @Test

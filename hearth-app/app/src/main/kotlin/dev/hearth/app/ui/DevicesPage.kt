@@ -1,8 +1,12 @@
 package dev.hearth.app.ui
 
+import dev.hearth.ui.theme.HearthShapeTile
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -81,7 +85,6 @@ internal fun DevicesPage() {
     var edit by remember { mutableStateOf<RoomEdit?>(null) }
     var editName by remember { mutableStateOf("") }
     var editIcon by remember { mutableStateOf("sofa") }
-    var moving by remember { mutableStateOf<String?>(null) }
     var candidates by remember { mutableStateOf<List<HaEntity>?>(null) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -102,9 +105,9 @@ internal fun DevicesPage() {
             RoomEdit.New -> {
                 val n = editName; val i = editIcon
                 val id = RoomOps.add(cfg, n, i).second
-                if (id != null) { g.scope.launchUpdate(g) { RoomOps.add(it, n, i).first }; roomId = id; edit = null }
+                if (id != null) { ui.save(g, lang.t("Đã tạo phòng “${n.trim()}”", "“${n.trim()}” created")) { RoomOps.add(it, n, i).first }; roomId = id; edit = null }
             }
-            is RoomEdit.Change -> { val n = editName; val i = editIcon; g.scope.launchUpdate(g) { RoomOps.edit(it, e.id, n, i) }; edit = null }
+            is RoomEdit.Change -> { val n = editName; val i = editIcon; ui.save(g, lang.t("Đã lưu phòng “${n.trim()}”", "“${n.trim()}” saved")) { RoomOps.edit(it, e.id, n, i) }; edit = null }
             null -> Unit
         }
     }
@@ -125,8 +128,8 @@ internal fun DevicesPage() {
 
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(HearthDims.Gap)) {
         // Rooms: list, order, rename, icon, delete.
-        HearthCard(Modifier.weight(0.9f).fillMaxHeight()) {
-            CardHeader("house", tr("Phòng (${cfg.rooms.size})", "Rooms (${cfg.rooms.size})"), HearthColors.Mint) {
+        HearthCard(Modifier.weight(0.9f)) {
+            CardHeader("house", tr("Phòng (${cfg.rooms.size})", "Rooms (${cfg.rooms.size})")) {
                 HButton(tr("Phòng mới", "New room"), { startNew() }, icon = "plus", compact = true)
             }
             Spacer(Modifier.height(10.dp))
@@ -137,12 +140,15 @@ internal fun DevicesPage() {
                     Field(tr("Tên phòng", "Room name"), editName, { editName = it }, Modifier.fillMaxWidth(), hint = lang.t("Phòng khách", "Living room"))
                     Spacer(Modifier.height(8.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(RoomOps.icons) { ic -> IconButtonH(ic, { editIcon = ic }, size = 40.dp, tint = if (ic == editIcon) HearthColors.Mint else HearthColors.Muted, contentDescription = ic) }
+                        items(RoomOps.icons) { ic -> IconButtonH(ic, { editIcon = ic }, bare = true, tint = if (ic == editIcon) HearthColors.Mint else HearthColors.Muted, contentDescription = ic) }
                     }
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HButton(tr("Lưu", "Save"), { saveEdit() }, icon = "check", enabled = editName.isNotBlank(), compact = true, style = ButtonStyle.PRIMARY)
-                        HButton(tr("Hủy", "Cancel"), { edit = null }, compact = true, style = ButtonStyle.GHOST)
+                        val was = (edit as? RoomEdit.Change)?.let { e -> cfg.room(e.id) }
+                        val changed = was == null || was.name != editName.trim() || was.icon != editIcon
+                        HButton(tr("Lưu", "Save"), { saveEdit() }, icon = "check", enabled = editName.isNotBlank() && changed, compact = true, style = ButtonStyle.PRIMARY)
+                        HButton(if (changed && was != null) tr("Bỏ", "Discard") else tr("Hủy", "Cancel"), { edit = null }, compact = true, style = ButtonStyle.GHOST)
+                        if (changed) Text(tr("Chưa lưu", "Not saved"), Modifier.align(Alignment.CenterVertically), style = HearthType.Tiny.copy(color = HearthColors.Amber), maxLines = 1)
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -150,98 +156,88 @@ internal fun DevicesPage() {
             if (cfg.rooms.isEmpty()) {
                 Text(tr("Chưa có phòng nào. Bấm “Phòng mới” để tạo, rồi thêm thiết bị từ Home Assistant.", "No rooms yet. Tap New room, then add devices from Home Assistant."), style = HearthType.Small)
             }
-            LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 itemsIndexed(cfg.rooms, key = { _, r -> r.id }) { i, r ->
                     val sel = r.id == room?.id
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (sel) HearthColors.Mint.copy(alpha = 0.12f) else HearthColors.Card2)
-                            .pressable({ roomId = r.id; moving = null }, shape = RoundedCornerShape(14.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Column(
+                        Modifier.fillMaxWidth().pressable({ roomId = r.id }, shape = HearthShapeTile).clip(HearthShapeTile).background(if (sel) HearthColors.Card3 else HearthColors.Card2)
+                            .border(1.dp, if (sel) HearthColors.Border2 else HearthColors.Border, HearthShapeTile).padding(horizontal = 14.dp, vertical = 8.dp),
                     ) {
-                        HIcon(r.icon, tint = if (sel) HearthColors.Mint else HearthColors.Muted)
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(r.name, style = HearthType.Body, maxLines = 1)
+                        Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+                            HIcon(r.icon, tint = if (sel) HearthColors.Text else HearthColors.Muted)
+                            Spacer(Modifier.width(12.dp))
+                            Text(r.name, Modifier.weight(1f), style = HearthType.Label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             Text(tr("${cfg.devicesIn(r.id).size} thiết bị", "${cfg.devicesIn(r.id).size} devices"), style = HearthType.Tiny)
                         }
-                        if (cfg.rooms.size > 1) {
-                            IconButtonH("chevron-up", { g.scope.launchUpdate(g) { RoomOps.move(it, r.id, -1) } }, size = 36.dp, tint = if (i > 0) HearthColors.Text else HearthColors.Faint, contentDescription = lang.t("Lên trên", "Move up"))
-                            Spacer(Modifier.width(4.dp))
-                            IconButtonH("chevron-down", { g.scope.launchUpdate(g) { RoomOps.move(it, r.id, 1) } }, size = 36.dp, tint = if (i < cfg.rooms.lastIndex) HearthColors.Text else HearthColors.Faint, contentDescription = lang.t("Xuống dưới", "Move down"))
-                            Spacer(Modifier.width(4.dp))
+                        // Only the selected room shows its tools, so names keep the full width.
+                        if (sel) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            IconButtonH("chevron-up", { g.scope.launchUpdate(g) { RoomOps.move(it, r.id, -1) } }, bare = true, enabled = i > 0, tint = HearthColors.Muted, contentDescription = lang.t("Đưa lên", "Move up"))
+                            IconButtonH("chevron-down", { g.scope.launchUpdate(g) { RoomOps.move(it, r.id, 1) } }, bare = true, enabled = i < cfg.rooms.lastIndex, tint = HearthColors.Muted, contentDescription = lang.t("Đưa xuống", "Move down"))
+                            IconButtonH("pencil", { startChange(r) }, bare = true, tint = HearthColors.Muted, contentDescription = lang.t("Sửa", "Edit"))
+                            IconButtonH("trash", { askDelete(r) }, bare = true, tint = HearthColors.Muted, contentDescription = lang.t("Xóa", "Delete"))
                         }
-                        IconButtonH("pencil", { roomId = r.id; startChange(r) }, size = 36.dp, contentDescription = lang.t("Sửa", "Edit"))
-                        Spacer(Modifier.width(4.dp))
-                        IconButtonH("trash", { askDelete(r) }, size = 36.dp, tint = HearthColors.Rose, contentDescription = lang.t("Xóa", "Delete"))
                     }
                 }
             }
         }
         // Devices in the selected room.
-        HearthCard(Modifier.weight(1f).fillMaxHeight()) {
-            CardHeader(room?.icon ?: "layout-grid", room?.let { tr("Thiết bị trong ${it.name}", "Devices in ${it.name}") } ?: tr("Thiết bị", "Devices"), HearthColors.Amber)
+        HearthCard(Modifier.weight(1f)) {
+            CardHeader(room?.icon ?: "layout-grid", room?.let { tr("Thiết bị trong ${it.name}", "Devices in ${it.name}") } ?: tr("Thiết bị", "Devices"))
             Spacer(Modifier.height(10.dp))
             val devices = room?.let { cfg.devicesIn(it.id) }.orEmpty()
             when {
                 room == null -> Text(tr("Tạo một phòng trước.", "Create a room first."), style = HearthType.Small)
                 devices.isEmpty() -> Text(tr("Phòng này chưa có thiết bị. Thêm từ danh sách Home Assistant bên phải.", "No devices here yet. Add some from the Home Assistant list on the right."), style = HearthType.Small)
-                else -> LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                else -> LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(devices, key = { it.id }) { d ->
                         Column(Modifier.fillMaxWidth()) {
                             Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                HIcon(d.type.icon(), tint = HearthColors.Sky)
+                                HIcon(d.icon(), tint = HearthColors.Muted)
                                 Spacer(Modifier.width(10.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(d.name, style = HearthType.Body, maxLines = 1)
-                                    Text("${d.type.label()} · ${(d.source as? dev.hearth.model.DeviceSource.Ha)?.entityId ?: ""}", style = HearthType.Tiny, maxLines = 1)
+                                    Text(d.name, style = HearthType.Label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                    Text(d.type.label(), style = HearthType.Tiny, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                 }
                                 IconButtonH("star", {
                                     g.scope.launchUpdate(g) { c -> c.copy(devices = c.devices.map { if (it.id == d.id) it.copy(favourite = !it.favourite) else it }) }
-                                }, size = 40.dp, tint = if (d.favourite) HearthColors.Amber else HearthColors.Muted, contentDescription = lang.t("Hiện ở trang chủ", "Show on home"))
-                                if (cfg.rooms.size > 1) {
-                                    Spacer(Modifier.width(4.dp))
-                                    IconButtonH("arrow-right", { moving = if (moving == d.id) null else d.id }, size = 40.dp, tint = if (moving == d.id) HearthColors.Mint else HearthColors.Muted, contentDescription = lang.t("Chuyển phòng", "Move to room"))
-                                }
-                                Spacer(Modifier.width(4.dp))
-                                IconButtonH("x", {
-                                    g.scope.launchUpdate(g) { c -> c.copy(devices = c.devices.filter { it.id != d.id }) }
-                                }, size = 40.dp, tint = HearthColors.Muted, contentDescription = lang.t("Gỡ khỏi phòng", "Remove from room"))
-                            }
-                            if (moving == d.id) {
-                                Spacer(Modifier.height(6.dp))
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    items(cfg.rooms.filter { it.id != room.id }, key = { it.id }) { r ->
-                                        Chip(r.name, false, {
-                                            g.scope.launchUpdate(g) { RoomOps.moveDevice(it, d.id, r.id) }
-                                            moving = null
-                                            ui.say(lang.t("Đã chuyển ${d.name} sang ${r.name}", "Moved ${d.name} to ${r.name}"), Tone.GOOD)
-                                        }, icon = r.icon)
-                                    }
-                                }
+                                }, bare = true, tint = if (d.favourite) HearthColors.Amber else HearthColors.Muted, contentDescription = lang.t("Hiện ở trang chủ", "Show on home"))
+                                IconButtonH("sliders-horizontal", { shell.sheet = SheetRequest(640.dp) { close -> DeviceSettings(d.id, close) } }, bare = true, tint = HearthColors.Muted, contentDescription = lang.t("Sửa thiết bị", "Edit device"))
                             }
                         }
                     }
                 }
             }
         }
-        HearthCard(Modifier.weight(1f).fillMaxHeight()) {
-            CardHeader("download", tr("Thêm từ Home Assistant", "Add from Home Assistant"), HearthColors.Sky) {
-                HButton(if (candidates == null) tr("Tải danh sách", "Load list") else tr("Tải lại", "Reload"), { load() }, icon = "refresh-cw", compact = true, enabled = !loading)
+        HearthCard(Modifier.weight(1f)) {
+            CardHeader("house", "Home Assistant") {
+                val real = candidates.orEmpty().filter { it.main }
+                if (real.size > 1 && room != null) HButton(tr("Thêm cả ${real.size}", "Add all ${real.size}"), {
+                    // Each device goes to the room it has in Home Assistant when there is one with that name, otherwise to the open one.
+                    g.scope.launchUpdate(g) { c ->
+                        real.fold(c) { acc, e ->
+                            val to = acc.rooms.firstOrNull { it.name.equals(e.area, true) }?.id ?: room.id
+                            acc.copy(devices = acc.devices + HaImport.toDevice(e, to, acc.devices.map { it.id }.toSet()))
+                        }
+                    }
+                    candidates = candidates?.filter { it !in real }
+                    ui.say(lang.t("Đã thêm ${real.size} thiết bị", "Added ${real.size} devices"), Tone.GOOD)
+                }, icon = "plus", compact = true, style = ButtonStyle.PRIMARY)
+                HButton(if (candidates == null) tr("Tải", "Load") else tr("Tải lại", "Reload"), { load() }, icon = "refresh-cw", compact = true, enabled = !loading)
             }
             Spacer(Modifier.height(10.dp))
             when {
                 loading -> Text(tr("Đang đọc danh sách thiết bị…", "Reading devices…"), style = HearthType.Small)
                 error != null -> Text(error!!, style = HearthType.Small.copy(color = HearthColors.Rose))
-                candidates == null -> Text(tr("Bấm “Tải danh sách” để xem đèn, quạt, điều hòa, công tắc… mà Home Assistant đang có (Tuya, Xiaomi Home).", "Tap Load list to see the lights, fans, ACs and switches Home Assistant has (Tuya, Xiaomi Home)."), style = HearthType.Small)
+                candidates == null -> Text(tr("Bấm Tải để thêm đèn, quạt, điều hòa và công tắc mà Home Assistant đang có, gồm cả Tuya và Xiaomi Home.", "Tap Load to see the lights, fans, ACs and switches Home Assistant has (Tuya, Xiaomi Home)."), style = HearthType.Small)
                 candidates!!.isEmpty() -> Text(tr("Không còn thiết bị nào chưa thêm.", "Every device is already added."), style = HearthType.Small)
-                else -> LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                else -> LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(candidates!!, key = { it.entityId }) { e ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             HIcon(e.type.icon(), tint = HearthColors.Muted)
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(e.name, style = HearthType.Body, maxLines = 1)
-                                Text("${e.type.label()} · ${e.entityId}", style = HearthType.Tiny, maxLines = 1)
+                                Text(e.name, style = HearthType.Label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                Text(listOfNotNull(e.type.label(), e.area, if (e.buttons.size > 1) tr("${e.buttons.size} nút", "${e.buttons.size} buttons") else null).joinToString(", "), style = HearthType.Tiny, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             }
                             HButton(tr("Thêm", "Add"), {
                                 val r = room
@@ -258,4 +254,68 @@ internal fun DevicesPage() {
             }
         }
     }
+}
+
+/** Name, kind and speeds of one device, for when Home Assistant names or counts them differently from the thing on the shelf. */
+@Composable
+internal fun DeviceSettings(id: String, close: () -> Unit) {
+    val g = LocalGraph.current
+    val lang = LocalLang.current
+    val cfg by g.config.config.state()
+    val states by g.home.devices.state()
+    val d = cfg.device(id) ?: return
+    val ui = LocalUi.current
+    val initial = remember(id) { d }
+    var draft by remember(id) { mutableStateOf(d) }
+    fun set(f: (dev.hearth.model.Device) -> dev.hearth.model.Device) { draft = f(draft) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(tr("Sửa thiết bị", "Edit device"), Modifier.weight(1f), style = HearthType.Title)
+        HButton(tr("Gỡ thiết bị", "Remove"), {
+            val at = cfg.devices.indexOfFirst { it.id == id }
+            close()
+            ui.change(g, lang.t("Đã gỡ ${d.name}", "${d.name} removed"), undo = { c -> if (c.device(id) != null) c else c.copy(devices = c.devices.putBack(d, at)) }) { c -> c.copy(devices = c.devices.filter { it.id != id }) }
+        }, icon = "trash", style = ButtonStyle.DANGER, compact = true)
+    }
+    Spacer(Modifier.height(16.dp))
+    Field(tr("Tên", "Name"), draft.name, { v -> set { it.copy(name = v) } }, Modifier.fillMaxWidth(), hint = d.name)
+    val kinds = when (d.type) {
+        DeviceType.LIGHT, DeviceType.PLUG, DeviceType.STRIP -> listOf(DeviceType.LIGHT, DeviceType.STRIP, DeviceType.PLUG)
+        DeviceType.FAN, DeviceType.PURIFIER -> listOf(DeviceType.FAN, DeviceType.PURIFIER)
+        else -> emptyList()
+    }
+    if (kinds.isNotEmpty()) {
+        Spacer(Modifier.height(18.dp))
+        Text(tr("Loại", "Kind"), style = HearthType.Small)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { kinds.forEach { k -> Chip(k.label(), draft.type == k, { set { it.copy(type = k) } }, icon = k.icon()) } }
+    }
+    if (cfg.rooms.size > 1) {
+        Spacer(Modifier.height(18.dp))
+        Text(tr("Phòng", "Room"), style = HearthType.Small)
+        Spacer(Modifier.height(8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { cfg.rooms.forEach { r -> Chip(r.name, draft.roomId == r.id, { set { it.copy(roomId = r.id) } }, icon = r.icon) } }
+    }
+    if (d.type == DeviceType.FAN || d.type == DeviceType.PURIFIER) {
+        val found = states[id]?.speedLevels
+        Spacer(Modifier.height(18.dp))
+        Text(tr("Số mức gió", "Number of speeds"), style = HearthType.Small)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip(if (found != null && initial.speedLevels == null) tr("Tự nhận ($found)", "Automatic ($found)") else tr("Tự nhận", "Automatic"), draft.speedLevels == null, { set { it.copy(speedLevels = null) } })
+            listOf(3, 4, 5, 6, 8, 10).forEach { n -> Chip("$n", draft.speedLevels == n, { set { it.copy(speedLevels = n) } }) }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(tr("Chỉ đổi khi số mức trên app khác với số trên điều khiển của máy.", "Only change this if the app shows a different number of speeds than the fan's own remote."), style = HearthType.Tiny)
+    }
+    Spacer(Modifier.height(24.dp))
+    SaveBar(draft != initial, draft.name.isNotBlank(), tr("Lưu", "Save"), {
+        val x = draft
+        ui.save(g, lang.t("Đã lưu “${x.name.trim()}”", "“${x.name.trim()}” saved")) { c ->
+            if (c.device(id) == null) return@save null
+            val edited = c.copy(devices = c.devices.map { if (it.id == id) it.copy(name = x.name.trim(), type = x.type, speedLevels = x.speedLevels) else it })
+            if (x.roomId != initial.roomId) RoomOps.moveDevice(edited, id, x.roomId) else edited
+        }
+        close()
+    }, close, problem = tr("Đặt tên trước khi lưu", "Give it a name first"))
+    Spacer(Modifier.height(8.dp))
 }

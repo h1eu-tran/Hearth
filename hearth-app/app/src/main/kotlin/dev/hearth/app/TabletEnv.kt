@@ -113,10 +113,12 @@ class ViStepLabeler(private val cfg: () -> HearthConfig) : StepLabeler {
         is DeviceCommand.ColorTemp -> "${c.kelvin}K"
         is DeviceCommand.Color -> "đổi màu"
         is DeviceCommand.Effect -> "hiệu ứng ${c.name}"
-        is DeviceCommand.Speed -> "tốc độ ${c.percent}%"
-        is DeviceCommand.Mode -> "chế độ ${c.name}"
+        is DeviceCommand.Speed -> c.level?.let { "tốc độ số $it" } ?: "tốc độ ${c.percent}%"
+        is DeviceCommand.Mode -> "chế độ ${dev.hearth.domain.DeviceWords.mode(c.name, dev.hearth.model.Language.VI).lowercase()}"
         is DeviceCommand.Temperature -> "${c.celsius}°C"
         is DeviceCommand.Press -> c.buttonLabel
+        is DeviceCommand.Oscillate -> if (c.on) "bật đảo gió" else "tắt đảo gió"
+        is DeviceCommand.Control -> "${dev.hearth.domain.DeviceWords.control(c.name, dev.hearth.model.Language.VI).lowercase()} ${dev.hearth.domain.DeviceWords.option(c.value, dev.hearth.model.Language.VI).lowercase()}".trim()
     }
 }
 
@@ -133,6 +135,10 @@ object DemoSeed {
                 ActivityEntry("Cảnh Làm việc đã chạy", now - 40 * 60_000L, "wand-sparkles"),
                 ActivityEntry("Đèn phòng khách bật", now - 55 * 60_000L, "lightbulb"),
                 ActivityEntry("PC đã bật qua Blynk", now - 3 * 3600_000L, "power"),
+                ActivityEntry("Máy lọc không khí chuyển sang Tự động", now - 4 * 3600_000L, "wind"),
+                ActivityEntry("Cảnh Đi ngủ đã chạy", now - 12 * 3600_000L, "moon"),
+                ActivityEntry("Camera cổng thấy người", now - 15 * 3600_000L, "scan-face"),
+                ActivityEntry("Đèn cổng bật khi hoàng hôn", now - 18 * 3600_000L, "sunset"),
             ),
         )
     }

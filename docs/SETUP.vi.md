@@ -307,11 +307,13 @@ Vào **Tablet → Phòng & thiết bị** (hoặc ở tab **Phòng** bấm **S�
    - mũi tên ▲▼ để đổi thứ tự (thứ tự này là thứ tự các trang ở tab Phòng),
    - ✏ để đổi tên và biểu tượng,
    - 🗑 để xóa. Thiết bị trong phòng bị xóa được chuyển sang phòng liền trên; nếu là phòng cuối cùng thì các ô bị gỡ khỏi tablet (thiết bị trong HA không sao).
-2. **Thiết bị trong phòng**: chạm một phòng ở cột 1 để xem. Mỗi thiết bị có ⭐ (hiện ở **Trang chủ**), → (chuyển sang phòng khác) và ✕ (gỡ khỏi tablet).
-3. **Thêm từ Home Assistant**: bấm **Tải danh sách** để thấy mọi đèn, công tắc, quạt, máy lọc, điều hòa, cảm biến, cảnh mà HA có. App tự đoán loại ô. Bấm **Thêm** để đưa vào phòng đang chọn.
+2. **Thiết bị trong phòng**: chạm một phòng ở cột 1 để xem. Mỗi thiết bị có ⭐ (hiện ở **Trang chủ**) và nút **Sửa thiết bị** để đổi tên, loại, phòng, số mức gió của quạt, hoặc gỡ khỏi tablet. Trong form này bấm **Lưu** mới giữ thay đổi; đóng khi chưa lưu thì app hỏi lại.
+3. **Home Assistant**: bấm **Tải** để thấy các thiết bị HA có. App gom các entity của cùng một máy thành một ô: máy lọc không khí kèm PM2.5, nhiệt độ, lõi lọc, khóa trẻ em; quạt kèm số mức gió, chế độ, đảo gió, đèn. Các cảnh IR của điều hòa Tuya được gom thành một điều khiển có nút Bật, Tắt và hẹn giờ. Bấm **Thêm** từng cái, hoặc **Thêm cả …** để thêm tất cả thiết bị chính.
 
 Chỉ có 1 phòng cũng được: tab Phòng hiện thẳng phòng đó, không có thanh chọn trang.
 Phòng và thiết bị được lưu trong cấu hình của app và nằm trong file sao lưu.
+
+Mọi thay đổi ở các trang **Cảnh**, **Nút bấm** và **Tablet** tự lưu. Góc trên của trang cho biết tình trạng: *Đang lưu…*, *Đã lưu lúc 20:15*, hoặc chữ đỏ *Chưa lưu được, chạm để thử lại*. Riêng mã bí mật và các form có nút **Lưu** thì phải bấm nút.
 
 Mẹo: đặt tên thiết bị gọn trong HA (Settings → Devices → chọn thiết bị → ✏) trước khi thêm, vì Hearth lấy tên từ HA.
 

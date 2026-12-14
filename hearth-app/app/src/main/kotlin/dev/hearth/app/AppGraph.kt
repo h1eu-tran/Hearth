@@ -71,17 +71,19 @@ class AppGraph(private val context: Context, val demo: Boolean) {
     val scenes: SceneEngine
     val automations: AutomationEngine
     val backup: BackupManager
+    /** Whether the last change made by hand has reached the disk. */
+    val saves: dev.hearth.domain.SaveTracker
 
     private val _haSnapshot = MutableStateFlow<(suspend (String) -> ByteArray?)?>(null)
     /** Camera snapshots: real HA in real mode, nothing in demo mode. */
     val snapshot: StateFlow<(suspend (String) -> ByteArray?)?> = _haSnapshot.asStateFlow()
 
     /** Reads Home Assistant's entity list: the real one in real mode, a sample in demo mode. */
-    private var haStates: suspend () -> List<dev.hearth.integrations.ha.HaState> = { dev.hearth.integrations.ha.DemoHaStates.list }
+    private var haStates: suspend () -> Pair<List<dev.hearth.integrations.ha.HaState>, dev.hearth.integrations.ha.HaRegistry> = { dev.hearth.integrations.ha.DemoHaStates.run { list to registry } }
 
     /** Home Assistant entities that could be added as tiles and aren't in a room yet. */
     suspend fun haCandidates(): List<dev.hearth.integrations.ha.HaEntity> =
-        dev.hearth.integrations.ha.HaImport.candidates(haStates(), config.config.value.devices)
+        haStates().let { (states, registry) -> dev.hearth.integrations.ha.HaImport.candidates(states, config.config.value.devices, registry) }
 
     init {
         if (demo) {
@@ -100,6 +102,10 @@ class AppGraph(private val context: Context, val demo: Boolean) {
             config = fileCfg
             vault = TinkSecretVault(context)
             alerts = FileAlertCenter(context, scope)
+            fileCfg.damaged?.let { bad ->
+                val vi = fileCfg.config.value.tablet.language == dev.hearth.model.Language.VI
+                alerts.raise(if (vi) "Không đọc được cấu hình cũ" else "The old setup couldn't be read", dev.hearth.model.AlertLevel.ERROR, if (vi) "File cũ được giữ lại với tên ${bad.name}. Nhập lại bản sao lưu ở Tablet, trang Bảo mật." else "It was kept as ${bad.name}. Import a backup in Tablet, on the Security page.")
+            }
             val http = Http.client()
             val policy = { Backoff(config.config.value.tablet.reconnect) }
             val ha = HaHomeRepository(
@@ -123,6 +129,7 @@ class AppGraph(private val context: Context, val demo: Boolean) {
         }
         automations = AutomationEngine(scope, config, pc, home, network, scenes, alerts, env.lastInteractionMs)
         backup = BackupManager(config)
+        saves = dev.hearth.domain.SaveTracker(config)
         env.start { config.config.value }
         scope.launch {
             scenes.recover()

@@ -14,6 +14,7 @@ import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -41,6 +42,57 @@ data class HaState(
     fun list(name: String): List<String> = (attr(name) as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
 }
 
+/** One entity as Home Assistant files it: which device it belongs to, and whether it is a setting or hidden. */
+data class HaRegEntity(val entityId: String, val deviceId: String?, val areaId: String?, val name: String?, val category: String?, val hidden: Boolean)
+
+data class HaRegDevice(val id: String, val name: String, val areaId: String?, val model: String?)
+
+/** How Home Assistant groups entities into devices and rooms. Empty when it can't be read; everything then works by entity alone. */
+data class HaRegistry(
+    val entities: Map<String, HaRegEntity> = emptyMap(),
+    val devices: Map<String, HaRegDevice> = emptyMap(),
+    val areas: Map<String, String> = emptyMap(),
+) {
+    private val byDevice = entities.values.filter { it.deviceId != null }.groupBy { it.deviceId!! }
+    fun device(entityId: String): HaRegDevice? = entities[entityId]?.deviceId?.let { devices[it] }
+    fun ofDevice(deviceId: String): List<HaRegEntity> = byDevice[deviceId].orEmpty()
+    fun siblings(entityId: String): List<HaRegEntity> = entities[entityId]?.deviceId?.let { id -> ofDevice(id).filter { it.entityId != entityId } }.orEmpty()
+    fun area(entityId: String): String? = (entities[entityId]?.areaId ?: device(entityId)?.areaId)?.let { areas[it] }
+}
+
+/** Asks for the three registries over the WebSocket and puts the answers together. */
+internal class RegistryReader(firstId: Int) {
+    private var next = firstId
+    private val wait = mutableMapOf<Int, String>()
+    private val got = mutableMapOf<String, JsonArray>()
+    val busy get() = wait.isNotEmpty()
+
+    fun requests(): List<String> {
+        wait.clear(); got.clear()
+        return listOf("entity", "device", "area").map { kind ->
+            val id = next++
+            wait[id] = kind
+            buildJsonObject { put("id", id); put("type", "config/${kind}_registry/list") }.toString()
+        }
+    }
+
+    /** Returns the registry once all three have answered. A refused one counts as empty. */
+    fun accept(msg: JsonObject): HaRegistry? {
+        val kind = wait.remove(msg["id"]?.jsonPrimitive?.intOrNull ?: return null) ?: return null
+        got[kind] = msg["result"] as? JsonArray ?: JsonArray(emptyList())
+        if (wait.isNotEmpty()) return null
+        fun rows(k: String) = got[k].orEmpty().filterIsInstance<JsonObject>()
+        fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+        return HaRegistry(
+            rows("entity").filter { it.s("disabled_by") == null }.mapNotNull { e ->
+                e.s("entity_id")?.let { HaRegEntity(it, e.s("device_id"), e.s("area_id"), e.s("name") ?: e.s("original_name"), e.s("entity_category"), e.s("hidden_by") != null) }
+            }.associateBy { it.entityId },
+            rows("device").mapNotNull { d -> d.s("id")?.let { HaRegDevice(it, d.s("name_by_user") ?: d.s("name") ?: it, d.s("area_id"), d.s("model")) } }.associateBy { it.id },
+            rows("area").mapNotNull { a -> (a.s("area_id") ?: return@mapNotNull null) to (a.s("name") ?: return@mapNotNull null) }.toMap(),
+        )
+    }
+}
+
 class HaException(message: String, val status: Int? = null) : Exception(message)
 
 /** Home Assistant REST and WebSocket API. Token is a long-lived access token from the HA profile page. */
@@ -50,6 +102,29 @@ class HaClient(
     private val token: () -> String?,
 ) {
     private fun url(path: String) = baseUrl().trimEnd('/') + path
+
+    private fun wsUrl() = url("/api/websocket").replaceFirst("https://", "wss://").replaceFirst("http://", "ws://")
+
+    /** Reads the registries on a short connection of its own, for the device picker. */
+    suspend fun registry(): HaRegistry {
+        val reg = RegistryReader(firstId = 1)
+        var result: HaRegistry? = null
+        withTimeoutOrNull(10_000) {
+            http.webSocket(wsUrl()) {
+                for (frame in incoming) {
+                    if (frame !is Frame.Text) continue
+                    val msg = WireJson.parseToJsonElement(frame.readText()).jsonObject
+                    when (msg["type"]?.jsonPrimitive?.contentOrNull) {
+                        "auth_required" -> send(Frame.Text(buildJsonObject { put("type", "auth"); put("access_token", requireToken()) }.toString()))
+                        "auth_invalid" -> throw HaException("Token Home Assistant không đúng", 401)
+                        "auth_ok" -> reg.requests().forEach { send(Frame.Text(it)) }
+                        "result" -> { result = reg.accept(msg); if (result != null) break }
+                    }
+                }
+            }
+        }
+        return result ?: throw HaException("Home Assistant không trả danh sách thiết bị")
+    }
 
     private fun requireToken() = token()?.takeIf { it.isNotBlank() } ?: throw HaException("Chưa nhập token Home Assistant")
 
@@ -80,11 +155,13 @@ class HaClient(
 
     /**
      * Opens the WebSocket, authenticates, subscribes to state changes and calls [onState] for each.
+     * Also reads which entities belong to the same device, and again when that changes.
      * Returns when the socket closes. [onConnected] runs once auth succeeds.
      */
-    suspend fun streamStates(onConnected: suspend () -> Unit, onState: suspend (HaState) -> Unit) {
-        val wsUrl = url("/api/websocket").replaceFirst("https://", "wss://").replaceFirst("http://", "ws://")
-        http.webSocket(wsUrl) {
+    suspend fun streamStates(onConnected: suspend () -> Unit, onRegistry: suspend (HaRegistry) -> Unit = {}, onState: suspend (HaState) -> Unit) {
+        val reg = RegistryReader(firstId = 10)
+        var stale = false
+        http.webSocket(wsUrl()) {
             for (frame in incoming) {
                 if (frame !is Frame.Text) continue
                 val msg = WireJson.parseToJsonElement(frame.readText()).jsonObject
@@ -93,9 +170,20 @@ class HaClient(
                     "auth_invalid" -> throw HaException("Token Home Assistant không đúng", 401)
                     "auth_ok" -> {
                         send(Frame.Text(buildJsonObject { put("id", 1); put("type", "subscribe_events"); put("event_type", "state_changed") }.toString()))
+                        send(Frame.Text(buildJsonObject { put("id", 2); put("type", "subscribe_events"); put("event_type", "entity_registry_updated") }.toString()))
+                        listOf("device_registry_updated", "area_registry_updated").forEachIndexed { i, e ->
+                            send(Frame.Text(buildJsonObject { put("id", 3 + i); put("type", "subscribe_events"); put("event_type", e) }.toString()))
+                        }
+                        reg.requests().forEach { send(Frame.Text(it)) }
                         onConnected()
                     }
+                    "result" -> reg.accept(msg)?.let {
+                        onRegistry(it)
+                        // Adding a device sends a burst of changes; the ones that came during this read need another.
+                        if (stale) { stale = false; reg.requests().forEach { r -> send(Frame.Text(r)) } }
+                    }
                     "event" -> {
+                        if (msg["id"]?.jsonPrimitive?.intOrNull in 2..4) { if (reg.busy) stale = true else reg.requests().forEach { send(Frame.Text(it)) }; continue }
                         val newState = msg["event"]?.jsonObject?.get("data")?.jsonObject?.get("new_state")
                         if (newState is JsonObject) onState(WireJson.decodeFromJsonElement(HaState.serializer(), newState))
                     }

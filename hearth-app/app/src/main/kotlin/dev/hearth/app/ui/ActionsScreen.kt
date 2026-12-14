@@ -1,27 +1,13 @@
 package dev.hearth.app.ui
 
+import dev.hearth.domain.Backup
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,29 +15,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.hearth.model.ActionAuth
 import dev.hearth.model.ActionResult
 import dev.hearth.model.Confirm
 import dev.hearth.model.CustomAction
-import dev.hearth.model.Health
 import dev.hearth.model.HttpMethod
-import dev.hearth.model.Link
 import dev.hearth.model.Requirement
 import dev.hearth.model.SecretRef
 import dev.hearth.model.Tint
-import dev.hearth.ui.components.ButtonStyle
-import dev.hearth.ui.components.CardHeader
-import dev.hearth.ui.components.Chip
-import dev.hearth.ui.components.HButton
-import dev.hearth.ui.components.HearthCard
-import dev.hearth.ui.components.HearthPager
-import dev.hearth.ui.components.IconBadge
-import dev.hearth.ui.components.PageHeader
-import dev.hearth.ui.components.Segmented
-import dev.hearth.ui.components.StatusPill
-import dev.hearth.ui.components.Tone
-import dev.hearth.ui.components.pressable
+import dev.hearth.ui.components.*
+import dev.hearth.ui.icons.HIcon
 import dev.hearth.ui.theme.HearthColors
 import dev.hearth.ui.theme.HearthDims
 import dev.hearth.ui.theme.HearthShape
@@ -60,218 +38,237 @@ import dev.hearth.ui.theme.HearthType
 import dev.hearth.ui.theme.color
 import kotlinx.coroutines.launch
 
+private const val PER_PAGE = 8
+
+/** Starting points for a new button. Addresses are placeholders to replace. */
+private data class Template(val vi: String, val en: String, val icon: String, val tint: Tint, val action: (String) -> CustomAction)
+
+private val json = mapOf("Content-Type" to "application/json")
+private val templates = listOf(
+    Template("Webhook n8n", "n8n webhook", "workflow", Tint.SKY) { CustomAction(it, "Webhook n8n", "workflow", Tint.SKY, HttpMethod.POST, "https://n8n.example/webhook/my-flow", json, body = "{ \"source\": \"hearth\" }", requires = setOf(Requirement.INTERNET)) },
+    Template("Home Assistant", "Home Assistant", "house", Tint.SKY) { CustomAction(it, "Home Assistant", "house", Tint.SKY, HttpMethod.POST, "http://homeassistant.local:8123/api/services/light/toggle", json, ActionAuth.Bearer(SecretRef("action_$it")), "{ \"entity_id\": \"light.desk_lamp\" }") },
+    Template("Khởi động lại Docker", "Restart Docker", "box", Tint.AMBER) { CustomAction(it, "Khởi động lại container", "box", Tint.AMBER, HttpMethod.POST, "http://portainer.example:9000/api/endpoints/1/docker/containers/NAME/restart", emptyMap(), ActionAuth.ApiKeyHeader("X-API-Key", SecretRef("action_$it")), confirm = Confirm.HOLD_1S, requires = setOf(Requirement.TAILSCALE)) },
+    Template("Gọi API đơn giản", "Simple GET", "globe", Tint.MINT) { CustomAction(it, "Gọi API", "globe", Tint.MINT, HttpMethod.GET, "https://example.com/api/status") },
+)
+
 @Composable
 fun ActionsScreen() {
-    var selected by remember { mutableStateOf<String?>(null) }
-    HearthPager(
-        listOf(tr("Nút", "Buttons"), tr("Sửa", "Editor")),
-        header = { ind -> PageHeader(tr("Gọi webhook, API, n8n…", "Webhooks, APIs, n8n…"), tr("Nút tùy chỉnh", "Custom buttons"), Modifier.padding(bottom = 18.dp)) { ind() } },
-    ) { p ->
-        if (p == 0) ActionGrid { selected = it } else ActionEditor(selected) { selected = it }
-    }
-}
-
-/** What stops an action from running right now, or null when it can run. */
-@Composable
-fun missingRequirement(a: CustomAction): String? {
     val g = LocalGraph.current
-    val pc by g.pc.state.state()
-    val net by g.network.state.state()
-    return when {
-        Requirement.INTERNET in a.requires && net.internet == Health.DOWN -> tr("Cần Internet", "Needs internet")
-        Requirement.TAILSCALE in a.requires && net.tailscale != Link.CONNECTED -> tr("Cần Tailscale", "Needs Tailscale")
-        Requirement.PC_ON in a.requires && !pc.isOn -> tr("Cần bật PC", "Needs the PC on")
-        else -> null
+    val shell = LocalShell.current
+    val cfg by g.config.config.state()
+    val chunks = cfg.actions.chunked(PER_PAGE).ifEmpty { listOf(emptyList()) }
+    val editorPage = chunks.size
+    fun edit(id: String) { shell.actionId = id; shell.pages[Section.ACTIONS] = editorPage }
+    fun create(a: CustomAction) {
+        g.scope.launchUpdate(g) { it.copy(actions = it.actions + a) }
+        shell.actionId = a.id
+        // Adding a button can add a page in front of the editor.
+        shell.pages[Section.ACTIONS] = (cfg.actions.size + 1 + PER_PAGE - 1) / PER_PAGE
+    }
+    HearthPager(
+        chunks.indices.map { if (it == 0) tr("Nút bấm", "Buttons") else tr("Nút bấm ${it + 1}", "Buttons ${it + 1}") } + tr("Sửa nút", "Editor"),
+        state = rememberSectionPager(Section.ACTIONS, chunks.size + 1), prevLabel = tr("Trang trước", "Previous page"), nextLabel = tr("Trang sau", "Next page"),
+    ) { p -> if (p < editorPage) ActionGrid(chunks[p], ::edit, ::create) else ActionEditor() }
+}
+
+@Composable
+private fun ActionGrid(list: List<CustomAction>, onEdit: (String) -> Unit, onCreate: (CustomAction) -> Unit) {
+    val lang = LocalLang.current
+    fun newId() = "action_" + System.currentTimeMillis()
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(HearthDims.Gap)) {
+        FitGrid(list + null, Modifier.weight(1f).fillMaxWidth(), if (list.size > 5) 220.dp else 280.dp, 130.dp, 220.dp, maxCols = 4, gap = HearthDims.Gap, all = true) { a, m ->
+            if (a != null) ActionTile(a, m) { onEdit(a.id) }
+            else Column(
+                m.pressable({ onCreate(CustomAction(newId(), lang.t("Nút mới", "New button"), url = "https://", successMessage = lang.t("Đã chạy xong", "Done"), failMessage = lang.t("Không chạy được", "Failed"))) }).clip(HearthShape).border(1.dp, HearthColors.Border2, HearthShape),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+            ) {
+                IconBadge("plus", HearthColors.Mint, 44.dp)
+                Spacer(Modifier.height(10.dp))
+                Text(tr("Nút mới", "New button"), style = HearthType.Label)
+            }
+        }
+        HearthCard(Modifier.fillMaxWidth(), padding = PaddingValues(HearthDims.PadSmall)) {
+            CardHeader("copy", tr("Bắt đầu từ mẫu", "Start from a template"))
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(HearthDims.TileGap)) {
+                templates.forEach { t -> RowTile(t.icon, lang.t(t.vi, t.en), Modifier.weight(1f).height(56.dp), tint = t.tint.color()) { onCreate(t.action(newId())) } }
+            }
+        }
     }
 }
 
-/** One custom action as a button, with its confirmation rule and requirements. Used here and on Home. */
 @Composable
-fun ActionButton(a: CustomAction, modifier: Modifier = Modifier, compact: Boolean = false) {
+private fun ActionTile(a: CustomAction, m: Modifier, onEdit: () -> Unit) {
     val g = LocalGraph.current
     val ui = LocalUi.current
     val shell = LocalShell.current
     val lang = LocalLang.current
-    val blocked = missingRequirement(a)
-    var busy by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    fun fire() {
-        busy = true
-        scope.launch {
-            val r = runCatching { g.actions.run(a) }.getOrElse { ActionResult(false, null, 0, it.message ?: "error", null) }
-            busy = false
-            ui.say(if (r.ok) a.successMessage else "${a.failMessage}${r.status?.let { " ($it)" } ?: ""}", if (r.ok) Tone.GOOD else Tone.BAD)
-            g.alerts.log("${a.name}: ${if (r.ok) lang.t("thành công", "ok") else lang.t("lỗi", "failed")}", a.icon)
+    g.pc.state.state().value; g.network.state.state().value
+    val blocked = missingRequirement(a, g, lang)
+    var busy by remember(a.id) { mutableStateOf(false) }
+    HearthCard(m, onClick = { if (!busy) shell.runAction(ui, g, lang, a) { busy = it } }, padding = PaddingValues(HearthDims.PadSmall)) {
+        Row(verticalAlignment = Alignment.Top) {
+            IconBadge(if (busy) "loader-circle" else a.icon, if (blocked != null) null else a.tint.color(), 44.dp, active = busy)
+            Spacer(Modifier.weight(1f))
+            IconButtonH("pencil", onEdit, Modifier.offset(x = 8.dp, y = (-6).dp), bare = true, tint = HearthColors.Muted, contentDescription = tr("Sửa ${a.name}", "Edit ${a.name}"))
         }
-    }
-    val onClick = {
-        when {
-            blocked != null -> ui.say(blocked, Tone.WARN)
-            busy -> Unit
-            a.confirm == Confirm.NONE -> fire()
-            else -> shell.ask(a.name, lang.t("Chạy nút này?", "Run this button?"), lang.t("Chạy", "Run"), hold = a.confirm == Confirm.HOLD_1S, danger = false) { fire() }
-        }
-    }
-    val tint = a.tint.color()
-    Box(
-        modifier.pressable(onClick, shape = if (compact) HearthShapeSmall else HearthShape)
-            .background(if (blocked != null) HearthColors.Card else HearthColors.Card2, if (compact) HearthShapeSmall else HearthShape)
-            .padding(if (compact) 10.dp else 16.dp),
-    ) {
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-            IconBadge(if (busy) "loader-circle" else a.icon, if (blocked != null) HearthColors.Faint else tint, if (compact) 32.dp else 44.dp, filled = busy)
-            Column {
-                Text(a.name, style = if (compact) HearthType.Small else HearthType.Title, maxLines = 2, color = if (blocked != null) HearthColors.Muted else HearthColors.Text)
-                if (!compact) Text(blocked ?: "${a.method} · ${a.url.substringAfter("://").substringBefore('/')}", style = HearthType.Tiny, maxLines = 1)
+        Spacer(Modifier.weight(1f))
+        Text(a.name, style = HearthType.Title.copy(color = if (blocked != null) HearthColors.Muted else HearthColors.Text), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(2.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (busy) tr("Đang gọi…", "Calling…") else blocked ?: a.host, style = HearthType.Tiny.copy(color = if (blocked != null) HearthColors.Amber else HearthColors.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            when (a.confirm) { Confirm.NONE -> null; Confirm.ASK -> tr("Hỏi trước", "Asks first"); Confirm.HOLD_1S -> tr("Hỏi trước", "Asks first") }?.let {
+                HIcon("circle-alert", tint = HearthColors.Muted, size = 14.dp)
+                Spacer(Modifier.width(5.dp)); Text(it, style = HearthType.Tiny)
             }
         }
     }
 }
 
-@Composable
-private fun ActionGrid(onEdit: (String) -> Unit) {
-    val g = LocalGraph.current
-    val lang = LocalLang.current
-    val cfg by g.config.config.state()
-    LazyVerticalGrid(GridCells.Fixed(5), Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(HearthDims.Gap), verticalArrangement = Arrangement.spacedBy(HearthDims.Gap)) {
-        items(cfg.actions, key = { it.id }) { a ->
-            Box(Modifier.height(150.dp)) {
-                ActionButton(a, Modifier.fillMaxSize())
-                Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) {
-                    dev.hearth.ui.components.IconButtonH("pencil", { onEdit(a.id) }, size = 36.dp, tint = HearthColors.Muted)
-                }
-            }
-        }
-        item {
-            HearthCard(Modifier.height(150.dp), onClick = {
-                val id = "action_" + System.currentTimeMillis()
-                g.scope.launchUpdate(g) { it.copy(actions = it.actions + CustomAction(id, lang.t("Nút mới", "New button"), url = "https://")) }
-                onEdit(id)
-            }, background = HearthColors.Bg, borderColor = HearthColors.Border2) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(tr("+ Thêm nút", "+ Add button"), style = HearthType.Title, color = HearthColors.Mint)
-                }
-            }
-        }
-    }
-}
+// ---------- Editor ----------
+
+private val actionIcons = listOf("zap", "send", "upload", "download", "rotate-ccw", "refresh-cw", "workflow", "box", "shield", "shield-off", "house", "globe", "bell-ring", "server")
 
 @Composable
-private fun ActionEditor(selectedId: String?, onSelect: (String) -> Unit) {
+private fun ActionEditor() {
     val g = LocalGraph.current
-    val lang = LocalLang.current
     val shell = LocalShell.current
-    val cfg by g.config.config.state()
-    val a = (selectedId?.let { cfg.action(it) } ?: cfg.actions.firstOrNull())
-    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(HearthDims.Gap)) {
-        HearthCard(Modifier.width(240.dp).fillMaxHeight()) {
-            CardHeader("list", tr("Danh sách", "List"))
-            LazyColumn {
-                items(cfg.actions, key = { it.id }) { x ->
-                    Text(x.name, style = HearthType.Body, color = if (x.id == a?.id) HearthColors.Mint else HearthColors.Text,
-                        modifier = Modifier.fillMaxWidth().pressable({ onSelect(x.id) }).padding(vertical = 10.dp, horizontal = 4.dp))
-                }
-            }
-        }
-        if (a == null) {
-            Text(tr("Chưa có nút nào. Bấm “Thêm nút” ở trang trước.", "No buttons yet. Tap “Add button” on the previous page."), style = HearthType.Body)
-            return@Row
-        }
-        fun save(n: CustomAction) = g.scope.launchUpdate(g) { c -> c.copy(actions = c.actions.map { if (it.id == n.id) n else it }) }
-        HearthCard(Modifier.weight(1.3f).fillMaxHeight()) {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Field(tr("Tên", "Name"), a.name, { save(a.copy(name = it)) }, Modifier.weight(1f), key = a.id)
-                    Field(tr("Biểu tượng", "Icon"), a.icon, { save(a.copy(icon = it.trim())) }, Modifier.width(160.dp), hint = "zap", key = a.id)
-                }
-                Segmented(HttpMethod.entries.map { it to it.name }, a.method, { save(a.copy(method = it)) })
-                Field("URL", a.url, { save(a.copy(url = it.trim())) }, mono = true, hint = "https://n8n.example/webhook/...", key = a.id)
-                if (a.method != HttpMethod.GET) Field(tr("Nội dung (JSON)", "Body (JSON)"), a.body.orEmpty(), { save(a.copy(body = it.ifBlank { null })) }, lines = 3, mono = true, key = a.id)
-                AuthEditor(a) { save(it) }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("Xác nhận", "Confirm"), style = HearthType.Label)
-                    Segmented(listOf(Confirm.NONE to lang.t("Không", "None"), Confirm.ASK to lang.t("Hỏi", "Ask"), Confirm.HOLD_1S to lang.t("Giữ 1 giây", "Hold 1s")), a.confirm, { save(a.copy(confirm = it)) })
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("Chỉ chạy khi", "Only when"), style = HearthType.Label)
-                    listOf(Requirement.PC_ON to lang.t("PC bật", "PC on"), Requirement.TAILSCALE to "Tailscale", Requirement.INTERNET to "Internet").forEach { (r, l) ->
-                        Chip(l, r in a.requires, { save(a.copy(requires = if (r in a.requires) a.requires - r else a.requires + r)) })
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Tint.entries.forEach { t -> Chip("", a.tint == t, { save(a.copy(tint = t)) }, icon = "circle-dot", color = t.color()) }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Field(tr("Báo khi thành công", "Success message"), a.successMessage, { save(a.copy(successMessage = it)) }, Modifier.weight(1f), key = a.id)
-                    Field(tr("Báo khi lỗi", "Failure message"), a.failMessage, { save(a.copy(failMessage = it)) }, Modifier.weight(1f), key = a.id)
-                }
-                HButton(tr("Xóa nút", "Delete button"), {
-                    shell.ask(lang.t("Xóa “${a.name}”?", "Delete “${a.name}”?"), lang.t("Không hoàn tác được.", "This can't be undone."), lang.t("Xóa", "Delete"), hold = false) {
-                        g.scope.launchUpdate(g) { c -> c.copy(actions = c.actions.filterNot { it.id == a.id }) }
-                    }
-                }, icon = "trash", style = ButtonStyle.DANGER, compact = true)
-            }
-        }
-        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(HearthDims.Gap)) {
-            HearthCard(Modifier.fillMaxWidth().weight(1f)) {
-                CardHeader("terminal", tr("Lệnh curl tương đương", "Equivalent curl"))
-                Spacer(Modifier.height(8.dp))
-                Text(g.actions.curl(a), style = HearthType.Mono, color = HearthColors.Muted, modifier = Modifier.verticalScroll(rememberScrollState()))
-                Text(tr("Khóa bí mật hiện dạng ***. Chúng chỉ nằm trong kho mã hóa của tablet.", "Secrets show as ***. They stay in the tablet's encrypted vault."), style = HearthType.Tiny)
-            }
-            HearthCard(Modifier.fillMaxWidth()) {
-                CardHeader("play", tr("Thử ngay", "Try it"), HearthColors.Mint)
-                Spacer(Modifier.height(8.dp))
-                TestRun(a)
-            }
-        }
-    }
-}
-
-@Composable
-private fun TestRun(a: CustomAction) {
-    val g = LocalGraph.current
-    val scope = rememberCoroutineScope()
-    var result by remember(a.id) { mutableStateOf<ActionResult?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        HButton(if (busy) tr("Đang gọi…", "Calling…") else tr("Gọi thử", "Send test"), {
-            busy = true
-            scope.launch { result = runCatching { g.actions.run(a) }.getOrElse { ActionResult(false, null, 0, it.message ?: "error", null) }; busy = false }
-        }, icon = "send", enabled = !busy, compact = true)
-        Spacer(Modifier.width(12.dp))
-        result?.let { r -> StatusPill("${r.status ?: "—"} · ${r.durationMs} ms", if (r.ok) Tone.GOOD else Tone.BAD) }
-    }
-    result?.let { r ->
-        Spacer(Modifier.height(8.dp))
-        Text(r.message + (r.bodyPreview?.let { "\n" + it.take(300) } ?: ""), style = HearthType.Mono, color = HearthColors.Muted, maxLines = 6)
-    }
-}
-
-@Composable
-private fun AuthEditor(a: CustomAction, save: (CustomAction) -> Unit) {
-    val g = LocalGraph.current
     val lang = LocalLang.current
-    val kinds = listOf("none" to lang.t("Không", "None"), "bearer" to "Bearer", "basic" to "Basic", "header" to "Header")
+    val cfg by g.config.config.state()
+    val a = cfg.action(shell.actionId.orEmpty()) ?: cfg.actions.lastOrNull()
+    if (a == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Unreachable(tr("Chưa có nút nào để sửa", "No button to edit yet"), tr("Tạo nút mới hoặc chọn một mẫu ở trang Nút bấm.", "Create a button or pick a template on the Buttons page."), tr("Về trang Nút bấm", "Go to Buttons"), { shell.pages[Section.ACTIONS] = 0 }, icon = "zap", actionIcon = "chevron-left")
+        }
+        return
+    }
+    fun edit(f: (CustomAction) -> CustomAction) { g.scope.launchUpdate(g) { c -> c.copy(actions = c.actions.map { if (it.id == a.id) f(it) else it }) } }
+    val gap = Arrangement.spacedBy(HearthDims.Gap)
+    Row(Modifier.fillMaxSize(), horizontalArrangement = gap) {
+        HearthCard(Modifier.weight(1f).fillMaxHeight()) {
+            CardHeader("palette", tr("Nút", "Button"))
+            Spacer(Modifier.height(14.dp))
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                Field(tr("Tên", "Name"), a.name, { v -> edit { it.copy(name = v) } }, key = a.id)
+                Label(tr("Biểu tượng", "Icon"))
+                IconPicker(actionIcons, a.icon, { v -> edit { it.copy(icon = v) } })
+                Label(tr("Màu", "Colour"))
+                TintPicker(a.tint) { v -> edit { it.copy(tint = v) } }
+                Label(tr("Trước khi chạy", "Before it runs"))
+                Segmented(listOf(Confirm.NONE to tr("Chạy ngay", "Just run"), Confirm.ASK to tr("Hỏi", "Ask"), Confirm.HOLD_1S to tr("Giữ 1 giây", "Hold 1 s")), a.confirm, { v -> edit { it.copy(confirm = v) } }, Modifier.fillMaxWidth(), fill = true)
+                Label(tr("Chỉ chạy khi có", "Only runs with"))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(Requirement.PC_ON to lang.t("PC bật", "PC on"), Requirement.TAILSCALE to "Tailscale", Requirement.INTERNET to "Internet").forEach { (r, l) ->
+                        Chip(l, r in a.requires, { edit { it.copy(requires = if (r in it.requires) it.requires - r else it.requires + r) } })
+                    }
+                }
+            }
+        }
+        HearthCard(Modifier.weight(1.25f).fillMaxHeight()) {
+            CardHeader("send", tr("Yêu cầu gửi đi", "Request"))
+            Spacer(Modifier.height(14.dp))
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Segmented(HttpMethod.entries.map { it to it.name }, a.method, { v -> edit { it.copy(method = v) } }, Modifier.fillMaxWidth(), fill = true)
+                Field(tr("Địa chỉ", "Address"), a.url, { v -> edit { it.copy(url = v.trim()) } }, mono = true, hint = "https://n8n.example/webhook/…", key = a.id)
+                Field(tr("Header, mỗi dòng một cái", "Headers, one per line"), a.headers.entries.joinToString("\n") { "${it.key}: ${it.value}" }, { v -> edit { it.copy(headers = parseHeaders(v)) } }, lines = 2, mono = true, hint = "Content-Type: application/json", key = a.id, error = { t -> t.lines().firstOrNull { it.isNotBlank() && (it.indexOf(':') < 1) }?.let { lang.t("Dòng “${it.take(24)}” chưa lưu. Viết dạng Tên: giá trị", "“${it.take(24)}” isn't saved. Write it as Name: value") } })
+                if (a.method != HttpMethod.GET) Field(tr("Nội dung", "Body"), a.body.orEmpty(), { v -> edit { it.copy(body = v.ifBlank { null }) } }, lines = 4, mono = true, hint = "{ }", key = a.id)
+                AuthEditor(a, ::edit)
+            }
+        }
+        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = gap) { TestCard(a); ResultCard(a, ::edit) }
+    }
+}
+
+@Composable
+private fun Label(text: String) = Text(text, style = HearthType.Label, modifier = Modifier.padding(top = 18.dp, bottom = 8.dp))
+
+private fun parseHeaders(text: String): Map<String, String> =
+    text.lines().mapNotNull { l -> l.split(':', limit = 2).takeIf { it.size == 2 && it[0].isNotBlank() }?.let { it[0].trim() to it[1].trim() } }.toMap()
+
+@Composable
+private fun ColumnScope.TestCard(a: CustomAction) {
+    val g = LocalGraph.current
+    val shell = LocalShell.current
+    val ui = LocalUi.current
+    val lang = LocalLang.current
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    var result by remember(a.id) { mutableStateOf<ActionResult?>(null) }
+    var busy by remember(a.id) { mutableStateOf(false) }
+    val curl = g.actions.curl(a)
+    HearthCard(Modifier.weight(1f).fillMaxWidth()) {
+        CardHeader("terminal", tr("Xem trước", "Preview")) {
+            IconButtonH("copy", { clipboard.setText(AnnotatedString(curl)); ui.say(lang.t("Đã chép lệnh, khóa bí mật được ẩn", "Copied, with secrets hidden"), Tone.GOOD) }, size = 40.dp, bare = true, tint = HearthColors.Muted, contentDescription = tr("Chép lệnh curl", "Copy the curl command"))
+        }
+        Spacer(Modifier.height(10.dp))
+        Box(Modifier.weight(1f).fillMaxWidth().clip(HearthShapeSmall).background(HearthColors.Bg).border(1.dp, HearthColors.Border, HearthShapeSmall).padding(12.dp)) {
+            val r = result
+            Text(if (r == null) curl else r.message + r.bodyPreview?.let { "\n\n" + it.take(600) }.orEmpty(), style = HearthType.Mono.copy(color = HearthColors.Muted), modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()))
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            HButton(if (busy) tr("Đang gọi…", "Calling…") else tr("Gọi thử", "Send a test"), {
+                fun send() {
+                    busy = true
+                    scope.launch { result = runCatching { g.actions.run(a) }.getOrElse { ActionResult(false, null, 0, it.message ?: "error", null) }; busy = false }
+                }
+                // A test is a real call, so it asks like the button does.
+                val missing = missingRequirement(a, g, lang)
+                if (missing != null) ui.say(missing, Tone.WARN)
+                else if (a.confirm == Confirm.NONE) send()
+                else shell.ask(lang.t("Gọi thử ${a.name}?", "Test ${a.name}?"), lang.t("Lệnh được gửi thật tới ${a.host}.", "This really calls ${a.host}."), if (a.confirm == Confirm.HOLD_1S) lang.t("Giữ để chạy", "Hold to run") else lang.t("Chạy", "Run"), hold = a.confirm == Confirm.HOLD_1S, danger = false) { send() }
+            }, icon = "play", style = ButtonStyle.PRIMARY, enabled = !busy && a.url.length > 10)
+            result?.let { r -> StatusPill("${r.status ?: tr("Lỗi", "Error")}, ${r.durationMs} ms", if (r.ok) Tone.GOOD else Tone.BAD) }
+        }
+    }
+}
+
+@Composable
+private fun ResultCard(a: CustomAction, edit: ((CustomAction) -> CustomAction) -> Unit) {
+    val g = LocalGraph.current
+    val ui = LocalUi.current
+    val shell = LocalShell.current
+    val lang = LocalLang.current
+    HearthCard(Modifier.fillMaxWidth()) {
+        Field(tr("Báo khi xong", "When it works, say"), a.successMessage, { v -> edit { it.copy(successMessage = v) } }, key = a.id)
+        Spacer(Modifier.height(12.dp))
+        Field(tr("Báo khi lỗi", "When it fails, say"), a.failMessage, { v -> edit { it.copy(failMessage = v) } }, key = a.id)
+        Spacer(Modifier.height(14.dp))
+        HButton(tr("Xóa nút này", "Delete this button"), {
+            val at = g.config.config.value.actions.indexOfFirst { it.id == a.id }
+            shell.actionId = null
+            shell.pages[Section.ACTIONS] = 0
+            ui.change(g, lang.t("Đã xóa ${a.name}", "${a.name} deleted"), undo = { c -> c.copy(actions = c.actions.putBack(a, at)) }) { c -> c.copy(actions = c.actions.filterNot { it.id == a.id }) }
+        }, Modifier.fillMaxWidth(), icon = "trash", style = ButtonStyle.DANGER)
+    }
+}
+
+@Composable
+private fun AuthEditor(a: CustomAction, edit: ((CustomAction) -> CustomAction) -> Unit) {
     val kind = when (a.auth) { is ActionAuth.None -> "none"; is ActionAuth.Bearer -> "bearer"; is ActionAuth.Basic -> "basic"; is ActionAuth.ApiKeyHeader -> "header" }
     val ref = SecretRef("action_${a.id}")
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(tr("Xác thực", "Auth"), style = HearthType.Label)
-        Segmented(kinds, kind, { k ->
-            save(a.copy(auth = when (k) {
-                "bearer" -> ActionAuth.Bearer(ref)
-                "basic" -> ActionAuth.Basic("", ref)
-                "header" -> ActionAuth.ApiKeyHeader("X-API-Key", ref)
-                else -> ActionAuth.None
-            }))
-        })
+    Column {
+        Text(tr("Đăng nhập bằng", "Sign in with"), style = HearthType.Label)
+        Spacer(Modifier.height(8.dp))
+        Segmented(listOf("none" to tr("Không", "None"), "bearer" to "Bearer", "basic" to "Basic", "header" to "API key"), kind, { k ->
+            if (k != kind) edit { it.copy(auth = when (k) { "bearer" -> ActionAuth.Bearer(ref); "basic" -> ActionAuth.Basic("", ref); "header" -> ActionAuth.ApiKeyHeader("X-API-Key", ref); else -> ActionAuth.None }) }
+        }, Modifier.fillMaxWidth(), fill = true)
     }
     val auth = a.auth
-    if (auth is ActionAuth.Basic) Field(tr("Tên đăng nhập", "User"), auth.user, { save(a.copy(auth = auth.copy(user = it))) }, key = a.id)
-    if (auth is ActionAuth.ApiKeyHeader) Field(tr("Tên header", "Header name"), auth.header, { save(a.copy(auth = auth.copy(header = it))) }, key = a.id)
-    if (auth !is ActionAuth.None) {
-        val secretName = when (auth) { is ActionAuth.Bearer -> auth.secret.name; is ActionAuth.Basic -> auth.secret.name; is ActionAuth.ApiKeyHeader -> auth.secret.name; else -> ref.name }
-        SecretField(secretName, tr("Khóa bí mật", "Secret"))
+    if (auth is ActionAuth.Basic) Field(tr("Tên đăng nhập", "User name"), auth.user, { v -> edit { x -> x.copy(auth = (x.auth as? ActionAuth.Basic)?.copy(user = v) ?: x.auth) } }, key = a.id)
+    if (auth is ActionAuth.ApiKeyHeader) Field(tr("Tên header", "Header name"), auth.header, { v -> edit { x -> x.copy(auth = (x.auth as? ActionAuth.ApiKeyHeader)?.copy(header = v) ?: x.auth) } }, mono = true, key = a.id)
+    val secret = when (auth) { is ActionAuth.Bearer -> auth.secret.name; is ActionAuth.Basic -> auth.secret.name; is ActionAuth.ApiKeyHeader -> auth.secret.name; is ActionAuth.None -> null }
+    if (secret == null) return
+    val g = LocalGraph.current
+    val cfg by g.config.config.state()
+    // A key other parts of the app rely on can't be replaced or removed from one button.
+    val shared = secret != ref.name && secret in Backup.secretNames(cfg.copy(actions = cfg.actions.filterNot { it.id == a.id }))
+    if (!shared) SecretField(secret, tr("Khóa bí mật", "Secret"))
+    else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(tr("Nút này dùng chung khóa $secret với phần khác của app nên không sửa ở đây.", "This button shares the key $secret with other parts of the app, so it can't be changed here."), style = HearthType.Small)
+        HButton(tr("Dùng khóa riêng", "Use its own key"), {
+            edit { x -> x.copy(auth = when (val u = x.auth) { is ActionAuth.Bearer -> u.copy(secret = ref); is ActionAuth.Basic -> u.copy(secret = ref); is ActionAuth.ApiKeyHeader -> u.copy(secret = ref); is ActionAuth.None -> u }) }
+        }, compact = true, style = ButtonStyle.TONAL)
     }
 }
 
@@ -282,12 +279,25 @@ fun SecretField(name: String, label: String, modifier: Modifier = Modifier) {
     val ui = LocalUi.current
     val lang = LocalLang.current
     var saved by remember(name) { mutableStateOf(g.vault.get(name) != null) }
-    var text by remember(name) { mutableStateOf("") }
-    Row(modifier, verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Field(label + if (saved) lang.t(" · đã lưu", " · saved") else "", text, { text = it }, Modifier.weight(1f), secret = true, hint = if (saved) "••••••••" else lang.t("Dán vào đây", "Paste here"))
-        HButton(tr("Lưu", "Save"), {
-            if (text.isNotBlank()) { g.vault.put(name, text.trim()); text = ""; saved = true; ui.say(lang.t("Đã lưu vào kho mã hóa", "Saved to the vault"), Tone.GOOD) }
-        }, compact = true, enabled = text.isNotBlank())
-        if (saved) HButton(tr("Xóa", "Remove"), { g.vault.remove(name); saved = false }, compact = true, style = ButtonStyle.GHOST)
+    val shell = LocalShell.current
+    val text = shell.drafts["secret:$name"].orEmpty()
+    fun set(v: String) = shell.draft("secret:$name", v)
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f)) {
+            Field(label, text, ::set, secret = true, hint = if (saved) "••••••••" else lang.t("Dán vào đây", "Paste here"))
+            Spacer(Modifier.height(6.dp))
+            val (icon, say, color) = when {
+                text.isNotBlank() -> Triple("circle-dot", tr("Chưa lưu. Bấm Lưu để giữ lại.", "Not saved. Tap Save to keep it."), HearthColors.Amber)
+                saved -> Triple("check", tr("Đã lưu, mã hóa trên tablet", "Saved, encrypted on the tablet"), HearthColors.Mint)
+                else -> Triple("circle-alert", tr("Chưa có. Dán vào rồi bấm Lưu.", "Not set. Paste it, then tap Save."), HearthColors.Muted)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) { HIcon(icon, tint = color, size = 13.dp); Spacer(Modifier.width(6.dp)); Text(say, style = HearthType.Tiny.copy(color = color), maxLines = 1) }
+        }
+        if (!saved || text.isNotBlank()) HButton(tr("Lưu", "Save"), {
+            if (text.isNotBlank()) runCatching { g.vault.put(name, text.trim()) }
+                .onSuccess { set(""); saved = true; ui.say(lang.t("Đã lưu vào kho mã hóa của tablet", "Saved in the tablet's encrypted vault"), Tone.GOOD) }
+                .onFailure { ui.say(lang.t("Chưa lưu được. Thử lại.", "Couldn't save it. Try again."), Tone.BAD) }
+        }, enabled = text.isNotBlank(), style = if (text.isNotBlank()) ButtonStyle.PRIMARY else ButtonStyle.TONAL)
+        else HButton(tr("Xóa", "Remove"), { runCatching { g.vault.remove(name) }.onSuccess { saved = false }.onFailure { ui.say(lang.t("Chưa xóa được. Thử lại.", "Couldn't remove it. Try again."), Tone.BAD) } }, style = ButtonStyle.GHOST)
     }
 }
