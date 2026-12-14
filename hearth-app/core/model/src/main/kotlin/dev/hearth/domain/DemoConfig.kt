@@ -11,6 +11,7 @@ import dev.hearth.model.Condition
 import dev.hearth.model.Confirm
 import dev.hearth.model.CustomAction
 import dev.hearth.model.Device
+import dev.hearth.model.DeviceChannel
 import dev.hearth.model.DeviceCommand
 import dev.hearth.model.FanLevels
 import dev.hearth.model.DeviceSource
@@ -49,8 +50,8 @@ object DemoConfig {
         val devices = listOf(
             Device("purifier", "Máy lọc không khí", "bedroom", DeviceType.PURIFIER, ha("fan.zhimi_vb4_air_purifier"), favourite = true),
             Device("bedroom_fan", "Quạt Lumias F09", "bedroom", DeviceType.FAN, ha("fan.nwt_lusf09_fan"), favourite = true),
-            Device("middle_light", "Đèn giữa", "bedroom", DeviceType.LIGHT, ha("switch.den_giua"), favourite = true),
-            Device("kitchen_light", "Đèn bếp", "bedroom", DeviceType.LIGHT, ha("switch.den_bep"), favourite = true),
+            Device("middle_light", "Đèn phòng", "bedroom", DeviceType.LIGHT, ha("switch.den_giua"), favourite = true,
+                channels = listOf(DeviceChannel("Đèn giữa", "switch.den_giua"), DeviceChannel("Đèn bếp", "switch.den_bep"), DeviceChannel("Đèn tủ", "switch.den_tu"))),
             Device("bedroom_ac", "Điều hòa", "bedroom", DeviceType.SCENE_BUTTON, ha("scene.ac_on"), favourite = true,
                 buttons = listOf(
                     SceneButton("Bật", "scene.ac_on"), SceneButton("Tắt", "scene.ac_off"), SceneButton("Hẹn 30 phút", "scene.ac_0_5_hours_timer"), SceneButton("Hẹn 1 giờ", "scene.ac_1_hour_timer"),

@@ -81,10 +81,15 @@ data class Device(
     val buttons: List<SceneButton> = emptyList(),
     /** How many speeds the fan really has, when Home Assistant doesn't say or gets it wrong. */
     val speedLevels: Int? = null,
+    /** A wall switch with several lamps on it: each lamp. The tile's own power switches all of them. */
+    val channels: List<DeviceChannel> = emptyList(),
 )
 
 @Serializable
 data class SceneButton(val label: String, val entityId: String)
+
+@Serializable
+data class DeviceChannel(val label: String, val entityId: String)
 
 // ---------- Scenes ----------
 

@@ -4,6 +4,7 @@ import dev.hearth.model.Device
 import dev.hearth.model.DeviceSource
 import dev.hearth.model.DeviceType
 import dev.hearth.model.SceneButton
+import java.text.Normalizer
 
 /** Something in Home Assistant the user can add to a room, with the tile type Hearth would use for it. */
 data class HaEntity(
@@ -22,14 +23,21 @@ object HaImport {
     private val domains = setOf("light", "switch", "fan", "climate", "camera", "sensor", "binary_sensor", "scene", "script", "button", "humidifier")
     private val lightWords = listOf("đèn", "light", "lamp", "bulb")
 
+    /** Vietnamese can be typed with its marks as separate characters, which looks the same and doesn't match. */
+    private fun plain(name: String) = Normalizer.normalize(name, Normalizer.Form.NFC).lowercase()
+    fun isLamp(name: String) = plain(name).let { n -> lightWords.any { it in n } }
+
+    /** Xiaomi Home leaves double spaces in its names. */
+    fun tidyName(name: String) = name.trim().replace(Regex("\\s+"), " ")
+
     fun typeFor(s: HaState, name: String = s.string("friendly_name").orEmpty()): DeviceType? {
         val domain = s.entity_id.substringBefore('.')
         val id = s.entity_id.lowercase()
-        val low = name.lowercase()
+        val low = plain(name)
         return when (domain) {
             "light" -> if ("strip" in id || Regex("(^|[^a-z])led([^a-z]|$)") in id.replace('_', ' ') || "dây" in low) DeviceType.STRIP else DeviceType.LIGHT
             // A wall switch named after a lamp is a lamp to the person tapping it.
-            "switch" -> if (lightWords.any { it in low || it in id }) DeviceType.LIGHT else DeviceType.PLUG
+            "switch" -> if (isLamp(low) || isLamp(id)) DeviceType.LIGHT else DeviceType.PLUG
             "fan" -> if ("purifier" in id || "airp" in id || "lọc" in low || "purifier" in low) DeviceType.PURIFIER else DeviceType.FAN
             "humidifier" -> DeviceType.PURIFIER
             "climate" -> DeviceType.CLIMATE
@@ -48,7 +56,7 @@ object HaImport {
      * twenty: its sensors and switches come along on their own.
      */
     fun candidates(states: List<HaState>, existing: List<Device>, reg: HaRegistry = HaRegistry()): List<HaEntity> {
-        val taken = existing.mapNotNull { (it.source as? DeviceSource.Ha)?.entityId }.toSet() + existing.flatMap { d -> d.buttons.map { it.entityId } }.toSet()
+        val taken = existing.mapNotNull { (it.source as? DeviceSource.Ha)?.entityId }.toSet() + existing.flatMap { d -> d.buttons.map { it.entityId } + d.channels.map { it.entityId } }.toSet()
         val byId = states.associateBy { it.entity_id }
         fun domain(id: String) = id.substringBefore('.')
         /** The entity that stands for the whole device, if it has one. */
@@ -69,7 +77,7 @@ object HaImport {
                 // One switch on a device is the device, so it takes the name given to it in Home Assistant.
                 val alone = e?.deviceId?.let { d -> reg.ofDevice(d).count { domain(it.entityId) == domain(s.entity_id) && it.category == null && !it.hidden } == 1 } == true
                 val name = if (device != null && (owner == s.entity_id || (alone && domain(s.entity_id) in setOf("light", "switch")))) device else s.string("friendly_name") ?: prettify(s.entity_id)
-                typeFor(s, name)?.let { t -> HaEntity(s.entity_id, name.trim(), s.state, t, reg.area(s.entity_id), main = t != DeviceType.SENSOR && t != DeviceType.SCENE_BUTTON) }
+                typeFor(s, name)?.let { t -> HaEntity(s.entity_id, tidyName(name), s.state, t, reg.area(s.entity_id), main = t != DeviceType.SENSOR && t != DeviceType.SCENE_BUTTON) }
             }
             .toList()
         return (single + ac).sortedWith(compareBy({ !it.main }, { it.type.ordinal }, { it.name.lowercase() }))

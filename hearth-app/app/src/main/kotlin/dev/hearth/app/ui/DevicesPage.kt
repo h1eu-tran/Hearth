@@ -278,7 +278,7 @@ internal fun DeviceSettings(id: String, close: () -> Unit) {
     }
     Spacer(Modifier.height(16.dp))
     Field(tr("Tên", "Name"), draft.name, { v -> set { it.copy(name = v) } }, Modifier.fillMaxWidth(), hint = d.name)
-    val kinds = when (d.type) {
+    val kinds = if (d.channels.isNotEmpty()) emptyList() else when (d.type) {
         DeviceType.LIGHT, DeviceType.PLUG, DeviceType.STRIP -> listOf(DeviceType.LIGHT, DeviceType.STRIP, DeviceType.PLUG)
         DeviceType.FAN, DeviceType.PURIFIER -> listOf(DeviceType.FAN, DeviceType.PURIFIER)
         else -> emptyList()

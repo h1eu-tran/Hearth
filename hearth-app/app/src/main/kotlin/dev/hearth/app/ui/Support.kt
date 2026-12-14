@@ -26,6 +26,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.hearth.app.AppGraph
 import dev.hearth.domain.DeviceWords
+import dev.hearth.model.ControlKind
+import dev.hearth.model.Device
+import dev.hearth.model.DeviceControl
 import dev.hearth.model.DeviceState
 import java.util.Locale
 import dev.hearth.model.DeviceType
@@ -190,8 +193,9 @@ fun deviceSub(type: DeviceType, s: DeviceState?, lang: Language): String {
     if (s == null) return "…"
     if (!s.available) return lang.t("Không phản hồi", "Unavailable")
     return when (type) {
-        DeviceType.LIGHT, DeviceType.STRIP -> if (s.on) (s.brightness?.let { "$it%" } ?: lang.t("Bật", "On")) else lang.t("Tắt", "Off")
-        DeviceType.FAN -> if (s.on) listOfNotNull(speedText(s, lang), s.mode?.let { DeviceWords.mode(it, lang) }).joinToString(", ").ifEmpty { lang.t("Bật", "On") } else lang.t("Tắt", "Off")
+        DeviceType.LIGHT, DeviceType.STRIP -> if (s.on) (s.channels.takeIf { it.isNotEmpty() }?.let { c -> lang.t("${c.count { it.on }}/${c.size} đang bật", "${c.count { it.on }}/${c.size} on") } ?: s.brightness?.let { "$it%" } ?: lang.t("Bật", "On")) else lang.t("Tắt", "Off")
+        DeviceType.FAN -> if (s.on) listOfNotNull(speedText(s, lang), s.mode?.let { DeviceWords.mode(it, lang) }).joinToString(", ").ifEmpty { lang.t("Bật", "On") }
+            else if (s.controls.any { it.kind == ControlKind.LIGHT && it.on }) lang.t("Tắt, đèn đang bật", "Off, light on") else lang.t("Tắt", "Off")
         DeviceType.PURIFIER -> listOfNotNull(if (s.on) s.mode?.let { DeviceWords.mode(it, lang) } ?: speedText(s, lang) ?: lang.t("Bật", "On") else lang.t("Tắt", "Off"), s.pm25?.let { "PM2.5 $it" }).joinToString(", ")
         DeviceType.PLUG -> if (s.on) (s.powerW?.let { "${it.toInt()} W" } ?: lang.t("Bật", "On")) else lang.t("Tắt", "Off")
         // What it's set to comes first; the room's own temperature is named, so the two can't be confused.
@@ -237,6 +241,12 @@ fun deviceTint(type: DeviceType, s: DeviceState?): Color? = when (type) {
     DeviceType.PLUG, DeviceType.PURIFIER -> HearthColors.Mint
     DeviceType.CAMERA, DeviceType.SENSOR -> null
 }
+
+/** The lamp built into a fan, while it is lit. It burns on its own, also when the fan is off. */
+fun fanLamps(d: Device, s: DeviceState?): List<DeviceControl> = if (d.type == DeviceType.FAN && s?.available == true) s.controls.filter { it.kind == ControlKind.LIGHT && it.available } else emptyList()
+
+/** Whether anything on this device is on, for counting. */
+fun isActive(d: Device, s: DeviceState?): Boolean = isToggleable(d.type) && (s?.on == true || fanLamps(d, s).any { it.on })
 
 fun isToggleable(t: DeviceType) = t != DeviceType.SENSOR && t != DeviceType.CAMERA && t != DeviceType.SCENE_BUTTON
 

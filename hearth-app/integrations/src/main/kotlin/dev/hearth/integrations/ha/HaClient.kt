@@ -43,9 +43,17 @@ data class HaState(
 }
 
 /** One entity as Home Assistant files it: which device it belongs to, and whether it is a setting or hidden. */
-data class HaRegEntity(val entityId: String, val deviceId: String?, val areaId: String?, val name: String?, val category: String?, val hidden: Boolean)
+data class HaRegEntity(
+    val entityId: String, val deviceId: String?, val areaId: String?, val name: String?, val category: String?, val hidden: Boolean,
+    /** Its name was typed by someone in Home Assistant. */
+    val renamed: Boolean = false,
+)
 
-data class HaRegDevice(val id: String, val name: String, val areaId: String?, val model: String?)
+data class HaRegDevice(
+    val id: String, val name: String, val areaId: String?, val model: String?,
+    /** The wall switch this is one channel of. Tuya files every channel as a device of its own. */
+    val parentId: String? = null,
+)
 
 /** How Home Assistant groups entities into devices and rooms. Empty when it can't be read; everything then works by entity alone. */
 data class HaRegistry(
@@ -83,15 +91,20 @@ internal class RegistryReader(firstId: Int) {
         if (wait.isNotEmpty()) return null
         fun rows(k: String) = got[k].orEmpty().filterIsInstance<JsonObject>()
         fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+        fun ids(d: JsonObject) = (d["identifiers"] as? JsonArray).orEmpty().mapNotNull { i -> (i as? JsonArray)?.map { (it as? JsonPrimitive)?.contentOrNull.orEmpty() }?.takeIf { it.size == 2 } }
+        val owner = rows("device").flatMap { d -> ids(d).map { it to d.s("id") } }.toMap()
+        fun parent(d: JsonObject) = ids(d).firstNotNullOfOrNull { (from, id) -> channelEnd.find(id)?.let { owner[listOf(from, id.removeRange(it.range))] } }
         return HaRegistry(
             rows("entity").filter { it.s("disabled_by") == null }.mapNotNull { e ->
-                e.s("entity_id")?.let { HaRegEntity(it, e.s("device_id"), e.s("area_id"), e.s("name") ?: e.s("original_name"), e.s("entity_category"), e.s("hidden_by") != null) }
+                e.s("entity_id")?.let { HaRegEntity(it, e.s("device_id"), e.s("area_id"), e.s("name") ?: e.s("original_name"), e.s("entity_category"), e.s("hidden_by") != null, e.s("name") != null) }
             }.associateBy { it.entityId },
-            rows("device").mapNotNull { d -> d.s("id")?.let { HaRegDevice(it, d.s("name_by_user") ?: d.s("name") ?: it, d.s("area_id"), d.s("model")) } }.associateBy { it.id },
+            rows("device").mapNotNull { d -> d.s("id")?.let { HaRegDevice(it, d.s("name_by_user") ?: d.s("name") ?: it, d.s("area_id"), d.s("model"), parent(d)) } }.associateBy { it.id },
             rows("area").mapNotNull { a -> (a.s("area_id") ?: return@mapNotNull null) to (a.s("name") ?: return@mapNotNull null) }.toMap(),
         )
     }
 }
+
+private val channelEnd = Regex("_channel_\\d+$")
 
 class HaException(message: String, val status: Int? = null) : Exception(message)
 

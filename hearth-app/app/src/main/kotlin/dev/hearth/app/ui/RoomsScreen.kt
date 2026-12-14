@@ -130,10 +130,19 @@ private fun RoomHeader(room: Room) {
     val link by g.home.link.state()
     val usable = cfg.devicesIn(room.id).filter { isToggleable(it.type) && devices[it.id]?.available != false }
     val lights = usable.filter { it.type == DeviceType.LIGHT || it.type == DeviceType.STRIP }
-    val on = usable.filter { devices[it.id]?.on == true }
+    val on = usable.filter { isActive(it, devices[it.id]) }
+    val lamps = usable.flatMap { d -> fanLamps(d, devices[d.id]).map { d to it } }
+    /** Switches [list] and every fan's lamp. Undo puts back exactly what changed: of a wall switch, only the lamps that were lit. */
     fun switch(list: List<Device>, to: Boolean, text: String) {
         val change = list.filter { (devices[it.id]?.on == true) != to }
-        ui.run(text, undo = { setAll(g.home, change, !to) }) { setAll(g.home, change, to) }
+        val turn = lamps.filter { (_, c) -> c.on != to }
+        fun lamp(d: Device, c: DeviceControl, v: Boolean) = d.id to DeviceCommand.Control(c.entityId, if (v) "on" else "off", c.name)
+        val go = change.map { it.id to DeviceCommand.Power(to) } + turn.map { (d, c) -> lamp(d, c, to) }
+        val back = change.flatMap { d ->
+            val lit = devices[d.id]?.channels.orEmpty().filter { it.on }
+            if (!to && lit.isNotEmpty()) lit.map { lamp(d, it, true) } else listOf(d.id to DeviceCommand.Power(!to))
+        } + turn.map { (d, c) -> lamp(d, c, !to) }
+        ui.run(text, undo = { sendAll(g.home, back) }) { sendAll(g.home, go) }
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f)) {
@@ -145,17 +154,17 @@ private fun RoomHeader(room: Room) {
                 style = HearthType.Small,
             )
         }
-        if (lights.size > 1) {
-            val lit = lights.any { devices[it.id]?.on == true }
+        if (lights.size + lamps.size > 1) {
+            val lit = lights.any { devices[it.id]?.on == true } || lamps.any { (_, c) -> c.on }
             HButton(if (lit) tr("Tắt đèn", "Lights off") else tr("Bật đèn", "Lights on"), { switch(lights, !lit, if (lit) lang.t("Đã tắt đèn ${room.name}", "${room.name} lights off") else lang.t("Đã bật đèn ${room.name}", "${room.name} lights on")) }, icon = "lightbulb", compact = true)
         }
         if (on.isNotEmpty()) HButton(tr("Tắt hết", "All off"), { switch(on, false, lang.t("Đã tắt ${on.size} thiết bị", "${on.size} devices off")) }, icon = "power", compact = true)
     }
 }
 
-/** Switches several devices and reports the first failure, if any. */
-private suspend fun setAll(home: HomeRepository, list: List<Device>, on: Boolean): Result<Unit> =
-    list.map { home.send(it.id, DeviceCommand.Power(on)) }.firstOrNull { it.isFailure } ?: Result.success(Unit)
+/** Sends several commands and reports the first failure, if any. One that fails doesn't stop the rest. */
+private suspend fun sendAll(home: HomeRepository, list: List<Pair<String, DeviceCommand>>): Result<Unit> =
+    list.map { (id, c) -> home.send(id, c) }.firstOrNull { it.isFailure } ?: Result.success(Unit)
 
 /** Full controls for one device over any page, opened with a press and hold. */
 @Composable
@@ -208,11 +217,14 @@ fun ColumnScope.DevicePanel(d: Device, onClose: (() -> Unit)?) {
         return
     }
     // A wall switch that HA lists as a light only turns on and off.
-    val plain = d.type == DeviceType.PLUG || (d.type == DeviceType.LIGHT && s?.dimmable == false)
+    val plain = d.channels.isNotEmpty() || d.type == DeviceType.PLUG || (d.type == DeviceType.LIGHT && s?.dimmable == false)
     // Whatever doesn't fit scrolls, so the line under it is never squeezed out.
     val scroll = remember(d.id) { ScrollState(0) }
     Column(Modifier.weight(1f).fillMaxWidth().fadeEnd(scroll).verticalScroll(scroll)) { when {
-        plain -> PowerPad(d, s, on, tint ?: HearthColors.Mint, ::send)
+        plain -> {
+            PowerPad(d, s, on, tint ?: HearthColors.Mint, ::send)
+            s?.let { Channels(it, ::send) }
+        }
         d.type == DeviceType.LIGHT || d.type == DeviceType.STRIP -> LightControls(d, s, ::send)
         (d.type == DeviceType.FAN || d.type == DeviceType.PURIFIER) && s != null -> FanControls(d, s, ::send)
         d.type == DeviceType.CLIMATE -> ClimateControls(s, ::send)
@@ -244,19 +256,36 @@ fun ColumnScope.DevicePanel(d: Device, onClose: (() -> Unit)?) {
 /** A big target for things that only turn on and off. */
 @Composable
 private fun PowerPad(d: Device, s: DeviceState?, on: Boolean, tint: Color, send: (DeviceCommand) -> Unit) {
+    val many = s?.channels.orEmpty().isNotEmpty()
     Column(
-        Modifier.fillMaxWidth().height(220.dp).pressable({ send(DeviceCommand.Power(!on)) }, shape = HearthShapeTile).clip(HearthShapeTile)
+        Modifier.fillMaxWidth().height(if (many) 190.dp else 220.dp).pressable({ send(DeviceCommand.Power(!on)) }, shape = HearthShapeTile).clip(HearthShapeTile)
             .background(HearthColors.Card2).border(1.dp, if (on) tint.copy(alpha = 0.35f) else HearthColors.Border2, HearthShapeTile),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
         IconBadge("power", if (on) tint else null, 76.dp, active = on)
         Spacer(Modifier.height(16.dp))
-        Text(if (on) tr("Đang bật", "On") else tr("Đang tắt", "Off"), style = HearthType.Title)
-        Text(if (on) tr("Chạm để tắt", "Tap to turn off") else tr("Chạm để bật", "Tap to turn on"), style = HearthType.Small)
+        Text(if (many) deviceSub(DeviceType.LIGHT, s, LocalLang.current) else if (on) tr("Đang bật", "On") else tr("Đang tắt", "Off"), style = HearthType.Title)
+        Text(
+            if (many) (if (on) tr("Chạm để tắt hết", "Tap to turn all off") else tr("Chạm để bật hết", "Tap to turn all on")) else if (on) tr("Chạm để tắt", "Tap to turn off") else tr("Chạm để bật", "Tap to turn on"),
+            style = HearthType.Small,
+        )
     }
     if (d.type == DeviceType.PLUG && s?.powerW != null) {
         Spacer(Modifier.height(20.dp))
         Stat("${s.powerW!!.toInt()}", tr("Điện đang dùng", "Power draw"), unit = "W")
+    }
+}
+
+/** A switch for each lamp of a wall switch that has several. */
+@Composable
+private fun Channels(s: DeviceState, send: (DeviceCommand) -> Unit) {
+    if (s.channels.isEmpty()) return
+    Group(tr("Từng đèn", "Each lamp"))
+    s.channels.chunked(2).forEach { row ->
+        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            row.forEach { c -> SwitchCell("lightbulb", c.name, c.on, HearthColors.Amber, Modifier.weight(1f), c.available) { send(DeviceCommand.Control(c.entityId, if (it) "on" else "off", c.name)) } }
+            if (row.size == 1) Spacer(Modifier.weight(1f))
+        }
     }
 }
 

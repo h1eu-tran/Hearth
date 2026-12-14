@@ -241,6 +241,20 @@ class ScreensTest {
         until("swinging at 90") { at("switch.nwt_lusf09_vertical_angle") == "on" && at("switch.nwt_lusf09_vertical") == "on" }
     }
 
+    /** "All off" also reaches a lamp that burns on a fan, and undo lights only what was lit. */
+    @Test fun allOffAndUndoCoverEveryLamp() {
+        val g = liveHome()
+        fun lamps(id: String) = g.home.devices.value[id]!!.controls.filter { it.kind == dev.hearth.model.ControlKind.LIGHT || it.kind == dev.hearth.model.ControlKind.CHANNEL }.map { it.on }
+        runBlocking { g.home.send("bedroom_fan", dev.hearth.model.DeviceCommand.Control("light.nwt_lusf09_light", "on")) }
+        live.open(Section.ROOMS, 0)
+        until("rooms open") { sees("Tắt hết") }
+        compose.onAllNodesWithText("Tắt hết").onFirst().performClick()
+        until("all dark") { lamps("middle_light").none { it } && lamps("bedroom_fan").none { it } && !g.home.devices.value["bedroom_fan"]!!.on }
+        until("undo offered") { sees("Hoàn tác") }
+        compose.onAllNodesWithText("Hoàn tác").onFirst().performClick()
+        until("as before") { lamps("middle_light") == listOf(true, false, false) && lamps("bedroom_fan") == listOf(true) && g.home.devices.value["bedroom_fan"]!!.on }
+    }
+
     /** Closing a form with changes asks first, and nothing is written until Save. */
     @Test fun closingAFormWithChangesAsksFirst() {
         val g = liveHome()

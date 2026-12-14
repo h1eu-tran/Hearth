@@ -302,7 +302,7 @@ private fun pageTitle(): Pair<String, String> {
         Section.PC -> (pc.hostname ?: cfg.pc.name) to pc.sentence(lang)
         Section.CALENDAR -> tr("Lịch", "Calendar") to longDate(lang)
         Section.ROOMS -> {
-            val on = cfg.devices.count { isToggleable(it.type) && devices[it.id]?.on == true }
+            val on = cfg.devices.count { isActive(it, devices[it.id]) }
             tr("Phòng", "Rooms") to when {
                 home != Link.CONNECTED -> "Home Assistant: " + home.label(lang).lowercase()
                 cfg.devices.isEmpty() -> tr("Chưa có thiết bị nào", "No devices yet")
