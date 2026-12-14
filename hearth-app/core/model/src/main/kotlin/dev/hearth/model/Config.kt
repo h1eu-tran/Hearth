@@ -22,6 +22,7 @@ data class HearthConfig(
     val pc: PcConfig = PcConfig(),
     val connections: Connections = Connections(),
     val tablet: TabletSettings = TabletSettings(),
+    val calendar: CalendarSettings = CalendarSettings(),
 ) {
     fun room(id: String) = rooms.firstOrNull { it.id == id }
     fun device(id: String) = devices.firstOrNull { it.id == id }
@@ -406,6 +407,10 @@ data class Connections(
     val longitude: Double = 106.7009,
     val pingHost: String = "1.1.1.1",
 )
+
+/** Which of Home Assistant's calendars to leave out. New ones show up by themselves. */
+@Serializable
+data class CalendarSettings(val hidden: List<String> = emptyList())
 
 @Serializable
 enum class ReconnectPolicy { GENTLE, AGGRESSIVE }

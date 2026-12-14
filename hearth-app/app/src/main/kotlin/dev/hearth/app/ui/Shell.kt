@@ -73,6 +73,7 @@ import java.util.Locale
 enum class Section(val icon: String, val vi: String, val en: String) {
     HOME("house", "Trang chủ", "Home"),
     PC("monitor", "PC", "PC"),
+    CALENDAR("calendar", "Lịch", "Calendar"),
     ROOMS("sofa", "Phòng", "Rooms"),
     SCENES("wand-sparkles", "Cảnh", "Scenes"),
     NETWORK("network", "Mạng", "Network"),
@@ -115,6 +116,7 @@ class ShellState {
 
 const val TABLET_CONNECTIONS_PAGE = 1
 const val TABLET_ROOMS_PAGE = 2
+const val TABLET_CALENDAR_PAGE = 3
 
 val LocalShell = staticCompositionLocalOf<ShellState> { error("No shell") }
 
@@ -149,6 +151,7 @@ fun HearthRoot(g: AppGraph, systemReduceMotion: Boolean, onRestart: () -> Unit, 
                             when (s) {
                                 Section.HOME -> HomeScreen()
                                 Section.PC -> PcScreen()
+                                Section.CALENDAR -> CalendarScreen()
                                 Section.ROOMS -> RoomsScreen()
                                 Section.SCENES -> ScenesScreen()
                                 Section.NETWORK -> NetworkScreen()
@@ -263,6 +266,7 @@ private fun pageTitle(): Pair<String, String> {
     return when (shell.section) {
         Section.HOME -> greeting() to longDate(lang)
         Section.PC -> (pc.hostname ?: cfg.pc.name) to pc.sentence(lang)
+        Section.CALENDAR -> tr("Lịch", "Calendar") to longDate(lang)
         Section.ROOMS -> {
             val on = cfg.devices.count { isToggleable(it.type) && devices[it.id]?.on == true }
             tr("Phòng", "Rooms") to when {

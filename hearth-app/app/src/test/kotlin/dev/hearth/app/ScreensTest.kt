@@ -106,8 +106,17 @@ class ScreensTest {
     @Test fun tablet() = page("tablet_1", Section.TABLET)
     @Test fun tabletConnections() = page("tablet_2", Section.TABLET, 1)
     @Test fun tabletRooms() = page("tablet_3", Section.TABLET, 2)
-    @Test fun tabletPc() = page("tablet_4", Section.TABLET, 3)
-    @Test fun tabletSecurity() = page("tablet_5", Section.TABLET, 4)
+    @Test fun tabletPc() = page("tablet_4", Section.TABLET, 4)
+    @Test fun tabletSecurity() = page("tablet_5", Section.TABLET, 5)
+
+    @Test fun calendar() = page("calendar_1", Section.CALENDAR)
+    @Test fun calendarSettings() = page("tablet_calendar", Section.TABLET, dev.hearth.app.ui.TABLET_CALENDAR_PAGE)
+    @Test fun calendarEvent() = shot("calendar_event", tap = "Họp tuần nhóm sản phẩm") { open(Section.CALENDAR) }
+    @Test fun calendarOffline() = shot("calendar_stale", graph = { g -> (g.calendar.state as kotlinx.coroutines.flow.MutableStateFlow).value = g.calendar.state.value.copy(stale = true) }) { open(Section.CALENDAR) }
+    @Test fun calendarEmpty() = shot("calendar_empty", graph = { g -> (g.calendar.state as kotlinx.coroutines.flow.MutableStateFlow).value = dev.hearth.domain.CalendarState() }) { open(Section.CALENDAR) }
+    @Test fun restWithoutCalendar() = shot("overlay_rest_empty", graph = { g -> (g.calendar.state as kotlinx.coroutines.flow.MutableStateFlow).value = dev.hearth.domain.CalendarState() }) { resting = true }
+    @Test fun calendarLarge() = shot("large_calendar", graph = { g -> runBlocking { g.config.update { it.copy(tablet = it.tablet.copy(uiSize = dev.hearth.model.UiSize.LARGE)) } } }) { open(Section.CALENDAR) }
+    @Test fun restLarge() = shot("large_rest", graph = { g -> runBlocking { g.config.update { it.copy(tablet = it.tablet.copy(uiSize = dev.hearth.model.UiSize.LARGE)) } } }) { resting = true }
 
     @Test fun homePcOff() = shot("state_home_pc_off", graph = off) { open(Section.HOME, 0) }
     @Test fun pcOff() = shot("state_pc_off", graph = off) { open(Section.PC, 0) }
