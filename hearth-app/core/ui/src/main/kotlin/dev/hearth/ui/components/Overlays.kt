@@ -153,7 +153,7 @@ fun BoxScope.Sheet(
         Column(
             modifier.widthIn(max = maxWidth).fillMaxWidth()
                 .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
-                .background(HearthColors.Card)
+                .background(HearthColors.Sheet)
                 .border(1.dp, HearthColors.Border2, RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
                 // Swallow taps so they don't reach the scrim.
                 .clickable(remember { MutableInteractionSource() }, indication = null) {}
@@ -232,7 +232,7 @@ fun BoxScope.ToastHost(state: ToastState) {
     ) {
         val t = toast ?: return@AnimatedVisibility
         Row(
-            Modifier.widthIn(min = 280.dp, max = 640.dp).clip(RoundedCornerShape(16.dp)).background(HearthColors.Card3)
+            Modifier.widthIn(min = 280.dp, max = 640.dp).clip(RoundedCornerShape(16.dp)).background(HearthColors.Sheet)
                 .border(1.dp, HearthColors.Border2, RoundedCornerShape(16.dp)).padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

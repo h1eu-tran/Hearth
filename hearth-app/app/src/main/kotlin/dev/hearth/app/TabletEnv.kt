@@ -1,6 +1,11 @@
 package dev.hearth.app
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.os.Build
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -42,6 +47,11 @@ class TabletEnv(private val context: Context, private val scope: CoroutineScope)
     val brightness: StateFlow<Int?> = _brightness.asStateFlow()
     private var manualUntil = 0L
 
+    /** The tablet's own battery, for the rest screen. Null until Android first reports it. */
+    data class Battery(val percent: Int, val charging: Boolean)
+    private val _battery = MutableStateFlow<Battery?>(null)
+    val battery: StateFlow<Battery?> = _battery.asStateFlow()
+
     val tabletControl = object : TabletControl {
         override fun setBrightness(percent: Int) {
             _brightness.value = percent.coerceIn(1, 100)
@@ -53,6 +63,7 @@ class TabletEnv(private val context: Context, private val scope: CoroutineScope)
 
     fun start(config: () -> HearthConfig) {
         watchWifi(config)
+        watchBattery()
         scope.launch {
             while (isActive) {
                 val b = config().tablet.brightness
@@ -67,6 +78,22 @@ class TabletEnv(private val context: Context, private val scope: CoroutineScope)
                 delay(30_000)
             }
         }
+    }
+
+    private fun watchBattery() {
+        fun read(i: Intent) {
+            val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+            val status = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+            if (level >= 0) _battery.value = Battery(level * 100 / scale, status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL)
+        }
+        val receiver = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) = read(i) }
+        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        // A system broadcast, so it is the same with either flag; Android 13 and later just want one given.
+        val sticky = runCatching {
+            if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED) else context.registerReceiver(receiver, filter)
+        }.getOrNull()
+        sticky?.let(::read)
     }
 
     private fun watchWifi(config: () -> HearthConfig) {
