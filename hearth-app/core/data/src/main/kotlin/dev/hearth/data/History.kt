@@ -100,12 +100,12 @@ class AppPrefs(private val context: Context) {
 class BackupManager(private val config: ConfigRepository) {
     fun export(): String = Backup.encode(config.config.value)
 
-    data class Preview(val config: HearthConfig?, val issues: List<ConfigIssue>, val error: String?) {
+    data class Preview(val config: HearthConfig?, val issues: List<ConfigIssue>, val error: String?, val paused: List<String> = emptyList()) {
         val canImport get() = config != null && issues.none { it.error }
     }
 
     fun preview(text: String): Preview = Backup.decode(text).fold(
-        onSuccess = { Preview(it, Backup.validate(it), null) },
+        onSuccess = { Backup.paused(it).let { (c, names) -> Preview(c, Backup.validate(c), null, names) } },
         onFailure = { Preview(null, emptyList(), it.message ?: "Invalid JSON") },
     )
 

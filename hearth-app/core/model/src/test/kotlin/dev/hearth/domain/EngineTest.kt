@@ -162,6 +162,22 @@ class EngineTest {
     }
 
     @Test
+    fun aRestoredFileDoesNotActOnThePcByItself() {
+        val type = Step.PcText("calc")
+        val c = DemoConfig.config.copy(
+            scenes = listOf(Scene("s", "Typing", steps = listOf(type), schedule = Schedule(true, 60)), Scene("l", "Lamp", steps = listOf(Step.Delay(1)), schedule = Schedule(true, 60))),
+            automations = listOf(
+                Automation("a", "Runs it", trigger = Trigger.InternetBack, action = AutomationAction.RunScene("s")), Automation("b", "Steps", trigger = Trigger.InternetBack, action = AutomationAction.RunSteps(listOf(Step.PcKeys("Win+R")))),
+                Automation("c", "Harmless", trigger = Trigger.InternetBack, action = AutomationAction.Alert("x")),
+            ),
+        )
+        val (safe, names) = Backup.paused(c)
+        assertEquals(listOf("Typing", "Runs it", "Steps"), names)
+        assertEquals(listOf(false, true), safe.scenes.map { it.schedule!!.enabled })
+        assertEquals(listOf(false, false, true), safe.automations.map { it.enabled })
+    }
+
+    @Test
     fun comingHomeFiresOnceAndNotAfterAReconnect() = fires(Trigger.HaState("person.hieu", "Hiếu", StateOp.IS, "home")) { _, home, _, _, count ->
         fun at(s: String?) { home.followed.value = if (s == null) emptyMap() else mapOf("person.hieu" to s) }
         assertEquals("already home at the start", 0, count())

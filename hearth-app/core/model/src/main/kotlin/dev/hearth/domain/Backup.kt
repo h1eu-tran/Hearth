@@ -75,6 +75,27 @@ object Backup {
         return issues
     }
 
+    /** Steps that could do anything at all on the PC or in Home Assistant, because what they do is written in the step itself. */
+    private val Step.openEnded get() = this is Step.PcKeys || this is Step.PcText || this is Step.OpenLink || this is Step.OpenApp || this is Step.HaRun
+
+    /**
+     * A file from someone else must not act by itself right after it's restored. Whatever would run open-ended steps on its own
+     * comes in switched off; the names of those are given, so their owner can look at them and switch them on.
+     */
+    fun paused(c: HearthConfig): Pair<HearthConfig, List<String>> {
+        val names = mutableListOf<String>()
+        val scenes = c.scenes.map { s -> if (s.schedule?.enabled == true && s.steps.any { it.openEnded }) { names += s.name; s.copy(schedule = s.schedule.copy(enabled = false)) } else s }
+        val automations = c.automations.map { a ->
+            val steps = when (val act = a.action) {
+                is AutomationAction.RunScene -> c.scene(act.sceneId)?.steps.orEmpty()
+                is AutomationAction.RunSteps -> act.steps
+                is AutomationAction.Alert -> emptyList()
+            }
+            if (a.enabled && steps.any { it.openEnded }) { names += a.name; a.copy(enabled = false) } else a
+        }
+        return c.copy(scenes = scenes, automations = automations) to names
+    }
+
     /** Names of every vault secret the config refers to, so the restore screen can list what to re-enter. */
     fun secretNames(c: HearthConfig): Set<String> {
         val names = mutableSetOf(c.connections.haToken.name, c.connections.agentToken.name, c.connections.blynkToken.name)
