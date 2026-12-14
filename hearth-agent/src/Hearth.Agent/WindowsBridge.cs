@@ -215,7 +215,8 @@ internal sealed class WindowsBridge : IOsBridge, IDisposable
             case "lock": LockWorkStation(); break;
             case "sleep": After(delaySec, () => SetSuspendState(false, false, false)); break;
             case "hibernate": After(delaySec, () => SetSuspendState(true, false, false)); break;
-            case "monitor_off": SendMessage(new IntPtr(0xFFFF), 0x0112 /* WM_SYSCOMMAND */, new IntPtr(0xF170) /* SC_MONITORPOWER */, new IntPtr(2)); break;
+            // Posted, because waiting for an answer from every window would hang on one that is stuck.
+            case "monitor_off": PostMessage(new IntPtr(0xFFFF), 0x0112 /* WM_SYSCOMMAND */, new IntPtr(0xF170) /* SC_MONITORPOWER */, new IntPtr(2)); break;
         }
     }
 

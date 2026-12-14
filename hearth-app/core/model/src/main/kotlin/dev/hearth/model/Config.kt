@@ -139,12 +139,12 @@ sealed interface Step {
 val Step.idempotent: Boolean
     get() = when (this) {
         is Step.DeviceSet, is Step.PcVolume, is Step.TabletBrightness, is Step.Delay -> true
-        is Step.PcPower -> action == PcPowerAction.ON || action == PcPowerAction.LOCK
+        is Step.PcPower -> action == PcPowerAction.ON || action == PcPowerAction.LOCK || action == PcPowerAction.SCREEN_OFF
         is Step.OpenOnPc, is Step.RunAction -> false
     }
 
 @Serializable
-enum class PcPowerAction { ON, SHUTDOWN, RESTART, SLEEP, LOCK }
+enum class PcPowerAction { ON, SHUTDOWN, RESTART, SLEEP, LOCK, SCREEN_OFF }
 
 @Serializable
 sealed interface DeviceCommand {

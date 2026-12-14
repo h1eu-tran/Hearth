@@ -127,7 +127,7 @@ private fun SceneList(selected: String?, m: Modifier) {
 // ---------- Steps ----------
 
 private fun stepIcon(s: Step, cfg: HearthConfig) = when (s) {
-    is Step.PcPower -> when (s.action) { PcPowerAction.SLEEP -> "moon"; PcPowerAction.LOCK -> "lock"; else -> "power" }
+    is Step.PcPower -> when (s.action) { PcPowerAction.SLEEP -> "moon"; PcPowerAction.LOCK -> "lock"; PcPowerAction.SCREEN_OFF -> "monitor-off"; else -> "power" }
     is Step.DeviceSet -> cfg.device(s.deviceId)?.type?.icon() ?: "circle-alert"
     is Step.OpenOnPc -> cfg.launch.firstOrNull { it.id == s.launchId }?.icon ?: "app-window"
     is Step.RunAction -> cfg.action(s.actionId)?.icon ?: "zap"
@@ -262,7 +262,7 @@ private fun ColumnScope.StepEditor(initial: Step?, close: () -> Unit, onSave: (S
             }
             StepKind.PC -> {
                 val names = mapOf(
-                    PcPowerAction.ON to lang.t("Bật", "Turn on"), PcPowerAction.SLEEP to lang.t("Ngủ", "Sleep"), PcPowerAction.LOCK to lang.t("Khóa", "Lock"),
+                    PcPowerAction.ON to lang.t("Bật", "Turn on"), PcPowerAction.SLEEP to lang.t("Ngủ", "Sleep"), PcPowerAction.LOCK to lang.t("Khóa", "Lock"), PcPowerAction.SCREEN_OFF to lang.t("Tắt màn hình", "Screen off"),
                     PcPowerAction.SHUTDOWN to lang.t("Tắt máy", "Shut down"), PcPowerAction.RESTART to lang.t("Khởi động lại", "Restart"),
                 )
                 ChipFlow { names.forEach { (a, n) -> Chip(n, (step as? Step.PcPower)?.action == a, { step = Step.PcPower(a) }) } }

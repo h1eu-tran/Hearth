@@ -122,6 +122,7 @@ private fun PcPowerCard(m: Modifier) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 HButton(tr("Khóa", "Lock"), { shell.pcPower(ui, g, lang, PcPowerAction.LOCK) }, Modifier.weight(1f), icon = "lock")
                 HButton(tr("Ngủ", "Sleep"), { shell.pcPower(ui, g, lang, PcPowerAction.SLEEP) }, Modifier.weight(1f), icon = "moon")
+                HButton(tr("Tắt màn hình", "Screen off"), { shell.pcPower(ui, g, lang, PcPowerAction.SCREEN_OFF) }, Modifier.weight(1.5f), icon = "monitor-off")
             }
             Spacer(Modifier.height(10.dp))
             val tip = { ui.say(lang.t("Giữ 1 giây để chạy lệnh này", "Hold for 1 second to run this")) }

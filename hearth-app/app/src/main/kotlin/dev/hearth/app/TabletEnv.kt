@@ -124,6 +124,7 @@ class ViStepLabeler(private val cfg: () -> HearthConfig) : StepLabeler {
             dev.hearth.model.PcPowerAction.RESTART -> "Khởi động lại PC"
             dev.hearth.model.PcPowerAction.SLEEP -> "Cho PC ngủ"
             dev.hearth.model.PcPowerAction.LOCK -> "Khóa PC"
+            dev.hearth.model.PcPowerAction.SCREEN_OFF -> "Tắt màn hình PC"
         }
         is Step.DeviceSet -> "${cfg().device(step.deviceId)?.name ?: step.deviceId}: ${describe(step.command)}"
         is Step.OpenOnPc -> "Mở ${cfg().launch.firstOrNull { it.id == step.launchId }?.name ?: step.launchId}"

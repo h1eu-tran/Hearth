@@ -78,6 +78,7 @@ suspend fun PcRepository.run(action: PcPowerAction): Result<Unit> = when (action
     PcPowerAction.RESTART -> power(AgentPowerAction.RESTART)
     PcPowerAction.SLEEP -> power(AgentPowerAction.SLEEP)
     PcPowerAction.LOCK -> power(AgentPowerAction.LOCK)
+    PcPowerAction.SCREEN_OFF -> power(AgentPowerAction.MONITOR_OFF)
 }
 
 interface HomeRepository {

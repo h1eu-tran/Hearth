@@ -429,6 +429,7 @@ fun ShellState.pcPower(ui: Ui, g: AppGraph, lang: Language, action: PcPowerActio
         return
     }
     if (power != PcPower.ON) { ui.say(g.pc.state.value.blocked(lang) ?: "", Tone.WARN); return }
+    if (action == PcPowerAction.SCREEN_OFF) { ui.run(lang.t("Đã tắt màn hình PC. Chạm chuột hoặc phím là sáng lại.", "PC screen off. Any key or mouse move wakes it.")) { g.pc.run(action) }; return }
     if (action == PcPowerAction.LOCK) { ui.run(lang.t("Đã khóa PC", "PC locked")) { g.pc.run(action) }; return }
     if (confirmed) { ui.run { g.pc.run(action) }; return }
     val unsaved = lang.t("Việc chưa lưu trên PC sẽ mất.", "Unsaved work on the PC will be lost.")
