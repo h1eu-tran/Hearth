@@ -343,6 +343,8 @@ Mẹo: đặt tên thiết bị gọn trong HA (Settings → Devices → chọn 
 - Tự động chạy lúc điều kiện *vừa* đúng. Điều kiện đã đúng sẵn khi mở app hoặc khi nối lại mạng thì không chạy.
 - Một tự động nghỉ 5 phút sau mỗi lần chạy.
 - "Về nhà" và "rời nhà" cần app Home Assistant trên điện thoại, đã gắn với một người trong **Cài đặt → Mọi người** của HA.
+- Điện thoại có app Home Assistant cũng thêm được thành một ô: **Tablet → Phòng và thiết bị → Tải → Thêm**. Ô này cho biết ở nhà hay đi vắng, pin, bước chân, chế độ tập trung và bộ nhớ trống. Địa chỉ, tên Wi-Fi và dữ liệu sức khỏe không hiện, vì ai đứng trước tablet cũng đọc được.
+- Nhập file sao lưu thì các tự động và lịch có bước gõ phím, mở app, mở link trên PC hoặc chạy script sẽ tắt sẵn. Xem lại rồi bật từng cái.
 - Tablet phải bật và app phải đang chạy.
 
 ### Lịch Google trên tablet
