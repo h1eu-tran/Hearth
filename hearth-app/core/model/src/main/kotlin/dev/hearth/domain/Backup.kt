@@ -75,8 +75,8 @@ object Backup {
         return issues
     }
 
-    /** Steps that could do anything at all on the PC or in Home Assistant, because what they do is written in the step itself. */
-    private val Step.openEnded get() = this is Step.PcKeys || this is Step.PcText || this is Step.OpenLink || this is Step.OpenApp || this is Step.HaRun
+    /** Steps that could do anything at all on the PC or in Home Assistant, because the file itself says what they do. A button can send any request, with a stored key. */
+    private val Step.openEnded get() = this is Step.PcKeys || this is Step.PcText || this is Step.OpenLink || this is Step.OpenApp || this is Step.HaRun || this is Step.RunAction
 
     /**
      * A file from someone else must not act by itself right after it's restored. Whatever would run open-ended steps on its own

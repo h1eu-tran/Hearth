@@ -169,12 +169,13 @@ class EngineTest {
             automations = listOf(
                 Automation("a", "Runs it", trigger = Trigger.InternetBack, action = AutomationAction.RunScene("s")), Automation("b", "Steps", trigger = Trigger.InternetBack, action = AutomationAction.RunSteps(listOf(Step.PcKeys("Win+R")))),
                 Automation("c", "Harmless", trigger = Trigger.InternetBack, action = AutomationAction.Alert("x")),
+                Automation("d", "Button", trigger = Trigger.InternetBack, action = AutomationAction.RunSteps(listOf(Step.RunAction("x")))),
             ),
         )
         val (safe, names) = Backup.paused(c)
-        assertEquals(listOf("Typing", "Runs it", "Steps"), names)
+        assertEquals(listOf("Typing", "Runs it", "Steps", "Button"), names)
         assertEquals(listOf(false, true), safe.scenes.map { it.schedule!!.enabled })
-        assertEquals(listOf(false, false, true), safe.automations.map { it.enabled })
+        assertEquals(listOf(false, false, true, false), safe.automations.map { it.enabled })
     }
 
     @Test
