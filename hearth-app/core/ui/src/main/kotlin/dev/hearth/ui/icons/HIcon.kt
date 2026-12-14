@@ -28,17 +28,18 @@ object HearthIcons {
     )
     private val cache = HashMap<String, ImageVector>()
 
-    fun get(name: String): ImageVector {
+    /** [solid] fills the shape in as well, for an icon that is switched on, such as a favourite's star. */
+    fun get(name: String, solid: Boolean = false): ImageVector {
         val key = aliases[name] ?: name
-        return cache.getOrPut(key) { build(key, LucidePaths.all[key] ?: LucidePaths.all.getValue("circle-dot")) }
+        return cache.getOrPut(if (solid) "$key/solid" else key) { build(key, LucidePaths.all[key] ?: LucidePaths.all.getValue("circle-dot"), solid) }
     }
 
-    private fun build(name: String, paths: List<String>): ImageVector {
+    private fun build(name: String, paths: List<String>, solid: Boolean): ImageVector {
         val b = ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
         for (d in paths) {
             b.addPath(
                 pathData = addPathNodes(d),
-                fill = null,
+                fill = if (solid) SolidColor(Color.Black) else null,
                 stroke = SolidColor(Color.Black),
                 strokeLineWidth = 1.7f,
                 strokeLineCap = StrokeCap.Round,
@@ -50,6 +51,6 @@ object HearthIcons {
 }
 
 @Composable
-fun HIcon(name: String, modifier: Modifier = Modifier, tint: Color = HearthColors.Text, size: Dp = 20.dp, contentDescription: String? = null) {
-    Icon(HearthIcons.get(name), contentDescription, modifier.size(size), tint = tint)
+fun HIcon(name: String, modifier: Modifier = Modifier, tint: Color = HearthColors.Text, size: Dp = 20.dp, contentDescription: String? = null, solid: Boolean = false) {
+    Icon(HearthIcons.get(name, solid), contentDescription, modifier.size(size), tint = tint)
 }

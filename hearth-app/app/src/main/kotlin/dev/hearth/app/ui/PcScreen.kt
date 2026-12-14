@@ -413,6 +413,6 @@ private fun LaunchTile(item: LaunchItem, m: Modifier) {
         IconBadge(item.icon, if (item.kind == LaunchKind.SCRIPT) null else item.tint.color(), 44.dp)
         Spacer(Modifier.width(12.dp))
         Text(if (item.kind == LaunchKind.SCRIPT) item.name.substringBeforeLast('.') else item.name, style = HearthType.Label, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        IconButtonH("star", { pin() }, bare = true, tint = if (item.pinned) HearthColors.Amber else HearthColors.Faint, contentDescription = if (item.pinned) tr("Bỏ ghim", "Unpin") else tr("Ghim", "Pin"))
+        IconButtonH("star", { pin() }, bare = true, solid = item.pinned, tint = if (item.pinned) HearthColors.Amber else HearthColors.Faint, contentDescription = if (item.pinned) tr("Bỏ ghim", "Unpin") else tr("Ghim", "Pin"))
     }
 }
