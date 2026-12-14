@@ -417,22 +417,22 @@ private fun GatedChoice(deviceId: String, gate: DeviceControl, c: DeviceControl)
     }
 }
 
-/** A switch as a tile with its name. [on] is null for a plain button. */
+/** A switch as a tile with its name. [on] is null for a plain button. [brief] leaves "on" and "off" to the colour, where there is no room for a second line. */
 @Composable
-private fun SwitchCell(icon: String, name: String, on: Boolean?, tint: Color, modifier: Modifier, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+internal fun SwitchCell(icon: String, name: String, on: Boolean?, tint: Color, modifier: Modifier, enabled: Boolean = true, brief: Boolean = false, onChange: (Boolean) -> Unit) {
     val lit = on == true
     Row(
         modifier.height(60.dp)
             .semantics(mergeDescendants = true) { if (on != null) { role = Role.Switch; toggleableState = ToggleableState(on) } else role = Role.Button }
             .pressable({ onChange(!lit) }, enabled = enabled, shape = HearthShapeTile).clip(HearthShapeTile)
-            .background(if (lit) tint.copy(alpha = 0.14f) else HearthColors.Card2).padding(horizontal = 16.dp),
+            .background(if (lit) tint.copy(alpha = 0.14f) else HearthColors.Card2).padding(horizontal = if (brief) 12.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         HIcon(icon, tint = if (lit) tint else HearthColors.Muted, size = 20.dp)
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(if (brief) 8.dp else 14.dp))
         Column(Modifier.weight(1f)) {
             Text(name, style = HearthType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (on != null) Text(if (!enabled) tr("Không phản hồi", "Unavailable") else if (on) tr("Bật", "On") else tr("Tắt", "Off"), style = HearthType.Tiny)
+            if (on != null && !(brief && enabled)) Text(if (!enabled) tr("Không phản hồi", "Unavailable") else if (on) tr("Bật", "On") else tr("Tắt", "Off"), style = HearthType.Tiny)
         }
     }
 }

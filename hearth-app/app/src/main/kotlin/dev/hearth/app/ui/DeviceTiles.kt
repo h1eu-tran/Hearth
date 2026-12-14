@@ -129,6 +129,50 @@ internal fun RichTile(d: Device, modifier: Modifier = Modifier) {
     }
 }
 
+/** A wall switch with several lamps, for Home: one button for all of them and each lamp under it. Tap anywhere else to open the rest. */
+@Composable
+internal fun LampsTile(d: Device, modifier: Modifier = Modifier) {
+    val g = LocalGraph.current
+    val ui = LocalUi.current
+    val shell = LocalShell.current
+    val devices by g.home.devices.state()
+    val s = devices[d.id] ?: DeviceState(d.id, available = false)
+    BoxWithConstraints(modifier) {
+        val scale = LocalDensity.current.fontScale
+        // Too low for a row of lamps under the name: the plain tile, which switches them all.
+        if (maxHeight < 112.dp || s.channels.isEmpty()) { DeviceCell(d, Modifier.fillMaxSize()); return@BoxWithConstraints }
+        val cols = when { maxHeight < 130.dp + 56.dp * minOf(s.channels.size, 3) -> s.channels.size; s.channels.size <= 3 -> 1; else -> 2 }
+        val rows = s.channels.chunked(cols)
+        val low = maxHeight < 160.dp
+        val gap = if (low) 8.dp else 10.dp
+        val on = s.on && s.available
+        HearthCard(Modifier.fillMaxSize(), onClick = { shell.deviceSheet = d.id }, padding = if (low) PaddingValues(horizontal = 16.dp, vertical = 10.dp) else PaddingValues(HearthDims.PadSmall)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconBadge(d.icon(), if (on) HearthColors.Amber else null, if (low) 34.dp else 40.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(d.name, style = if (low) HearthType.Label else HearthType.Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(deviceSub(d.type, s, LocalLang.current), style = if (low) HearthType.Tiny else HearthType.Small, maxLines = 1)
+                }
+                PowerDot(on, d.name, HearthColors.Amber, enabled = s.available, size = if (low) 40.dp else HearthDims.Touch) { ui.run { g.home.send(d.id, DeviceCommand.Power(it)) } }
+            }
+            Spacer(Modifier.height(if (low) gap else 16.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(gap)) {
+                rows.forEach { row ->
+                    Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                        row.forEach { c ->
+                            SwitchCell("lightbulb", c.name, c.on, HearthColors.Amber, Modifier.weight(1f).fillMaxHeight(), c.available, brief = low || scale > 1.2f) {
+                                ui.run { g.home.send(d.id, DeviceCommand.Control(c.entityId, if (it) "on" else "off", c.name)) }
+                            }
+                        }
+                        repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** PM2.5 on a dial with what it means beside it, then the room's temperature and humidity. */
 @Composable
 internal fun AirSummary(s: DeviceState, dial: Dp) {

@@ -116,7 +116,10 @@ private fun Overview() {
     val list = cfg.devices.filter { it.favourite }.ifEmpty { cfg.devices.filter { isToggleable(it.type) } }
     val rich = list.filter { it.type in richTypes }.sortedBy { richTypes.indexOf(it.type) }.take(2)
     val remote = list.firstOrNull { it.type == DeviceType.SCENE_BUTTON && it.buttons.size > 1 }
-    val cells = list.filter { it !in rich && it != remote }
+    val others = list.filter { it !in rich && it != remote }
+    // A wall switch with several lamps gets the full width, so each lamp has its own button. With other devices around, one fits.
+    val lamps = others.filter { it.channels.isNotEmpty() }.let { l -> if (l.size == others.size) l.take(2) else l.take(1) }
+    val cells = others - lamps.toSet()
     val gap = Arrangement.spacedBy(HearthDims.Gap)
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // With the large interface size the cards need the room more than the margins do.
@@ -131,7 +134,8 @@ private fun Overview() {
                     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         Unreachable(tr("Chưa có thiết bị nào", "No devices yet"), tr("Thêm đèn, quạt, máy lọc và điều hòa từ Home Assistant. Thiết bị có sao sẽ hiện ở đây.", "Add lights, fans, purifiers and ACs from Home Assistant. Starred ones show up here."), tr("Thêm thiết bị", "Add devices"), { shell.openRoomEditor() }, icon = "house", actionIcon = "plus", primary = true)
                     }
-                } else if (cells.isNotEmpty() || remote != null) Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = gap) {
+                } else if (others.isNotEmpty() || remote != null) Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = gap) {
+                    lamps.forEach { LampsTile(it, Modifier.weight(1.25f).fillMaxWidth()) }
                     if (cells.isNotEmpty()) FitGrid(cells, Modifier.weight(1f).fillMaxWidth(), if (cells.size > 4) 110.dp else 150.dp, 92.dp, maxCols = if (cells.size > 4) 3 else 2, gap = HearthDims.Gap, stretchLast = true) { d, m -> DeviceCell(d, m) }
                     if (remote != null) RemoteStrip(remote, Modifier.fillMaxWidth().height(76.dp))
                 }

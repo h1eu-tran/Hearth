@@ -241,6 +241,19 @@ class ScreensTest {
         until("swinging at 90") { at("switch.nwt_lusf09_vertical_angle") == "on" && at("switch.nwt_lusf09_vertical") == "on" }
     }
 
+    private fun onlyLamps(g: AppGraph) = runBlocking { g.config.update { c -> c.copy(devices = c.devices.filter { it.id in setOf("purifier", "bedroom_fan", "middle_light") }) } }
+    @Test fun homeLamps() = shot("home_lamps", graph = { onlyLamps(it) }) { open(Section.HOME, 0) }
+    @Test fun homeLampsLarge() = shot("large_home_lamps", graph = { g -> onlyLamps(g); runBlocking { g.config.update { it.copy(tablet = it.tablet.copy(uiSize = dev.hearth.model.UiSize.LARGE)) } } }) { open(Section.HOME, 0) }
+
+    /** Each lamp of a wall switch has its own button on Home. */
+    @Test fun aLampSwitchesAloneFromHome() {
+        val g = liveHome()
+        fun lamps() = g.home.devices.value["middle_light"]!!.channels.map { it.on }
+        until("lamps shown") { sees("Đèn bếp") }
+        compose.onAllNodesWithText("Đèn bếp").onFirst().performClick()
+        until("only that one changed") { lamps() == listOf(true, true, false) }
+    }
+
     /** "All off" also reaches a lamp that burns on a fan, and undo lights only what was lit. */
     @Test fun allOffAndUndoCoverEveryLamp() {
         val g = liveHome()
