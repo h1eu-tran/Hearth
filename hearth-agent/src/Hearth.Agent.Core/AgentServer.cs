@@ -21,6 +21,8 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
 {
     public const string Version = "0.1.0";
     private WebApplication? _app;
+    /** Turns the PC off later, see [ShutdownTimer]. */
+    public ShutdownTimer Timer { get; } = new(settings, os, log);
     private int _clients;
 
     public int Port { get; private set; }
@@ -47,6 +49,8 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
             o.SerializerOptions.DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull;
         });
         var app = builder.Build();
+        Timer.Changed += () => _ = Broadcast(TimerEvent());
+        Timer.Due += () => _ = Broadcast(Wire.Event("power", new { state = "shutting_down" }));
         app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
         app.Use(Guard);
         Map(app);
@@ -107,6 +111,16 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
             return Results.NoContent();
         });
 
+        app.MapGet("/v1/power/timer", () => Results.Json(new TimerDto(Timer.RemainingSec), Wire.Json));
+        app.MapPost("/v1/power/timer", (TimerSetDto t) =>
+        {
+            if (!settings.AllowPower) return Error(403, "disabled", "Điều khiển nguồn đang tắt trong Hearth Agent.");
+            if (t.InSec is < ShutdownTimer.MinSec or > ShutdownTimer.MaxSec) return Error(400, "bad_time", "Hẹn giờ tắt máy từ 1 phút đến 24 giờ.");
+            Timer.Set(t.InSec);
+            return Results.Json(new TimerDto(Timer.RemainingSec), Wire.Json);
+        });
+        app.MapDelete("/v1/power/timer", () => { Timer.Cancel(); return Results.NoContent(); });
+
         app.MapGet("/v1/audio", () => Results.Json(os.ReadAudio(), Wire.Json));
         app.MapPost("/v1/audio", (AudioSetDto a) => { os.SetAudio(a.Volume, a.Muted); return Results.Json(os.ReadAudio(), Wire.Json); });
 
@@ -155,6 +169,8 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
         });
     }
 
+    private string TimerEvent() => Wire.Event("timer", new TimerDto(Timer.RemainingSec));
+
     private InfoDto Info() => new(os.Hostname, os.OsName, Version, settings.AllowScreenPreview, settings.Launch.Select(l => new LaunchItemDto(l.Id, l.Name, l.Kind)).ToList());
 
     // ---------- WebSocket ----------
@@ -196,6 +212,7 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
         try
         {
             await Send(c, Wire.Event("hello", new { hostname = os.Hostname, screenPreview = settings.AllowScreenPreview, version = Version }));
+            await Send(c, TimerEvent());
             var pump = Task.Run(() => Pump(c, cts.Token));
             var screen = Task.Run(() => ScreenLoop(c, cts.Token));
             await Receive(c, cts.Token);
@@ -305,6 +322,7 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
 
     public async ValueTask DisposeAsync()
     {
+        Timer.Dispose();
         if (_app != null) { await _app.StopAsync(); await _app.DisposeAsync(); }
     }
 }

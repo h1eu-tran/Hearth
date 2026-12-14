@@ -24,6 +24,7 @@ public sealed class FakeOsBridge : IOsBridge
     public Task MediaAsync(string cmd) { if (cmd == "play_pause") _playing = !_playing; Calls.Add($"media {cmd}"); return Task.CompletedTask; }
     public string? ForegroundApp() => "Visual Studio Code";
     public void Power(string action, int delaySec) => Calls.Add($"power {action} {delaySec}");
+    public void CancelShutdown() => Calls.Add("cancel shutdown");
     public void Launch(LaunchItem item) => Calls.Add($"launch {item.Id}");
     public void TypeText(string text) => Calls.Add($"text {text}");
     public void SendKeys(string combo) => Calls.Add($"keys {combo}");

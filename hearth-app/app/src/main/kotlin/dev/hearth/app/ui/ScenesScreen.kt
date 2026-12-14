@@ -127,7 +127,7 @@ private fun SceneList(selected: String?, m: Modifier) {
 // ---------- Steps ----------
 
 private fun stepIcon(s: Step, cfg: HearthConfig) = when (s) {
-    is Step.PcPower -> if (s.action == PcPowerAction.SLEEP) "moon" else if (s.action == PcPowerAction.LOCK) "lock" else "power"
+    is Step.PcPower -> when (s.action) { PcPowerAction.SLEEP -> "moon"; PcPowerAction.LOCK -> "lock"; else -> "power" }
     is Step.DeviceSet -> cfg.device(s.deviceId)?.type?.icon() ?: "circle-alert"
     is Step.OpenOnPc -> cfg.launch.firstOrNull { it.id == s.launchId }?.icon ?: "app-window"
     is Step.RunAction -> cfg.action(s.actionId)?.icon ?: "zap"
@@ -343,11 +343,12 @@ private fun CommandEditor(d: Device, s: DeviceState?, cmd: DeviceCommand, set: (
 
 /** A value with minus and plus, for times and temperatures. */
 @Composable
-fun Stepper(value: String, onMinus: () -> Unit, onPlus: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+fun Stepper(value: String, onMinus: () -> Unit, onPlus: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, label: String? = null) {
+    val of = label?.let { " $it" }.orEmpty()
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (value.length > 3) 12.dp else 2.dp)) {
-        IconButtonH("minus", onMinus, enabled = enabled, contentDescription = tr("Giảm", "Less"))
+        IconButtonH("minus", onMinus, enabled = enabled, contentDescription = tr("Giảm", "Less") + of)
         Text(value, style = HearthType.Big.copy(color = if (enabled) HearthColors.Text else HearthColors.Muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center), modifier = Modifier.widthIn(min = 48.dp), maxLines = 1)
-        IconButtonH("plus", onPlus, enabled = enabled, contentDescription = tr("Tăng", "More"))
+        IconButtonH("plus", onPlus, enabled = enabled, contentDescription = tr("Tăng", "More") + of)
     }
 }
 

@@ -41,6 +41,7 @@ Fill in `password` under `mqtt` in `agent.json`, then pick **Đọc lại cài �
 | GET/POST | `/v1/audio` | `{volume?, muted?}` | `{volume, muted, device}` |
 | POST | `/v1/media` | `{cmd: play_pause\|next\|prev\|stop}` | 204 |
 | POST | `/v1/power` | `{action: shutdown\|restart\|sleep\|hibernate\|lock\|logoff\|monitor_off, delaySec}` | 204 |
+| GET/POST/DELETE | `/v1/power/timer` | `{inSec}`, 60 to 86400 | `{inSec}`, left out when no timer is set |
 | POST | `/v1/launch` | `{id}` | 204 |
 | POST | `/v1/input/text` | `{text}` | 204 |
 | POST | `/v1/input/keys` | `{combo}` e.g. `Ctrl+Shift+Esc`, `Win+D`, `F5` | 204 |
@@ -51,7 +52,7 @@ Fill in `password` under `mqtt` in `agent.json`, then pick **Đọc lại cài �
 Errors: `{"error": {"code": "...", "message": "..."}}` with a 4xx/5xx status.
 
 WebSocket messages are JSON with a `t` field.
-Agent → tablet: `hello`, `stats` (every 2 s), `audio`, `media`, `foreground`, `power`, plus binary JPEG frames while the screen is on.
+Agent → tablet: `hello`, `stats` (every 2 s), `audio`, `media`, `foreground`, `power`, `timer {inSec?}`, plus binary JPEG frames while the screen is on.
 Tablet → agent: `mouse {dx,dy}`, `click {button,double}`, `scroll {dy}`, `screen {on,fps}`.
 
 Pairing QR text: `hearth://pair?h=<lan ip>&t=<tailscale ip>&p=7710&c=<code>&s=<sha256>&n=<pc name>`.

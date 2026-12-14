@@ -116,6 +116,23 @@ public sealed class AgentServerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Shutdown_timer_is_set_read_and_cancelled()
+    {
+        _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await PairAsync());
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsJsonAsync("/v1/power/timer", new { inSec = 5 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsJsonAsync("/v1/power/timer", new { inSec = 90_000 })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _http.PostAsJsonAsync("/v1/power/timer", new { inSec = 5400 })).StatusCode);
+        var t = await _http.GetFromJsonAsync<JsonElement>("/v1/power/timer");
+        Assert.InRange(t.GetProperty("inSec").GetInt32(), 5390, 5400);
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync("/v1/power/timer")).StatusCode);
+        Assert.Null(_server.Timer.At);
+        Assert.Empty(_os.Calls);
+
+        _settings.AllowPower = false;
+        Assert.Equal(HttpStatusCode.Forbidden, (await _http.PostAsJsonAsync("/v1/power/timer", new { inSec = 5400 })).StatusCode);
+    }
+
+    [Fact]
     public async Task Audio_media_keys_and_launch_work()
     {
         _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await PairAsync());

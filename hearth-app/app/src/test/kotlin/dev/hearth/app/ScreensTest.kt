@@ -125,6 +125,9 @@ class ScreensTest {
     @Test fun pcOff() = shot("state_pc_off", graph = off) { open(Section.PC, 0) }
     @Test fun remotePcOff() = shot("state_remote_pc_off", graph = off) { open(Section.PC, 1) }
     @Test fun pcBooting() = shot("state_pc_booting", graph = { g -> off(g); g.pcUntil(PcPower.BOOTING) { powerOn() } }) { open(Section.PC, 0) }
+    @Test fun pcTimer() = shot("pc_timer", tap = "Hẹn giờ tắt máy") { open(Section.PC, 0) }
+    @Test fun pcTimerSet() = shot("pc_timer_set", graph = { g -> runBlocking { g.pc.shutdownIn(5_430) } }) { open(Section.PC, 0) }
+    @Test fun homeTimerSet() = shot("home_timer_set", graph = { g -> runBlocking { g.pc.shutdownIn(5_430) } }) { open(Section.HOME, 0) }
     @Test fun alerts() = shot("overlay_alerts") { alertsOpen = true }
     @Test fun palette() = shot("overlay_palette") { paletteOpen = true }
     @Test fun screensaver() = shot("overlay_rest") { resting = true }

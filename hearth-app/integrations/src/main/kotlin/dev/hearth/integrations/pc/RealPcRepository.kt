@@ -117,7 +117,7 @@ class RealPcRepository(
                 if (connected) break
             }
             if (_state.value.agent == Link.CONNECTED || _state.value.agent == Link.CONNECTING) {
-                _state.update { it.copy(agent = Link.OFFLINE, stats = null, route = Route.NONE) }
+                _state.update { it.copy(agent = Link.OFFLINE, stats = null, route = Route.NONE, shutdownAtMs = null) }
             }
             delay(if (booting) 2_000 else b.next())
         }
@@ -151,6 +151,7 @@ class RealPcRepository(
             is AgentEvent.Audio -> _state.update { it.copy(audio = AudioState(e.audio.volume, e.audio.muted, e.audio.device)) }
             is AgentEvent.Media -> _state.update { it.copy(media = e.media?.let { m -> MediaState(m.title, m.artist, m.app, m.playing, m.positionSec, m.durationSec) }) }
             is AgentEvent.Power -> if (e.state == "shutting_down") _state.update { it.copy(power = PcPower.SHUTTING_DOWN) } else if (e.state == "sleeping") _state.update { it.copy(power = PcPower.SLEEPING) }
+            is AgentEvent.Timer -> _state.update { it.copy(shutdownAtMs = e.inSec?.let { s -> t + s * 1000L }) }
             is AgentEvent.Screen -> frames.tryEmit(e.jpeg)
         }
     }
@@ -270,6 +271,12 @@ class RealPcRepository(
         if (_state.value.agent != Link.CONNECTED) return Result.failure(IllegalStateException("Agent trên PC chưa kết nối"))
         return runCatching { block(c) }
     }
+
+    override suspend fun shutdownIn(seconds: Int) = withAgent { it.shutdownIn(seconds) }
+        .onSuccess { _state.update { s -> s.copy(shutdownAtMs = now() + seconds * 1000L) } }
+
+    override suspend fun cancelShutdown() = withAgent { it.cancelShutdown() }
+        .onSuccess { _state.update { s -> s.copy(shutdownAtMs = null) } }
 
     override suspend fun setVolume(level: Int) = withAgent { it.audio(AgentAudioSet(volume = level.coerceIn(0, 100))) }
         .onSuccess { _state.update { s -> s.copy(audio = s.audio.copy(volume = level, muted = false)) } }

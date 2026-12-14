@@ -219,6 +219,8 @@ internal sealed class WindowsBridge : IOsBridge, IDisposable
         }
     }
 
+    public void CancelShutdown() => Process.Start(new ProcessStartInfo("shutdown.exe", "/a") { CreateNoWindow = true, UseShellExecute = false });
+
     private static void After(int sec, Action a) => _ = Task.Run(async () => { await Task.Delay(TimeSpan.FromSeconds(Math.Max(1, sec))); a(); });
 
     // ---------- Launch and input ----------

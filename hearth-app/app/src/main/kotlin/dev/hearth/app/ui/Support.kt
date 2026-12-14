@@ -139,6 +139,7 @@ fun duration(sec: Long, lang: Language): String {
     val d = sec / 86400; val h = (sec % 86400) / 3600; val m = (sec % 3600) / 60
     return when {
         d > 0 -> lang.t("${d} ngày ${h} giờ", "${d}d ${h}h")
+        h > 0 && m == 0L -> lang.t("${h} giờ", "${h}h")
         h > 0 -> lang.t("${h} giờ ${m} phút", "${h}h ${m}m")
         else -> lang.t("${m} phút", "${m} min")
     }

@@ -18,6 +18,9 @@ public interface IOsBridge
     /** Runs a power action. [delaySec] gives the user time to cancel on the PC. */
     void Power(string action, int delaySec);
 
+    /** Takes back a shutdown that Windows is still counting down to. */
+    void CancelShutdown();
+
     void Launch(LaunchItem item);
     void TypeText(string text);
     void SendKeys(string combo);

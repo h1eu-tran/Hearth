@@ -120,7 +120,7 @@ private fun PcPowerCard(m: Modifier) {
         Spacer(Modifier.height(16.dp))
         if (pc.isOn) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HButton(tr("Khóa màn hình", "Lock"), { shell.pcPower(ui, g, lang, PcPowerAction.LOCK) }, Modifier.weight(1f), icon = "lock")
+                HButton(tr("Khóa", "Lock"), { shell.pcPower(ui, g, lang, PcPowerAction.LOCK) }, Modifier.weight(1f), icon = "lock")
                 HButton(tr("Ngủ", "Sleep"), { shell.pcPower(ui, g, lang, PcPowerAction.SLEEP) }, Modifier.weight(1f), icon = "moon")
             }
             Spacer(Modifier.height(10.dp))
@@ -129,6 +129,8 @@ private fun PcPowerCard(m: Modifier) {
                 HoldButton(tr("Giữ để khởi động lại", "Hold to restart"), { shell.pcPower(ui, g, lang, PcPowerAction.RESTART, confirmed = true) }, Modifier.weight(1f), icon = "rotate-ccw", color = HearthColors.Amber, hint = tr("Giữ tiếp…", "Keep holding…"), onShortPress = tip, onAccessibilityClick = { shell.pcPower(ui, g, lang, PcPowerAction.RESTART) })
                 HoldButton(tr("Giữ để tắt máy", "Hold to shut down"), { shell.pcPower(ui, g, lang, PcPowerAction.SHUTDOWN, confirmed = true) }, Modifier.weight(1f), icon = "power", hint = tr("Giữ tiếp…", "Keep holding…"), onShortPress = tip, onAccessibilityClick = { shell.pcPower(ui, g, lang, PcPowerAction.SHUTDOWN) })
             }
+            Spacer(Modifier.height(10.dp))
+            ShutdownTimerRow(pc.shutdownAtMs)
         } else {
             if (pc.bootSteps.isNotEmpty()) { BootSteps(pc); Spacer(Modifier.height(12.dp)) }
             PcOnButton(pc, Modifier.fillMaxWidth())
@@ -145,6 +147,92 @@ private fun PcPowerCard(m: Modifier) {
             Text(tr("Bật bằng Blynk ${cfg.pc.blynkPowerPin}", "Turns on with Blynk ${cfg.pc.blynkPowerPin}"), style = HearthType.Small, maxLines = 1)
         }
     }
+}
+
+/** Turns the PC off later: a button, or the time left and a way out once it is set. */
+@Composable
+private fun ShutdownTimerRow(atMs: Long?) {
+    val g = LocalGraph.current
+    val ui = LocalUi.current
+    val shell = LocalShell.current
+    val lang = LocalLang.current
+    if (atMs == null) { HButton(tr("Hẹn giờ tắt máy", "Shut down later"), { shell.pcTimer() }, Modifier.fillMaxWidth(), icon = "timer"); return }
+    val cfg by g.config.config.state()
+    val left = ((atMs - rememberNow(1_000)) / 1000).coerceAtLeast(0)
+    Row(
+        Modifier.fillMaxWidth().height(HearthDims.Touch).clip(HearthShapeSmall).background(HearthColors.Amber.copy(alpha = 0.10f)).border(1.dp, HearthColors.Amber.copy(alpha = 0.4f), HearthShapeSmall).padding(start = 14.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        HIcon("timer", tint = HearthColors.Amber, size = 18.dp)
+        Spacer(Modifier.width(10.dp))
+        Text(
+            tr("Tắt lúc ${clock(atMs, cfg.tablet.use24h)}, còn ", "Off at ${clock(atMs, cfg.tablet.use24h)}, in ") + if (left < 60) tr("$left giây", "$left s") else duration(left, lang),
+            style = HearthType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+        )
+        HButton(tr("Đổi", "Change"), { shell.pcTimer() }, style = ButtonStyle.GHOST, compact = true)
+        Spacer(Modifier.width(6.dp))
+        HButton(tr("Hủy", "Cancel"), { ui.run(lang.t("Đã hủy hẹn giờ tắt máy", "Shutdown timer cancelled")) { g.pc.cancelShutdown() } }, style = ButtonStyle.GHOST, compact = true)
+    }
+}
+
+fun ShellState.pcTimer() { sheet = SheetRequest(560.dp) { close -> ShutdownTimerSheet(close) } }
+
+/** "After 1 h 30" or "at 23:30", whichever is easier to think in. */
+@Composable
+private fun ColumnScope.ShutdownTimerSheet(close: () -> Unit) {
+    val g = LocalGraph.current
+    val ui = LocalUi.current
+    val lang = LocalLang.current
+    val cfg by g.config.config.state()
+    val pc by g.pc.state.state()
+    val now = rememberNow(5_000)
+    val today = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault())
+    var after by remember { mutableStateOf(true) }
+    var minutes by remember { mutableStateOf(60) }
+    // The next round quarter hour that is at least half an hour away.
+    var at by remember { mutableStateOf(((today.hour * 60 + today.minute + 44) / 15 * 15) % 1440) }
+    val end = if (after) today.plusMinutes(minutes.toLong()) else today.withHour(at / 60).withMinute(at % 60).withSecond(0).withNano(0).let { if (it <= today.plusMinutes(1)) it.plusDays(1) else it }
+    val sec = java.time.Duration.between(today, end).seconds.toInt().coerceAtMost(24 * 3600)
+    Text(tr("Hẹn giờ tắt PC", "Shut the PC down later"), style = HearthType.Title)
+    Spacer(Modifier.height(16.dp))
+    Segmented(listOf(true to tr("Sau một lúc", "After"), false to tr("Đúng giờ", "At a time")), after, { after = it }, Modifier.fillMaxWidth(), fill = true)
+    Spacer(Modifier.height(20.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+        @Composable fun unit(name: String, value: Int, pad: Boolean, by: (Int) -> Unit, step: Int) = Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Stepper(if (pad) "%02d".format(value) else "$value", { by(-step) }, { by(step) }, label = name)
+            Text(name, style = HearthType.Small)
+        }
+        if (after) {
+            fun by(n: Int) { minutes = (minutes + n).coerceIn(5, 23 * 60 + 55) }
+            unit(tr("giờ", "hours"), minutes / 60, false, { by(it * 60) }, 1)
+            unit(tr("phút", "minutes"), minutes % 60, false, { by(it) }, 5)
+        } else {
+            fun by(n: Int) { at = (at + n).mod(1440) }
+            unit(tr("giờ", "hour"), at / 60, true, { by(it * 60) }, 1)
+            unit(tr("phút", "minute"), at % 60, true, { by(it) }, 5)
+        }
+    }
+    if (after) {
+        Spacer(Modifier.height(18.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+            listOf(15, 30, 60, 90, 120, 180).forEach { m -> Chip(if (m < 60) tr("$m phút", "$m min") else if (m % 60 == 0) tr("${m / 60} giờ", "${m / 60} h") else "${m / 60}h${m % 60}", minutes == m, { minutes = m }) }
+        }
+    }
+    Spacer(Modifier.height(20.dp))
+    val time = clock(end.toInstant().toEpochMilli(), cfg.tablet.use24h)
+    Text(
+        pc.blocked(lang) ?: (tr("PC tắt lúc $time", "The PC turns off at $time") + (if (end.toLocalDate() != today.toLocalDate()) tr(" ngày mai", " tomorrow") else "") + tr(", sau ${duration(sec + 30L, lang)}. Việc chưa lưu trên PC sẽ mất.", ", in ${duration(sec + 30L, lang)}. Unsaved work on the PC will be lost.")),
+        style = HearthType.Small,
+    )
+    Spacer(Modifier.height(18.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
+        HButton(tr("Đóng", "Close"), close, style = ButtonStyle.GHOST)
+        HButton(tr("Hẹn giờ", "Set timer"), {
+            ui.run(lang.t("PC sẽ tắt lúc $time", "The PC turns off at $time")) { g.pc.shutdownIn(sec) }
+            close()
+        }, icon = "timer", style = ButtonStyle.PRIMARY, enabled = pc.blocked(lang) == null)
+    }
+    Spacer(Modifier.height(8.dp))
 }
 
 @Composable

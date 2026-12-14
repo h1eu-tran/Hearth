@@ -369,7 +369,10 @@ private fun PcWidget(m: Modifier) {
         val tall = maxHeight > 285.dp
         val wide = maxWidth > 280.dp
         HearthCard(Modifier.fillMaxSize(), onClick = { shell.open(Section.PC, 0) }, padding = small) {
-            CardHeader("monitor", pc.hostname ?: cfg.pc.name) { if (wide) StatusPill(pc.power.label(lang), pc.power.tone()) }
+            CardHeader("monitor", pc.hostname ?: cfg.pc.name) { 
+                val at = pc.shutdownAtMs
+                if (wide) { if (at != null && pc.isOn) StatusPill(tr("Tắt lúc ${clock(at, cfg.tablet.use24h)}", "Off at ${clock(at, cfg.tablet.use24h)}"), Tone.WARN, icon = "timer") else StatusPill(pc.power.label(lang), pc.power.tone()) }
+            }
             if (tall) LivePc(Modifier.fillMaxWidth().weight(1f).padding(vertical = 8.dp)) else Spacer(Modifier.weight(1f))
             when {
                 pc.isOn -> {

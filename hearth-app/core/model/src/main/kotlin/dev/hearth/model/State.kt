@@ -53,6 +53,8 @@ data class PcState(
     val powerDrawW: Int? = null,
     val lastSeenMs: Long? = null,
     val screenPreviewAllowed: Boolean = false,
+    /** When the PC turns itself off, while a timer is set on it. */
+    val shutdownAtMs: Long? = null,
 ) {
     val isOn get() = power == PcPower.ON
 }

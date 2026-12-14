@@ -51,6 +51,9 @@ interface PcRepository {
     /** Starts the PC: Blynk relay pulse, then Wake-on-LAN if no power is seen. Progress shows in [PcState.bootSteps]. */
     suspend fun powerOn(): Result<Unit>
     suspend fun power(action: AgentPowerAction, delaySec: Int = 0): Result<Unit>
+    /** Sets a timer on the PC itself, so it goes off even when the tablet is asleep by then. Replaces an earlier one. */
+    suspend fun shutdownIn(seconds: Int): Result<Unit>
+    suspend fun cancelShutdown(): Result<Unit>
     suspend fun setVolume(level: Int): Result<Unit>
     suspend fun setMuted(muted: Boolean): Result<Unit>
     suspend fun media(cmd: MediaCmd): Result<Unit>

@@ -198,6 +198,9 @@ class FakePcRepository(
         return Result.success(Unit)
     }
 
+    override suspend fun shutdownIn(seconds: Int) = requireOn() ?: Result.success(_state.update { it.copy(shutdownAtMs = System.currentTimeMillis() + seconds * 1000L) })
+    override suspend fun cancelShutdown() = requireOn() ?: Result.success(_state.update { it.copy(shutdownAtMs = null) })
+
     private fun requireOn(): Result<Unit>? = if (_state.value.isOn) null else Result.failure(IllegalStateException("PC đang tắt"))
 
     override suspend fun setVolume(level: Int) = requireOn() ?: Result.success(_state.update { it.copy(audio = it.audio.copy(volume = level.coerceIn(0, 100), muted = false)) })
