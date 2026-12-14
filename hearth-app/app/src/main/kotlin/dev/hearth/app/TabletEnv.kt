@@ -145,7 +145,7 @@ class ViStepLabeler(private val cfg: () -> HearthConfig) : StepLabeler {
         is DeviceCommand.Temperature -> "${c.celsius}°C"
         is DeviceCommand.Press -> c.buttonLabel
         is DeviceCommand.Oscillate -> if (c.on) "bật đảo gió" else "tắt đảo gió"
-        is DeviceCommand.Control -> "${dev.hearth.domain.DeviceWords.control(c.name, dev.hearth.model.Language.VI).lowercase()} ${dev.hearth.domain.DeviceWords.option(c.value, dev.hearth.model.Language.VI).lowercase()}".trim()
+        is DeviceCommand.Control -> "${dev.hearth.domain.DeviceWords.control(c.name, dev.hearth.model.Language.VI).lowercase()} ${c.valueName ?: dev.hearth.domain.DeviceWords.option(c.value, dev.hearth.model.Language.VI).lowercase()}".trim()
     }
 }
 

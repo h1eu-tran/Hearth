@@ -34,6 +34,7 @@ import dev.hearth.model.ControlKind
 import dev.hearth.model.ReadingKind
 import dev.hearth.model.Device
 import dev.hearth.model.DeviceCommand
+import dev.hearth.model.DeviceControl
 import dev.hearth.model.DeviceState
 import dev.hearth.model.DeviceType
 import dev.hearth.model.HearthConfig
@@ -321,7 +322,8 @@ private fun ColumnScope.FanControls(d: Device, s: DeviceState, send: (DeviceComm
 @Composable
 private fun ExtraControls(s: DeviceState, send: (DeviceCommand) -> Unit) {
     val lang = LocalLang.current
-    val switches = s.controls.filter { it.kind == ControlKind.SWITCH || it.kind == ControlKind.LIGHT || it.kind == ControlKind.BUTTON }
+    val gates = s.controls.mapNotNull { it.gate }.toSet()
+    val switches = s.controls.filter { it.entityId !in gates }.filter { it.kind == ControlKind.SWITCH || it.kind == ControlKind.LIGHT || it.kind == ControlKind.BUTTON }
     val cells: List<@Composable (Modifier) -> Unit> = buildList {
         s.oscillating?.let { sw -> add { m -> SwitchCell("move-horizontal", tr("Đảo gió ngang", "Swing"), sw, HearthColors.Sky, m) { send(DeviceCommand.Oscillate(it)) } } }
         switches.forEach { c ->
@@ -340,6 +342,8 @@ private fun ExtraControls(s: DeviceState, send: (DeviceCommand) -> Unit) {
         }
     }
     s.controls.filter { it.kind == ControlKind.SELECT && it.options.isNotEmpty() }.forEach { c ->
+        val gate = c.gate?.let { id -> s.controls.firstOrNull { it.entityId == id } }
+        if (gate != null) { GatedChoice(s.id, gate, c); return@forEach }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(DeviceWords.control(c.name, lang), Modifier.weight(1f), style = HearthType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.width(12.dp))
@@ -356,6 +360,29 @@ private fun ExtraControls(s: DeviceState, send: (DeviceCommand) -> Unit) {
         Spacer(Modifier.height(14.dp))
         HSlider(v, { v = it }, label = DeviceWords.control(c.name, lang), icon = DeviceWords.controlIcon(c.name), color = HearthColors.Sky, range = c.min.toFloat()..c.max.toFloat(), enabled = c.available,
             format = { num(snap(it), lang) + (c.unit?.let { u -> " $u" } ?: " / ${num(c.max, lang)}") }, onDone = { x -> send(DeviceCommand.Control(c.entityId, snap(x).let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() }, c.name)) })
+    }
+}
+
+/** A switch and the choice that only counts while it is on, as one line: off, or on with one of the choices. */
+@Composable
+private fun GatedChoice(deviceId: String, gate: DeviceControl, c: DeviceControl) {
+    val g = LocalGraph.current
+    val ui = LocalUi.current
+    val lang = LocalLang.current
+    val choices = c.options.mapIndexed { i, o -> o to (c.labels.getOrNull(i) ?: DeviceWords.option(o, lang)) }
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        HIcon(DeviceWords.controlIcon(gate.name), tint = if (gate.on) HearthColors.Sky else HearthColors.Muted, size = 20.dp)
+        Spacer(Modifier.width(14.dp))
+        Text(DeviceWords.control(gate.name, lang), Modifier.weight(1f), style = HearthType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.width(12.dp))
+        Segmented(listOf<Pair<String?, String>>(null to tr("Tắt", "Off")) + choices, if (gate.on) c.value else null, { pick ->
+            val steps = listOfNotNull(
+                pick?.takeIf { it != c.value }?.let { DeviceCommand.Control(c.entityId, it, c.name) },
+                DeviceCommand.Control(gate.entityId, if (pick != null) "on" else "off", gate.name).takeIf { (pick != null) != gate.on },
+            )
+            // One after the other, so the fan starts swinging with the new angle already set.
+            if (steps.isNotEmpty()) ui.run { steps.fold(Result.success(Unit)) { r, step -> if (r.isSuccess) g.home.send(deviceId, step) else r } }
+        })
     }
 }
 

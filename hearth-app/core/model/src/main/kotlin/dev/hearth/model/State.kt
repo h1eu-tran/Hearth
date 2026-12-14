@@ -115,6 +115,10 @@ data class DeviceControl(
     val step: Double = 1.0,
     val unit: String? = null,
     val available: Boolean = true,
+    /** What to call each of [options], when their own names say nothing. */
+    val labels: List<String> = emptyList(),
+    /** The switch that has to be on for this choice to do anything. The two are shown as one. */
+    val gate: String? = null,
 ) {
     val on get() = value == "on"
 }

@@ -231,6 +231,16 @@ class ScreensTest {
         }
     }
 
+    /** An angle only counts while the fan swings, so picking one turns the swing on too. */
+    @Test fun anAngleTurnsTheSwingOn() {
+        val g = liveHome()
+        live.deviceSheet = "bedroom_fan"
+        until("panel open") { sees("90°") }
+        compose.onAllNodesWithText("90°").onFirst().performClick()
+        fun at(id: String) = g.home.devices.value["bedroom_fan"]!!.controls.first { it.entityId == id }.value
+        until("swinging at 90") { at("switch.nwt_lusf09_vertical_angle") == "on" && at("switch.nwt_lusf09_vertical") == "on" }
+    }
+
     /** Closing a form with changes asks first, and nothing is written until Save. */
     @Test fun closingAFormWithChangesAsksFirst() {
         val g = liveHome()

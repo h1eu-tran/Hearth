@@ -160,7 +160,11 @@ sealed interface DeviceCommand {
     @Serializable @SerialName("oscillate") data class Oscillate(val on: Boolean) : DeviceCommand
 
     /** Sets one of the device's extra controls, see [DeviceControl]. [name] is only for showing. */
-    @Serializable @SerialName("control") data class Control(val entityId: String, val value: String, val name: String = "") : DeviceCommand
+    @Serializable @SerialName("control") data class Control(
+        val entityId: String, val value: String, val name: String = "",
+        /** What to call [value] when it says nothing by itself, such as "90°" for "on". */
+        val valueName: String? = null,
+    ) : DeviceCommand
 }
 
 @Serializable

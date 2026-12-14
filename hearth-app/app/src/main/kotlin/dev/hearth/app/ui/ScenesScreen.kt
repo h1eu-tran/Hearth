@@ -325,7 +325,7 @@ private fun CommandEditor(d: Device, s: DeviceState?, cmd: DeviceCommand, set: (
             val light = c.kind == ControlKind.LIGHT
             val values = when (c.kind) { ControlKind.SWITCH, ControlKind.LIGHT -> listOf("on", "off"); ControlKind.SELECT -> c.options; else -> emptyList() }
             values.forEach { v ->
-                Chip("${DeviceWords.control(c.name, lang, light)}: ${DeviceWords.option(v, lang).lowercase()}", cmd is DeviceCommand.Control && cmd.entityId == c.entityId && cmd.value == v, { set(DeviceCommand.Control(c.entityId, v, c.name)) })
+                Chip("${DeviceWords.control(c.name, lang, light)}: ${c.labels.getOrNull(c.options.indexOf(v)) ?: DeviceWords.option(v, lang).lowercase()}", cmd is DeviceCommand.Control && cmd.entityId == c.entityId && cmd.value == v, { set(DeviceCommand.Control(c.entityId, v, c.name, c.labels.getOrNull(c.options.indexOf(v)))) })
             }
         }
     }

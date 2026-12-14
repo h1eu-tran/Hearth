@@ -257,7 +257,7 @@ class FakeHomeRepository(config: () -> HearthConfig) : HomeRepository {
                 controls = listOf(
                     DeviceControl("light.nwt_lusf09_light", "Light", ControlKind.LIGHT, "off"),
                     DeviceControl("switch.nwt_lusf09_vertical", "Vertical", ControlKind.SWITCH, "off"),
-                    DeviceControl("switch.nwt_lusf09_vertical_angle", "Vertical Angle", ControlKind.SWITCH, "off"),
+                    DeviceControl("switch.nwt_lusf09_vertical_angle", "Vertical Angle", ControlKind.SELECT, "off", options = listOf("off", "on"), labels = listOf("45°", "90°"), gate = "switch.nwt_lusf09_vertical"),
                 ))
             DeviceType.PURIFIER -> DeviceState(d.id, on = true, speed = 33, speedLevels = 3, mode = "Auto", modes = listOf("Auto", "Sleep", "Manual", "Level"), pm25 = 29, humidity = 41, currentTempC = 29.2,
                 readings = listOf(

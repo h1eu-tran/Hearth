@@ -276,7 +276,7 @@ class DefaultStepLabeler(private val cfg: () -> HearthConfig) : StepLabeler {
             is dev.hearth.model.DeviceCommand.Temperature -> "${c.celsius}°"
             is dev.hearth.model.DeviceCommand.Press -> c.buttonLabel
             is dev.hearth.model.DeviceCommand.Oscillate -> if (c.on) "swing on" else "swing off"
-            is dev.hearth.model.DeviceCommand.Control -> "${DeviceWords.control(c.name, dev.hearth.model.Language.EN)} ${DeviceWords.option(c.value, dev.hearth.model.Language.EN)}".trim()
+            is dev.hearth.model.DeviceCommand.Control -> "${DeviceWords.control(c.name, dev.hearth.model.Language.EN)} ${c.valueName ?: DeviceWords.option(c.value, dev.hearth.model.Language.EN)}".trim()
         }
     }
 }
