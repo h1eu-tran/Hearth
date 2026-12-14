@@ -421,6 +421,8 @@ Lỗi thường gặp khi chạy lệnh dpm:
 
 **Tablet → Bảo mật & sao lưu → Xuất file**: lưu toàn bộ phòng, thiết bị, cảnh, nút, lịch ra file JSON. File **không chứa** token hay mật khẩu; nhập lại trên tablet mới thì phải nhập lại các mã bí mật.
 
+Khi nhập file, app liệt kê mọi địa chỉ khác với hiện tại (Home Assistant, agent trên PC, Blynk, và nơi các nút hay dịch vụ gửi khóa tới). Chỉ bật địa chỉ bạn nhận ra: địa chỉ không bật thì kết nối giữ như cũ, còn nút và dịch vụ vào mà không kèm khóa. Nhập trên tablet mới thì mọi địa chỉ đều là mới, nên cần bật từng cái.
+
 ---
 
 ## 14. Kiểm tra nhanh khi có trục trặc

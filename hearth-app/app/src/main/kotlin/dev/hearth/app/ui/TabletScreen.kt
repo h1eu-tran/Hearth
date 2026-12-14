@@ -313,7 +313,6 @@ private fun SecurityPage(onRestart: () -> Unit, activity: Activity?, askPin: (Pi
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val hasPin by g.prefs.hasPin.collectAsStateWithLifecycle(false)
-    var preview by remember { mutableStateOf<BackupManager.Preview?>(null) }
     val exportDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
         uri ?: return@rememberLauncherForActivityResult
         scope.launch {
@@ -325,7 +324,8 @@ private fun SecurityPage(onRestart: () -> Unit, activity: Activity?, askPin: (Pi
         uri ?: return@rememberLauncherForActivityResult
         scope.launch {
             val text = withContext(Dispatchers.IO) { runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } }.getOrNull() }
-            preview = text?.let { g.backup.preview(it) } ?: BackupManager.Preview(null, emptyList(), lang.t("Không đọc được file", "Couldn't read the file"))
+            val pv = text?.let { g.backup.preview(it) } ?: BackupManager.Preview(null, emptyList(), lang.t("Không đọc được file", "Couldn't read the file"))
+            shell.sheet = SheetRequest(760.dp) { close -> ImportSheet(pv, close) }
         }
     }
     val owner = remember { Kiosk.isOwner(ctx) }
@@ -372,28 +372,6 @@ private fun SecurityPage(onRestart: () -> Unit, activity: Activity?, askPin: (Pi
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 HButton(tr("Xuất file", "Export"), { exportDoc.launch("hearth-config.json") }, icon = "download")
                 HButton(tr("Nhập file", "Import"), { importDoc.launch(arrayOf("application/json", "text/plain")) }, icon = "upload", style = ButtonStyle.TONAL)
-            }
-            val pv = preview
-            if (pv != null) {
-                Spacer(Modifier.height(14.dp))
-                pv.error?.let { StatusPill(it, Tone.BAD, icon = "circle-x") }
-                pv.config?.let { x -> Text(tr("${x.rooms.size} phòng, ${x.devices.size} thiết bị, ${x.scenes.size} cảnh, ${x.automations.size} tự động, ${x.actions.size} nút", "${x.rooms.size} rooms, ${x.devices.size} devices, ${x.scenes.size} scenes, ${x.automations.size} automations, ${x.actions.size} buttons"), style = HearthType.Body) }
-                if (pv.paused.isNotEmpty()) Text(
-                    tr("Sẽ tắt sẵn để bạn xem lại trước khi bật: ${pv.paused.joinToString(", ")}. Chúng tự gõ phím, mở app, mở link trên PC hoặc chạy script.", "Comes in switched off, for you to check first: ${pv.paused.joinToString(", ")}. They press keys, open apps or links on the PC, or run scripts by themselves."),
-                    style = HearthType.Small, color = HearthColors.Amber,
-                )
-                pv.issues.take(5).forEach { i -> Text(i.message, style = HearthType.Small, color = if (i.error) HearthColors.Rose else HearthColors.Amber) }
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    HButton(tr("Thay cấu hình hiện tại", "Replace current config"), {
-                        scope.launch {
-                            val ok = g.backup.import(pv)
-                            ui.say(if (ok) lang.t("Đã nhập cấu hình", "Imported") else lang.t("Không nhập được", "Import failed"), if (ok) Tone.GOOD else Tone.BAD)
-                            preview = null
-                        }
-                    }, enabled = pv.canImport, style = ButtonStyle.DANGER, compact = true)
-                    HButton(tr("Hủy", "Cancel"), { preview = null }, style = ButtonStyle.GHOST, compact = true)
-                }
             }
             Spacer(Modifier.height(18.dp))
             Text("Hearth 0.1.0, " + if (g.demo) lang.t("dữ liệu mẫu", "demo data") else lang.t("kết nối thật", "real connections"), style = HearthType.Tiny)
