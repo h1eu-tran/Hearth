@@ -117,6 +117,8 @@ class TabletEnv(private val context: Context, private val scope: CoroutineScope)
 
 /** Vietnamese labels for scene steps. */
 class ViStepLabeler(private val cfg: () -> HearthConfig) : StepLabeler {
+    override fun answer(step: Step.If, held: Boolean) = (if (held) "Đúng: " else "Không đúng: ") + dev.hearth.domain.ConditionWords.all(step.conditions, cfg(), dev.hearth.model.Language.VI)
+
     override fun label(step: Step): String = when (step) {
         is Step.PcPower -> when (step.action) {
             dev.hearth.model.PcPowerAction.ON -> "Bật PC"
@@ -145,6 +147,7 @@ class ViStepLabeler(private val cfg: () -> HearthConfig) : StepLabeler {
         is Step.Delay -> "Chờ ${step.seconds} giây"
         is Step.PcVolume -> "Âm lượng PC ${step.level}%"
         is Step.TabletBrightness -> "Độ sáng tablet ${step.percent}%"
+        is Step.If -> "Nếu ${dev.hearth.domain.ConditionWords.all(step.conditions, cfg(), dev.hearth.model.Language.VI)}"
     }
 
     private fun describe(c: DeviceCommand, ac: Boolean) = when (c) {

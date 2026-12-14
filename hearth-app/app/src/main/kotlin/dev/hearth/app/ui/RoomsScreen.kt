@@ -48,6 +48,7 @@ import dev.hearth.model.Link
 import dev.hearth.model.Room
 import dev.hearth.model.Scene
 import dev.hearth.model.Step
+import dev.hearth.model.deep
 import dev.hearth.ui.components.*
 import dev.hearth.ui.icons.HIcon
 import dev.hearth.ui.theme.HearthColors
@@ -105,7 +106,7 @@ private fun RoomPage(room: Room, list: List<Device>) {
     var selected by remember(room.id) { mutableStateOf(list.first().id) }
     val device = list.firstOrNull { it.id == selected } ?: list.first()
     val ids = cfg.devicesIn(room.id).map { it.id }.toSet()
-    val scenes = cfg.scenes.filter { s -> s.steps.any { it is Step.DeviceSet && it.deviceId in ids } }
+    val scenes = cfg.scenes.filter { s -> s.steps.deep().any { it is Step.DeviceSet && it.deviceId in ids } }
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
         Column(Modifier.weight(1f).fillMaxHeight()) {
             RoomHeader(room)

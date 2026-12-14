@@ -19,7 +19,9 @@ import dev.hearth.model.NetState
 import dev.hearth.model.PcState
 import dev.hearth.model.Scene
 import dev.hearth.model.StateOp
+import dev.hearth.model.SceneRunState
 import dev.hearth.model.Step
+import dev.hearth.model.StepRun
 import dev.hearth.model.StepStatus
 import dev.hearth.model.Trigger
 import dev.hearth.model.WidgetKind
@@ -102,6 +104,64 @@ class EngineTest {
     }
 
     @Test
+    fun ifRunsOneSideAndLooksOnlyWhenItsTurnComes() = runTest {
+        val bg = TestScope(StandardTestDispatcher(testScheduler))
+        val cfg = InMemoryConfigRepository(DemoConfig.config)
+        val home = FakeHomeRepository { cfg.config.value }
+        fun engine() = SceneEngine(bg, cfg, FakePcRepository(bg), home, FakeNetworkRepository(bg) { cfg.config.value }, FakeActionRunner(), NoTabletControl, InMemoryAlertCenter(), InMemorySceneRunStore(), DefaultStepLabeler { cfg.config.value })
+        val lampOff = Condition.DeviceIs("desk_lamp", false)
+        val steps = listOf(
+            Step.DeviceSet("desk_lamp", DeviceCommand.Power(false)), // the "if" has to see this
+            Step.If(listOf(lampOff, Condition.PcIs(true)), listOf(Step.PcVolume(31), Step.If(listOf(Condition.PcIs(false)), listOf(Step.PcVolume(99)))), listOf(Step.PcVolume(77))),
+            Step.If(listOf(Condition.PcIs(false)), listOf(Step.PcVolume(88)), listOf(Step.Delay(1))),
+            Step.Notice("end"),
+        )
+        home.send("desk_lamp", DeviceCommand.Power(true))
+        val e = engine()
+        e.runSteps("If", steps)
+        bg.testScheduler.advanceTimeBy(10_000)
+        val run = e.current.value!!
+        assertTrue(run.finished)
+        assertEquals(listOf(run.steps[0].label to 0, "Yes: ${cfg.config.value.device("desk_lamp")!!.name} is off and PC is on" to 0, "PC volume 31%" to 1, "No: PC is off" to 1, "No: PC is off" to 0, "Wait 1s" to 1, "Notify “end”" to 0), run.steps.map { it.label to it.depth })
+        assertEquals("an if with nothing to do is passed over", listOf(StepStatus.DONE, StepStatus.DONE, StepStatus.DONE, StepStatus.SKIPPED, StepStatus.DONE, StepStatus.DONE, StepStatus.DONE), run.steps.map { it.status })
+        assertEquals(steps, Backup.decode(Backup.encode(cfg.config.value.copy(scenes = listOf(Scene("c", "Custom", steps = steps))))).getOrThrow().scenes.single().steps)
+        bg.coroutineContext.cancelChildren()
+    }
+
+    @Test
+    fun aFailureInsideAnIfStopsASceneThatStopsOnErrors() = runTest {
+        val bg = TestScope(StandardTestDispatcher(testScheduler))
+        val cfg = InMemoryConfigRepository(DemoConfig.config)
+        val e = SceneEngine(bg, cfg, FakePcRepository(bg), FakeHomeRepository { cfg.config.value }, FakeNetworkRepository(bg) { cfg.config.value }, FakeActionRunner(), NoTabletControl, InMemoryAlertCenter(), InMemorySceneRunStore(), DefaultStepLabeler { cfg.config.value })
+        val cam = Step.DeviceSet("garage_cam", DeviceCommand.Power(true)) // unavailable
+        e.run(Scene("x", "X", steps = listOf(Step.If(listOf(Condition.PcIs(true)), listOf(cam, Step.PcVolume(5))), Step.PcVolume(6)), skipOnFail = false))
+        bg.testScheduler.advanceTimeBy(5_000)
+        assertEquals(listOf(StepStatus.DONE, StepStatus.FAILED, StepStatus.SKIPPED, StepStatus.SKIPPED), e.current.value!!.steps.map { it.status })
+        bg.coroutineContext.cancelChildren()
+    }
+
+    @Test
+    fun aRestartGoesOnAfterAnIfButNeverFromInsideOne() = runTest {
+        val bg = TestScope(StandardTestDispatcher(testScheduler))
+        val scene = Scene("x", "X", steps = listOf(Step.If(listOf(Condition.PcIs(true)), listOf(Step.Delay(1), Step.PcVolume(5))), Step.PcVolume(6), Step.PcVolume(7)))
+        val cfg = InMemoryConfigRepository(DemoConfig.config.copy(scenes = listOf(scene)))
+        suspend fun after(vararg done: StepStatus): List<String>? {
+            val store = InMemorySceneRunStore()
+            val rows = listOf("if" to 0, "wait" to 1, "5" to 1, "6" to 0, "7" to 0)
+            store.save(SceneRunState("r", "x", "X", rows.mapIndexed { i, (l, d) -> StepRun(l, done.getOrElse(i) { StepStatus.PENDING }, depth = d) }, startedMs = 0))
+            val e = SceneEngine(bg, cfg, FakePcRepository(bg), FakeHomeRepository { cfg.config.value }, FakeNetworkRepository(bg) { cfg.config.value }, FakeActionRunner(), NoTabletControl, InMemoryAlertCenter(), store, DefaultStepLabeler { cfg.config.value })
+            e.recover()
+            return e.current.value?.steps?.map { it.label }
+        }
+        val ok = StepStatus.DONE
+        assertEquals(listOf("PC volume 7%"), after(ok, ok, ok, ok))
+        assertEquals("a failed step isn't done again", listOf("PC volume 7%"), after(ok, ok, StepStatus.FAILED, ok))
+        assertEquals(listOf("PC volume 6%", "PC volume 7%"), after(ok, ok, ok))
+        assertEquals(null, after(ok, ok))
+        bg.coroutineContext.cancelChildren()
+    }
+
+    @Test
     fun appStepsOpenAndCloseOnThePcAndDontWaitForOneThatIsOff() = runTest {
         val bg = TestScope(StandardTestDispatcher(testScheduler))
         val cfg = InMemoryConfigRepository(DemoConfig.config)
@@ -170,12 +230,13 @@ class EngineTest {
                 Automation("a", "Runs it", trigger = Trigger.InternetBack, action = AutomationAction.RunScene("s")), Automation("b", "Steps", trigger = Trigger.InternetBack, action = AutomationAction.RunSteps(listOf(Step.PcKeys("Win+R")))),
                 Automation("c", "Harmless", trigger = Trigger.InternetBack, action = AutomationAction.Alert("x")),
                 Automation("d", "Button", trigger = Trigger.InternetBack, action = AutomationAction.RunSteps(listOf(Step.RunAction("x")))),
+                Automation("e", "Hidden", trigger = Trigger.InternetBack, action = AutomationAction.RunSteps(listOf(Step.If(listOf(Condition.PcIs(true)), otherwise = listOf(Step.If(emptyList(), listOf(Step.PcKeys("Win+R")))))))),
             ),
         )
         val (safe, names) = Backup.paused(c)
-        assertEquals(listOf("Typing", "Runs it", "Steps", "Button"), names)
+        assertEquals(listOf("Typing", "Runs it", "Steps", "Button", "Hidden"), names)
         assertEquals(listOf(false, true), safe.scenes.map { it.schedule!!.enabled })
-        assertEquals(listOf(false, false, true, false), safe.automations.map { it.enabled })
+        assertEquals(listOf(false, false, true, false, false), safe.automations.map { it.enabled })
     }
 
     @Test

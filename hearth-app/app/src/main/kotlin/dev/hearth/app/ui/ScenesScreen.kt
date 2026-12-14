@@ -149,6 +149,7 @@ private fun stepIcon(s: Step, cfg: HearthConfig) = when (s) {
     is Step.Delay -> "timer"
     is Step.PcVolume -> "volume-2"
     is Step.TabletBrightness -> "sun-medium"
+    is Step.If -> "git-branch"
 }
 
 @Composable
@@ -249,7 +250,7 @@ private fun kindOf(s: Step?) = when (s) {
     is Step.RunAction -> StepKind.ACTION
     is Step.Delay -> StepKind.DELAY
     is Step.TabletBrightness -> StepKind.BRIGHTNESS
-    is Step.OpenLink, is Step.PcKeys, is Step.PcText, is Step.PcMedia, is Step.HaRun, is Step.Notice -> StepKind.CUSTOM
+    is Step.OpenLink, is Step.PcKeys, is Step.PcText, is Step.PcMedia, is Step.HaRun, is Step.Notice, is Step.If -> StepKind.CUSTOM
     is Step.DeviceSet, null -> StepKind.DEVICE
 }
 

@@ -10,6 +10,8 @@ import dev.hearth.model.DeviceSource
 import dev.hearth.model.DeviceType
 import dev.hearth.model.HearthConfig
 import dev.hearth.model.Step
+import dev.hearth.model.deep
+import dev.hearth.model.mapDeep
 import dev.hearth.model.Trigger
 
 /**
@@ -66,8 +68,8 @@ object HaTidy {
             // A heater or a thermostat isn't what an AC remote is for.
             if ("cool" !in states[ac.entity]!!.list("hvac_modes")) continue
             val features = states[ac.entity]?.int("supported_features") ?: 0
-            fun List<Step>.moved() = map { s ->
-                if (s !is Step.DeviceSet || s.deviceId != remote.id) return@map s
+            fun List<Step>.moved() = mapDeep { s ->
+                if (s !is Step.DeviceSet || s.deviceId != remote.id) return@mapDeep s
                 val label = (s.command as? DeviceCommand.Press)?.buttonLabel
                 // The AC's own on and off, so the tile shows it. One that can't do that keeps the remote's button.
                 s.copy(deviceId = ac.id, command = when {
@@ -137,13 +139,14 @@ object HaTidy {
     // ---------- Scenes and automations that point at a part ----------
 
     private val Automation.steps get() = (action as? AutomationAction.RunSteps)?.steps.orEmpty()
+    private val HearthConfig.allSteps get() = (scenes.flatMap { it.steps } + automations.flatMap { it.steps }).deep()
 
     private fun HearthConfig.watches(id: String) =
-        (scenes.flatMap { it.conditions } + automations.flatMap { it.conditions }).any { it is Condition.DeviceIs && it.deviceId == id } ||
+        (scenes.flatMap { it.conditions } + automations.flatMap { it.conditions } + allSteps.filterIsInstance<Step.If>().flatMap { it.conditions }).any { it is Condition.DeviceIs && it.deviceId == id } ||
             automations.map { it.trigger }.any { (it is Trigger.DeviceOffline && it.deviceId == id) || (it is Trigger.DeviceSwitched && it.deviceId == id) || (it is Trigger.PersonDetected && it.cameraDeviceId == id) } ||
             home.shown.any { it.arg == id }
 
-    private fun HearthConfig.sets(id: String) = (scenes.flatMap { it.steps } + automations.flatMap { it.steps }).filterIsInstance<Step.DeviceSet>().filter { it.deviceId == id }
+    private fun HearthConfig.sets(id: String) = allSteps.filterIsInstance<Step.DeviceSet>().filter { it.deviceId == id }
 
     private fun HearthConfig.uses(id: String) = watches(id) || sets(id).isNotEmpty()
 
@@ -152,7 +155,7 @@ object HaTidy {
 
     /** Turns "switch this tile" into "switch this part of that tile". */
     private fun HearthConfig.point(to: Map<String, Pair<String, DeviceChannel>>): HearthConfig {
-        fun List<Step>.moved() = map { s ->
+        fun List<Step>.moved() = mapDeep { s ->
             val set = s as? Step.DeviceSet
             val on = (set?.command as? DeviceCommand.Power)?.on
             val t = to[set?.deviceId]

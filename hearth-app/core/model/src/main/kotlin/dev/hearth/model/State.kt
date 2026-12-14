@@ -289,6 +289,7 @@ data class SceneRunState(
     val failed get() = steps.any { it.status == StepStatus.FAILED }
 }
 
-data class StepRun(val label: String, val status: StepStatus, val detail: String? = null)
+/** [depth] is 0 for the scene's own steps and more for those an "if" step added while running. */
+data class StepRun(val label: String, val status: StepStatus, val detail: String? = null, val depth: Int = 0)
 
 data class ActivityEntry(val text: String, val atMs: Long, val icon: String = "activity")

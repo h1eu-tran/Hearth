@@ -26,7 +26,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import java.time.Instant
+import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneId
 import java.util.UUID
 
 /** Saves scene runs so a run can be resumed or marked cancelled after a crash or restart. */
@@ -124,8 +127,12 @@ class SceneEngine(
         for (run in store.unfinished()) {
             val cfg = config.config.value
             val scene = cfg.scene(run.sceneId)
-            val remaining = scene?.steps?.drop(run.doneCount).orEmpty()
-            if (scene != null && remaining.isNotEmpty() && remaining.all { it.idempotent }) {
+            fun StepRun.waiting() = status == StepStatus.PENDING || status == StepStatus.RUNNING
+            // Halfway through an "if" there is no going on: asking again could now pick its other side.
+            val inside = run.steps.any { it.depth > 0 && it.waiting() }
+            val next = run.steps.filter { it.depth == 0 }.indexOfFirst { it.waiting() }
+            val remaining = if (next < 0) emptyList() else scene?.steps?.drop(next).orEmpty()
+            if (scene != null && !inside && remaining.isNotEmpty() && remaining.all { it.idempotent }) {
                 alerts.log("Resumed ${run.sceneName}", "rotate-ccw")
                 store.clear(run.runId)
                 start(scene.id, scene.name, remaining, scene.skipOnFail)
@@ -161,8 +168,21 @@ class SceneEngine(
             store.save(initial)
             var stopped = false
             try {
-                for ((i, step) in steps.withIndex()) {
+                // Grows while running: an "if" puts the steps of the side it picked right behind itself.
+                val todo = steps.map { it to 0 }.toMutableList()
+                var i = -1
+                while (++i < todo.size) {
+                    val (step, depth) = todo[i]
                     if (stopped) { mark(i, StepStatus.SKIPPED); continue }
+                    if (step is Step.If) {
+                        val held = Conditions.all(step.conditions, context())
+                        val picked = if (held) step.then else step.otherwise
+                        todo.addAll(i + 1, picked.map { it to depth + 1 })
+                        val added = picked.map { StepRun(labeler.label(it), StepStatus.PENDING, depth = depth + 1) }
+                        _current.update { s -> s?.copy(steps = s.steps.take(i) + s.steps[i].copy(label = labeler.answer(step, held), status = if (picked.isEmpty()) StepStatus.SKIPPED else StepStatus.DONE) + added + s.steps.drop(i + 1)) }
+                        _current.value?.let { store.save(it) }
+                        continue
+                    }
                     mark(i, StepStatus.RUNNING)
                     val outcome = try {
                         withTimeout(step.timeoutSec * 1000L) { execute(step) }
@@ -198,6 +218,13 @@ class SceneEngine(
         }.also { j -> j.invokeOnCompletion { scope.launch { startNext() } } }
         return runId
     }
+
+    private fun context() = ConditionContext(
+        pc = pc.state.value,
+        net = network.state.value,
+        deviceOn = { id -> home.devices.value[id]?.on },
+        now = LocalDateTime.ofInstant(Instant.ofEpochMilli(clock.nowMs()), ZoneId.systemDefault()).toLocalTime(),
+    )
 
     private fun mark(i: Int, status: StepStatus, detail: String? = null) {
         _current.update { s ->
@@ -239,6 +266,8 @@ class SceneEngine(
         is Step.PcMedia -> needAgent(step) ?: pc.media(step.cmd).fold({ StepOutcome.Done() }, { StepOutcome.Failed(it.message ?: "Failed") })
         is Step.HaRun -> home.runThing(step.entityId, step.message).fold({ StepOutcome.Done() }, { StepOutcome.Failed(it.message ?: "Failed") })
         is Step.Notice -> { alerts.raise(step.text, AlertLevel.INFO); StepOutcome.Done() }
+        // start() replaces it with the steps of one side, so it never gets here by itself.
+        is Step.If -> StepOutcome.Failed("Nothing to run")
         is Step.TabletBrightness -> { tablet.setBrightness(step.percent); StepOutcome.Done() }
         is Step.RunAction -> {
             val action = config.config.value.action(step.actionId)
@@ -259,6 +288,8 @@ class SceneEngine(
 
 fun interface StepLabeler {
     fun label(step: Step): String
+    /** What an "if" reads once it has looked, so a tick beside it isn't taken for a yes. */
+    fun answer(step: Step.If, held: Boolean): String = label(step)
 }
 
 /** English labels, used by tests and as a fallback. The app supplies translated ones. */
@@ -279,7 +310,10 @@ class DefaultStepLabeler(private val cfg: () -> HearthConfig) : StepLabeler {
         is Step.Delay -> "Wait ${step.seconds}s"
         is Step.PcVolume -> "PC volume ${step.level}%"
         is Step.TabletBrightness -> "Tablet brightness ${step.percent}%"
+        is Step.If -> "If ${ConditionWords.all(step.conditions, cfg(), dev.hearth.model.Language.EN)}"
     }
+
+    override fun answer(step: Step.If, held: Boolean) = (if (held) "Yes: " else "No: ") + ConditionWords.all(step.conditions, cfg(), dev.hearth.model.Language.EN)
 
     companion object {
         fun describe(c: dev.hearth.model.DeviceCommand): String = when (c) {
