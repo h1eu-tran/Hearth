@@ -52,6 +52,7 @@ object Backup {
                 is Step.DeviceSet -> if (s.deviceId !in deviceIds) warn("$owner uses a device that does not exist.")
                 is Step.RunAction -> if (s.actionId !in actionIds) warn("$owner uses an action that does not exist.")
                 is Step.OpenOnPc -> if (s.launchId !in launchIds) warn("$owner opens an app that is not in the launcher.")
+                is Step.OpenLink -> if (!s.url.startsWith("http://", true) && !s.url.startsWith("https://", true)) warn("$owner opens a link that isn't a web address.")
                 else -> Unit
             }
         }

@@ -130,6 +130,17 @@ class ViStepLabeler(private val cfg: () -> HearthConfig) : StepLabeler {
         is Step.OpenOnPc -> "Mở ${cfg().launch.firstOrNull { it.id == step.launchId }?.name ?: step.launchId}"
         is Step.OpenApp -> "Mở ${step.name}"
         is Step.CloseApp -> "Đóng ${step.name}"
+        is Step.OpenLink -> "Mở link ${step.url.substringAfter("://").removePrefix("www.").trimEnd('/')}"
+        is Step.PcKeys -> "Nhấn ${step.combo} trên PC"
+        is Step.PcText -> "Gõ “${step.text}” trên PC"
+        is Step.PcMedia -> when (step.cmd) {
+            dev.hearth.domain.MediaCmd.PLAY_PAUSE -> "Phát hoặc dừng nhạc"
+            dev.hearth.domain.MediaCmd.NEXT -> "Bài tiếp theo"
+            dev.hearth.domain.MediaCmd.PREV -> "Bài trước"
+            dev.hearth.domain.MediaCmd.STOP -> "Dừng nhạc"
+        }
+        is Step.HaRun -> if (step.message != null) "Nhắn ${step.name}: ${step.message}" else "Chạy ${step.name}"
+        is Step.Notice -> "Báo “${step.text}”"
         is Step.RunAction -> cfg().action(step.actionId)?.name ?: step.actionId
         is Step.Delay -> "Chờ ${step.seconds} giây"
         is Step.PcVolume -> "Âm lượng PC ${step.level}%"

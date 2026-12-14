@@ -12,6 +12,7 @@ import dev.hearth.model.DeviceSource
 import dev.hearth.model.DeviceState
 import dev.hearth.model.DeviceType
 import dev.hearth.model.FanLevels
+import dev.hearth.model.HomeThing
 import dev.hearth.model.Link
 import dev.hearth.model.Pressed
 import dev.hearth.model.ReadingKind
@@ -313,6 +314,29 @@ class HaHomeRepository(
         live = true
         rebuild()
         return list to registry
+    }
+
+    override suspend fun things(): Result<List<HomeThing>> = runCatching {
+        val (list, reg) = entities()
+        list.filter { reg.entities[it.entity_id]?.hidden != true }.map { HomeThing(it.entity_id, HaImport.tidyName(it.string("friendly_name") ?: HaImport.prettify(it.entity_id)), it.state, it.string("unit_of_measurement")) }
+            .filterNot { HaDetails.isDebug(it.name) }.sortedBy { it.name.lowercase() }
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun runThing(entityId: String, message: String?): Result<Unit> = runCatching {
+        val (service, data) = runCall(entityId, message)
+        client.callService(service.substringBefore('.'), service.substringAfter('.'), data)
+    }.onFailure { if (it is CancellationException) throw it }
+
+    internal fun runCall(entityId: String, message: String?): Pair<String, JsonObject> {
+        val service = when (val domain = entityId.substringBefore('.')) {
+            "script", "scene" -> "$domain.turn_on"
+            "automation" -> "automation.trigger"
+            "button", "input_button" -> "$domain.press"
+            "input_boolean" -> "input_boolean.toggle"
+            "notify" -> "notify.send_message"
+            else -> error("Không chạy được $entityId")
+        }
+        return service to buildJsonObject { put("entity_id", entityId); if (service == "notify.send_message") put("message", message?.takeIf { it.isNotBlank() } ?: error("Thông báo chưa có nội dung")) }
     }
 
     suspend fun snapshot(deviceId: String): ByteArray? {

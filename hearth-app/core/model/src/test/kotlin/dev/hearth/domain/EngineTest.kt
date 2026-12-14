@@ -19,6 +19,7 @@ import dev.hearth.model.Step
 import dev.hearth.model.StepStatus
 import dev.hearth.model.WidgetKind
 import dev.hearth.model.WidgetSlot
+import dev.hearth.model.idempotent
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -111,6 +112,30 @@ class EngineTest {
         off.runSteps("Off", listOf(Step.CloseApp("app_spotify", "Spotify")))
         testScheduler.advanceTimeBy(1_000)
         assertEquals(listOf(StepStatus.DONE), off.current.value!!.steps.map { it.status })
+        bg.coroutineContext.cancelChildren()
+    }
+
+    @Test
+    fun customStepsReachThePcHomeAssistantAndTheTablet() = runTest {
+        val bg = TestScope(StandardTestDispatcher(testScheduler))
+        val cfg = InMemoryConfigRepository(DemoConfig.config)
+        val home = FakeHomeRepository { cfg.config.value }
+        val alerts = InMemoryAlertCenter()
+        fun engine(pc: PcRepository) = SceneEngine(bg, cfg, pc, home, FakeNetworkRepository(bg) { cfg.config.value }, FakeActionRunner(), NoTabletControl, alerts, InMemorySceneRunStore(), DefaultStepLabeler { cfg.config.value })
+        val pc = FakePcRepository(bg)
+        val steps = listOf(
+            Step.OpenLink("https://example.com"), Step.PcKeys("Ctrl+S"), Step.PcText("hello"), Step.PcMedia(MediaCmd.NEXT),
+            Step.HaRun("script.water_plants", "Water"), Step.HaRun("notify.iphone", "iPhone", "Hi"), Step.Notice("Done"),
+        )
+        val on = engine(pc)
+        on.runSteps("Custom", steps)
+        testScheduler.advanceTimeBy(10_000)
+        assertEquals(steps.map { StepStatus.DONE }, on.current.value!!.steps.map { it.status })
+        assertEquals("Chrome", pc.state.value.foreground)
+        assertEquals(listOf("script.water_plants", "notify.iphone Hi"), home.ran)
+        assertTrue(alerts.activity.value.any { it.text.contains("Done") } || alerts.alerts.value.any { it.title == "Done" })
+        assertEquals(steps, Backup.decode(Backup.encode(cfg.config.value.copy(scenes = listOf(Scene("c", "Custom", steps = steps))))).getOrThrow().scenes.single().steps)
+        assertTrue("doing them twice is not the same as once", steps.none { it.idempotent })
         bg.coroutineContext.cancelChildren()
     }
 

@@ -50,6 +50,7 @@ import kotlinx.serialization.json.jsonPrimitive
 @Serializable data class AgentAppRef(val id: String, val name: String)
 @Serializable data class AgentOpenApps(val running: List<AgentAppRef> = emptyList())
 @Serializable data class AgentClosed(val asked: Int = 0, val stillOpen: Int = 0)
+@Serializable data class AgentLink(val url: String)
 @Serializable data class AgentText(val text: String)
 @Serializable data class AgentKeys(val combo: String)
 @Serializable data class AgentPeer(val name: String, val ip: String, val os: String? = null, val online: Boolean, val self: Boolean = false, val lastSeen: String? = null)
@@ -107,6 +108,7 @@ class AgentClient(private val http: HttpClient, private val baseUrl: String, pri
     suspend fun apps(): List<AgentApp> = WireJson.decodeFromString(check(http.get(url("/v1/apps")) { auth() }).bodyAsText())
     suspend fun openApp(id: String, name: String) = postJson("/v1/apps/open", AgentAppRef(id, name))
     suspend fun closeApp(id: String, name: String): AgentClosed = WireJson.decodeFromString(post("/v1/apps/close", AgentAppRef(id, name)).bodyAsText())
+    suspend fun openLink(url: String) = postJson("/v1/open", AgentLink(url))
     suspend fun text(t: String) = postJson("/v1/input/text", AgentText(t))
     suspend fun keys(combo: String) = postJson("/v1/input/keys", AgentKeys(combo))
 

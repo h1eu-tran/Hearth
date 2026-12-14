@@ -64,6 +64,18 @@ data class PcState(
     val isOn get() = power == PcPower.ON
 }
 
+/** An entity of Home Assistant, for automations and steps that need no tile. */
+data class HomeThing(val id: String, val name: String, val state: String, val unit: String? = null) {
+    val domain get() = id.substringBefore('.')
+    /** Things that are run rather than read. Locks, alarms and the like are left out on purpose. */
+    val runnable get() = domain in RUNNABLE
+    val number get() = state.toDoubleOrNull()
+
+    companion object {
+        val RUNNABLE = setOf("script", "scene", "automation", "button", "input_button", "input_boolean", "notify")
+    }
+}
+
 data class Pressed(val label: String, val atMs: Long)
 
 data class DeviceState(

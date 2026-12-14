@@ -233,6 +233,12 @@ class SceneEngine(
         // A PC that is off has nothing open, and waiting for it would only hold up the rest of a "good night" scene.
         is Step.CloseApp -> if (pc.state.value.power in setOf(PcPower.OFF, PcPower.SLEEPING, PcPower.SHUTTING_DOWN)) StepOutcome.Done() else needAgent(step) ?: pc.closeApp(step.appId, step.name).fold({ StepOutcome.Done() }, { StepOutcome.Failed(it.message ?: "Failed") })
         is Step.PcVolume -> needAgent(step) ?: pc.setVolume(step.level).fold({ StepOutcome.Done() }, { StepOutcome.Failed(it.message ?: "Failed") })
+        is Step.OpenLink -> needAgent(step) ?: pc.openLink(step.url).fold({ StepOutcome.Done() }, { StepOutcome.Failed(it.message ?: "Failed") })
+        is Step.PcKeys -> needAgent(step) ?: pc.sendKeys(step.combo).fold({ StepOutcome.Done() }, { StepOutcome.Failed(it.message ?: "Failed") })
+        is Step.PcText -> needAgent(step) ?: pc.sendText(step.text).fold({ StepOutcome.Done() }, { StepOutcome.Failed(it.message ?: "Failed") })
+        is Step.PcMedia -> needAgent(step) ?: pc.media(step.cmd).fold({ StepOutcome.Done() }, { StepOutcome.Failed(it.message ?: "Failed") })
+        is Step.HaRun -> home.runThing(step.entityId, step.message).fold({ StepOutcome.Done() }, { StepOutcome.Failed(it.message ?: "Failed") })
+        is Step.Notice -> { alerts.raise(step.text, AlertLevel.INFO); StepOutcome.Done() }
         is Step.TabletBrightness -> { tablet.setBrightness(step.percent); StepOutcome.Done() }
         is Step.RunAction -> {
             val action = config.config.value.action(step.actionId)
@@ -263,6 +269,12 @@ class DefaultStepLabeler(private val cfg: () -> HearthConfig) : StepLabeler {
         is Step.OpenOnPc -> "Open ${cfg().launch.firstOrNull { it.id == step.launchId }?.name ?: step.launchId}"
         is Step.OpenApp -> "Open ${step.name}"
         is Step.CloseApp -> "Close ${step.name}"
+        is Step.OpenLink -> "Open ${step.url}"
+        is Step.PcKeys -> "Press ${step.combo}"
+        is Step.PcText -> "Type “${step.text}”"
+        is Step.PcMedia -> "Media: ${step.cmd.name.lowercase().replace('_', ' ')}"
+        is Step.HaRun -> "Home Assistant: ${step.name}"
+        is Step.Notice -> "Notify “${step.text}”"
         is Step.RunAction -> cfg().action(step.actionId)?.name ?: step.actionId
         is Step.Delay -> "Wait ${step.seconds}s"
         is Step.PcVolume -> "PC volume ${step.level}%"

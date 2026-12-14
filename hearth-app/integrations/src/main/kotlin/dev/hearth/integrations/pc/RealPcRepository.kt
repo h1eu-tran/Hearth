@@ -294,6 +294,7 @@ class RealPcRepository(
     }
     override suspend fun openApp(id: String, name: String) = withAgent { it.openApp(id, name) }
     override suspend fun closeApp(id: String, name: String) = withAgent { if (it.closeApp(id, name).stillOpen > 0) error("$name vẫn còn mở, có thể đang hỏi lưu trên PC") }
+    override suspend fun openLink(url: String) = withAgent { it.openLink(url) }
     override suspend fun sendText(text: String) = withAgent { it.text(text.take(2000)) }
     override suspend fun sendKeys(combo: String) = withAgent { it.keys(combo) }
 

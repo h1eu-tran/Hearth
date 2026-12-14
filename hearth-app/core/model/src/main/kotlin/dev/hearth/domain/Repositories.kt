@@ -8,6 +8,7 @@ import dev.hearth.model.CustomAction
 import dev.hearth.model.DeviceCommand
 import dev.hearth.model.DeviceState
 import dev.hearth.model.HearthConfig
+import dev.hearth.model.HomeThing
 import dev.hearth.model.Link
 import dev.hearth.model.NetState
 import dev.hearth.model.PcApp
@@ -64,6 +65,8 @@ interface PcRepository {
     suspend fun openApp(id: String, name: String): Result<Unit>
     /** Fails when the app is still there a few seconds later, usually because it asks to save. */
     suspend fun closeApp(id: String, name: String): Result<Unit>
+    /** Opens a web address in the PC's browser. */
+    suspend fun openLink(url: String): Result<Unit>
     suspend fun sendText(text: String): Result<Unit>
     suspend fun sendKeys(combo: String): Result<Unit>
     fun mouseMove(dx: Float, dy: Float)
@@ -91,6 +94,10 @@ interface HomeRepository {
     val link: StateFlow<Link>
     val devices: StateFlow<Map<String, DeviceState>>
     suspend fun send(deviceId: String, command: DeviceCommand): Result<Unit>
+    /** Everything Home Assistant has, for picking from. */
+    suspend fun things(): Result<List<HomeThing>>
+    /** Runs one of [HomeThing.RUNNABLE]. */
+    suspend fun runThing(entityId: String, message: String? = null): Result<Unit>
     suspend fun refresh()
 }
 

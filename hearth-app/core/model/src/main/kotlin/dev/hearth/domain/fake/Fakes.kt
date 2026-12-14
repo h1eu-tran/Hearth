@@ -37,6 +37,7 @@ import dev.hearth.model.Link
 import dev.hearth.model.MediaState
 import dev.hearth.model.MonitorStatus
 import dev.hearth.model.NetState
+import dev.hearth.model.HomeThing
 import dev.hearth.model.PcApp
 import dev.hearth.model.Pressed
 import dev.hearth.model.PcPower
@@ -206,6 +207,7 @@ class FakePcRepository(
     override suspend fun apps() = requireOn()?.let { Result.failure(it.exceptionOrNull()!!) } ?: Result.success(installed.map { a -> a.copy(running = _state.value.openApps.orEmpty().any { it.id == a.id }) })
     override suspend fun openApp(id: String, name: String) = requireOn() ?: Result.success(_state.update { s -> s.copy(foreground = name, openApps = s.openApps.orEmpty().filter { it.id != id } + PcApp(id, name, true)) })
     override suspend fun closeApp(id: String, name: String) = requireOn() ?: Result.success(_state.update { s -> s.copy(openApps = s.openApps.orEmpty().filter { it.id != id }) })
+    override suspend fun openLink(url: String) = requireOn() ?: Result.success(_state.update { it.copy(foreground = "Chrome") })
     override suspend fun cancelShutdown() = requireOn() ?: Result.success(_state.update { it.copy(shutdownAtMs = null) })
 
     private fun requireOn(): Result<Unit>? = if (_state.value.isOn) null else Result.failure(IllegalStateException("PC đang tắt"))
@@ -254,6 +256,16 @@ class FakeHomeRepository(config: () -> HearthConfig) : HomeRepository {
     override val link = MutableStateFlow(Link.CONNECTED).asStateFlow()
     private val _devices = MutableStateFlow(seed(config()))
     override val devices = _devices.asStateFlow()
+
+    private val list = listOf(
+        HomeThing("person.hieu", "Hiếu", "home"), HomeThing("sensor.phone_battery", "iPhone Battery Level", "64", "%"), HomeThing("binary_sensor.front_door", "Cửa chính", "off"),
+        HomeThing("sensor.bedroom_temperature", "Nhiệt độ phòng ngủ", "27.4", "°C"), HomeThing("sensor.bedroom_pm25", "PM2.5 phòng ngủ", "29", "µg/m³"), HomeThing("switch.porch", "Đèn cổng", "on"),
+        HomeThing("script.water_plants", "Tưới cây", "off"), HomeThing("scene.movie", "Rạp phim", "unknown"), HomeThing("input_boolean.guest_mode", "Có khách", "off"), HomeThing("notify.iphone", "iPhone", "unknown"),
+    )
+    /** What was run, for tests. */
+    val ran = mutableListOf<String>()
+    override suspend fun things() = Result.success(list)
+    override suspend fun runThing(entityId: String, message: String?): Result<Unit> { ran += listOfNotNull(entityId, message).joinToString(" "); return Result.success(Unit) }
 
     private fun seed(c: HearthConfig): Map<String, DeviceState> = c.devices.associate { d ->
         val s = when (d.type) {

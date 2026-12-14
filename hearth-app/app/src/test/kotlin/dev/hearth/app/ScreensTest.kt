@@ -143,6 +143,15 @@ class ScreensTest {
     private fun step(name: String, step: dev.hearth.model.Step, label: String) = shot(name, graph = { g -> runBlocking { g.config.update { c -> c.copy(scenes = c.scenes.map { s -> if (s.id == "work") s.copy(steps = listOf(step) + s.steps) else s }) } } }, tap = label) { open(Section.SCENES, 0) }
     @Test fun openAppStep() = step("edit_step_open", dev.hearth.model.Step.OpenApp("app_zalo", "Zalo"), "Mở Zalo")
     @Test fun closeAppStep() = step("edit_step_close", dev.hearth.model.Step.CloseApp("app_spotify", "Spotify"), "Đóng Spotify")
+    @Test fun customLinkStep() = step("edit_step_link", dev.hearth.model.Step.OpenLink("https://www.youtube.com/"), "Mở link youtube.com")
+    @Test fun customKeysStep() = step("edit_step_keys", dev.hearth.model.Step.PcKeys("Ctrl+Shift+S"), "Nhấn Ctrl+Shift+S trên PC")
+    @Test fun customHaStep() = step("edit_step_ha", dev.hearth.model.Step.HaRun("notify.iphone", "iPhone", "Nhà đã tắt hết đèn"), "Nhắn iPhone: Nhà đã tắt hết đèn")
+    @Test fun webAddresses() {
+        fun ok(s: String) = dev.hearth.app.ui.webAddress(s)
+        assertEquals("https://youtube.com", ok(" youtube.com "))
+        assertEquals("http://nas.lan:80/a?b=1", ok("http://nas.lan:80/a?b=1"))
+        listOf("", "xin chào", "file:///C:/a.exe", "C:\\a.exe", "ms-settings:", "javascript:alert(1)", "youtube").forEach { assertNull(it, ok(it)) }
+    }
     @Test fun automationEditor() = shot("edit_automation", tap = "Bật đèn cổng khi hoàng hôn") { open(Section.SCENES, 2) }
 
     @Test fun deviceSettings() = shot("edit_device") { g -> openRoomEditor(); sheet = dev.hearth.app.ui.SheetRequest(640.dp) { close -> dev.hearth.app.ui.DeviceSettings(g.config.config.value.devices.first { it.type == DeviceType.FAN }.id, close) } }

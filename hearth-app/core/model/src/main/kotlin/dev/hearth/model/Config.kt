@@ -1,5 +1,6 @@
 package dev.hearth.model
 
+import dev.hearth.domain.MediaCmd
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -138,6 +139,28 @@ sealed interface Step {
     @Serializable @SerialName("close_app")
     data class CloseApp(val appId: String, val name: String, override val timeoutSec: Int = 15) : Step
 
+    /** Opens a web address in the PC's browser. */
+    @Serializable @SerialName("open_link")
+    data class OpenLink(val url: String, override val timeoutSec: Int = 15) : Step
+
+    /** Presses keys on the PC, such as "Ctrl+Shift+S". They go to whichever window is in front. */
+    @Serializable @SerialName("pc_keys")
+    data class PcKeys(val combo: String, override val timeoutSec: Int = 10) : Step
+
+    @Serializable @SerialName("pc_text")
+    data class PcText(val text: String, override val timeoutSec: Int = 10) : Step
+
+    @Serializable @SerialName("pc_media")
+    data class PcMedia(val cmd: MediaCmd, override val timeoutSec: Int = 10) : Step
+
+    /** Runs a script, scene, button or notification of Home Assistant, see [HomeThing.runnable]. [message] is only for notifications. */
+    @Serializable @SerialName("ha_run")
+    data class HaRun(val entityId: String, val name: String, val message: String? = null, override val timeoutSec: Int = 20) : Step
+
+    /** A line in the tablet's own notifications. */
+    @Serializable @SerialName("notice")
+    data class Notice(val text: String, override val timeoutSec: Int = 2) : Step
+
     @Serializable @SerialName("run_action")
     data class RunAction(val actionId: String, override val timeoutSec: Int = 20) : Step
 
@@ -156,7 +179,7 @@ val Step.idempotent: Boolean
     get() = when (this) {
         is Step.DeviceSet, is Step.PcVolume, is Step.TabletBrightness, is Step.Delay, is Step.CloseApp -> true
         is Step.PcPower -> action == PcPowerAction.ON || action == PcPowerAction.LOCK || action == PcPowerAction.SCREEN_OFF
-        is Step.OpenOnPc, is Step.OpenApp, is Step.RunAction -> false
+        is Step.OpenOnPc, is Step.OpenApp, is Step.RunAction, is Step.OpenLink, is Step.PcKeys, is Step.PcText, is Step.PcMedia, is Step.HaRun, is Step.Notice -> false
     }
 
 @Serializable

@@ -42,6 +42,9 @@ import dev.hearth.model.DeviceState
 import dev.hearth.model.DeviceType
 import dev.hearth.model.HearthConfig
 import dev.hearth.model.Language
+import dev.hearth.domain.MediaCmd
+import dev.hearth.model.HomeThing
+import dev.hearth.model.Link
 import dev.hearth.model.PcApp
 import dev.hearth.model.PcPowerAction
 import dev.hearth.model.Scene
@@ -134,6 +137,11 @@ private fun stepIcon(s: Step, cfg: HearthConfig) = when (s) {
     is Step.OpenOnPc -> cfg.launch.firstOrNull { it.id == s.launchId }?.icon ?: "app-window"
     is Step.OpenApp -> "app-window"
     is Step.CloseApp -> "x"
+    is Step.OpenLink -> "link"
+    is Step.PcKeys, is Step.PcText -> "keyboard"
+    is Step.PcMedia -> "music"
+    is Step.HaRun -> thingIcon(s.entityId)
+    is Step.Notice -> "bell-ring"
     is Step.RunAction -> cfg.action(s.actionId)?.icon ?: "zap"
     is Step.Delay -> "timer"
     is Step.PcVolume -> "volume-2"
@@ -227,6 +235,7 @@ private enum class StepKind(val icon: String, val vi: String, val en: String) {
     DEVICE("lightbulb", "Thiết bị", "Device"), PC("power", "Nguồn PC", "PC power"), OPEN("app-window", "Mở trên PC", "Open on PC"),
     CLOSE("x", "Đóng trên PC", "Close on PC"),
     VOLUME("volume-2", "Âm lượng PC", "PC volume"), ACTION("zap", "Nút bấm", "Button"), DELAY("timer", "Chờ", "Wait"), BRIGHTNESS("sun-medium", "Độ sáng tablet", "Tablet brightness"),
+    CUSTOM("sparkles", "Tùy chỉnh", "Custom"),
 }
 
 private fun kindOf(s: Step?) = when (s) {
@@ -237,6 +246,7 @@ private fun kindOf(s: Step?) = when (s) {
     is Step.RunAction -> StepKind.ACTION
     is Step.Delay -> StepKind.DELAY
     is Step.TabletBrightness -> StepKind.BRIGHTNESS
+    is Step.OpenLink, is Step.PcKeys, is Step.PcText, is Step.PcMedia, is Step.HaRun, is Step.Notice -> StepKind.CUSTOM
     is Step.DeviceSet, null -> StepKind.DEVICE
 }
 
@@ -291,12 +301,119 @@ private fun ColumnScope.StepEditor(initial: Step?, close: () -> Unit, onSave: (S
             StepKind.DELAY -> Pick(listOf(1, 2, 3, 5, 10, 30, 60, 120), (step as? Step.Delay)?.seconds, { lang.t("$it giây", "$it s") }) { step = Step.Delay(it) }
             StepKind.VOLUME -> Amount((step as? Step.PcVolume)?.level, tr("Âm lượng", "Volume")) { step = Step.PcVolume(it) }
             StepKind.BRIGHTNESS -> Amount((step as? Step.TabletBrightness)?.percent, tr("Độ sáng", "Brightness")) { step = Step.TabletBrightness(it) }
+            StepKind.CUSTOM -> CustomStep(step) { step = it }
         }
     }
     Spacer(Modifier.height(18.dp))
     val dirty = step != null && step != initial
     SaveBar(dirty, step != null, if (initial == null) tr("Thêm vào cảnh", "Add to scene") else tr("Lưu bước", "Save step"), { step?.let { onSave(it) }; close() }, close, isNew = initial == null, problem = tr("Chọn một việc để làm", "Pick something to do"))
     Spacer(Modifier.height(8.dp))
+}
+
+private enum class CustomKind(val icon: String, val vi: String, val en: String) {
+    LINK("link", "Mở link trên PC", "Open a link on the PC"), KEYS("keyboard", "Nhấn phím trên PC", "Press keys on the PC"), TEXT("file-text", "Gõ chữ trên PC", "Type on the PC"),
+    MEDIA("music", "Điều khiển nhạc", "Control music"), HA("house", "Home Assistant", "Home Assistant"), NOTICE("bell-ring", "Báo trên tablet", "Notify on the tablet"),
+}
+
+private fun customOf(s: Step?) = when (s) {
+    is Step.PcKeys -> CustomKind.KEYS
+    is Step.PcText -> CustomKind.TEXT
+    is Step.PcMedia -> CustomKind.MEDIA
+    is Step.HaRun -> CustomKind.HA
+    is Step.Notice -> CustomKind.NOTICE
+    else -> CustomKind.LINK
+}
+
+private val keyCombos = listOf("Win+D", "Alt+Tab", "Alt+F4", "Ctrl+S", "Ctrl+W", "Ctrl+Shift+Esc", "F5", "F11", "Esc", "Enter", "Space")
+
+/** The steps that take something written or picked by hand. [set] gets null while there is nothing to save yet. */
+@Composable
+private fun CustomStep(step: Step?, set: (Step?) -> Unit) {
+    val lang = LocalLang.current
+    var kind by remember { mutableStateOf(customOf(step)) }
+    ChipFlow { CustomKind.entries.forEach { k -> Chip(lang.t(k.vi, k.en), kind == k, { if (kind != k) { kind = k; set(null) } }, icon = k.icon) } }
+    Spacer(Modifier.height(16.dp)); Divider(); Spacer(Modifier.height(16.dp))
+    when (kind) {
+        CustomKind.LINK -> Field(tr("Địa chỉ web", "Web address"), (step as? Step.OpenLink)?.url.orEmpty(), { set(webAddress(it)?.let { u -> Step.OpenLink(u) }) }, hint = "youtube.com", key = kind, autosave = false,
+            error = { if (it.isBlank() || webAddress(it) != null) null else lang.t("Không phải địa chỉ web", "Not a web address") })
+        CustomKind.KEYS -> {
+            val combo = (step as? Step.PcKeys)?.combo
+            Pick(keyCombos, combo, { it }) { set(Step.PcKeys(it)) }
+            Spacer(Modifier.height(14.dp))
+            var typed by remember { mutableStateOf(combo.orEmpty()) }
+            Field(tr("Hoặc tổ hợp khác", "Or another combination"), if (combo in keyCombos) "" else typed, { typed = it; set(it.trim().takeIf { c -> c.isNotEmpty() }?.let { c -> Step.PcKeys(c) }) }, hint = "Ctrl+Shift+S")
+            Spacer(Modifier.height(10.dp))
+            Text(tr("Phím đi tới cửa sổ đang ở trước trên PC.", "The keys go to the window in front on the PC."), style = HearthType.Small)
+        }
+        CustomKind.TEXT -> {
+            Field(tr("Nội dung", "Text"), (step as? Step.PcText)?.text.orEmpty(), { set(it.takeIf { t -> t.isNotBlank() }?.let { t -> Step.PcText(t) }) }, key = kind, autosave = false, lines = 3)
+            Spacer(Modifier.height(10.dp))
+            Text(tr("Gõ vào cửa sổ đang ở trước trên PC. Đừng để mật khẩu ở đây: nội dung này nằm trong file sao lưu.", "Typed into the window in front on the PC. Keep passwords out: this text is part of the backup file."), style = HearthType.Small)
+        }
+        CustomKind.MEDIA -> {
+            val names = mapOf(MediaCmd.PLAY_PAUSE to lang.t("Phát hoặc dừng", "Play or pause"), MediaCmd.NEXT to lang.t("Bài tiếp theo", "Next track"), MediaCmd.PREV to lang.t("Bài trước", "Previous track"), MediaCmd.STOP to lang.t("Dừng hẳn", "Stop"))
+            Pick(names.keys.toList(), (step as? Step.PcMedia)?.cmd, { names.getValue(it) }) { set(Step.PcMedia(it)) }
+        }
+        CustomKind.HA -> {
+            val cur = step as? Step.HaRun
+            // A notification without text can't be saved, so the one that was picked is kept here.
+            var picked by remember { mutableStateOf(cur?.let { HomeThing(it.entityId, it.name, "") }) }
+            var message by remember { mutableStateOf(cur?.message.orEmpty()) }
+            fun give() = set(picked?.let { p -> if (p.domain != "notify") Step.HaRun(p.id, p.name) else message.takeIf { it.isNotBlank() }?.let { Step.HaRun(p.id, p.name, it) } })
+            picked?.takeIf { it.domain == "notify" }?.let { p ->
+                Field(tr("Nội dung nhắn tới ${p.name}", "Message to ${p.name}"), message, { message = it; give() })
+                Spacer(Modifier.height(14.dp))
+            }
+            ThingPicker(tr("Script, cảnh, nút hoặc nơi nhận thông báo", "Script, scene, button or notification target"), picked, { it.runnable }) { picked = it; give() }
+        }
+        CustomKind.NOTICE -> Field(tr("Nội dung báo", "Notification text"), (step as? Step.Notice)?.text.orEmpty(), { set(it.takeIf { t -> t.isNotBlank() }?.let { t -> Step.Notice(t) }) }, key = kind, autosave = false)
+    }
+}
+
+/** What was typed as a web address, with https added when it was left out. Null when it can't be one. */
+internal fun webAddress(typed: String): String? {
+    val t = typed.trim()
+    val full = if ("://" in t) t else "https://$t"
+    val uri = runCatching { java.net.URI(full) }.getOrNull() ?: return null
+    val host = uri.host ?: return null
+    return full.takeIf { (uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) && ('.' in host || host == "localhost") }
+}
+
+private fun thingIcon(id: String) = when (id.substringBefore('.')) {
+    "person", "device_tracker" -> "scan-face"
+    "notify" -> "bell-ring"
+    "script", "automation" -> "workflow"
+    "scene" -> "sparkles"
+    "button", "input_button" -> "zap"
+    "binary_sensor", "input_boolean", "switch" -> "power"
+    "light" -> "lightbulb"
+    "fan" -> "fan"
+    "climate" -> "snowflake"
+    "sensor" -> "activity"
+    else -> "house"
+}
+
+/** Something from Home Assistant, read from it right now. */
+@Composable
+private fun ThingPicker(label: String, selected: HomeThing?, keep: (HomeThing) -> Boolean, onPick: (HomeThing) -> Unit) {
+    val g = LocalGraph.current
+    val lang = LocalLang.current
+    val link by g.home.link.state()
+    var things by remember { mutableStateOf<List<HomeThing>?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val up = link == Link.CONNECTED
+    LaunchedEffect(up) {
+        if (!up) return@LaunchedEffect
+        problem = null
+        g.home.things().onSuccess { l -> things = l.filter(keep) }.onFailure { problem = it.message ?: lang.t("Không đọc được Home Assistant", "Couldn't read Home Assistant") }
+    }
+    val list = things
+    if (list == null) {
+        if (selected != null) { ChipFlow { Chip(selected.name, true, {}, icon = thingIcon(selected.id)) }; Spacer(Modifier.height(10.dp)) }
+        Text(if (!up) tr("Home Assistant chưa kết nối. Danh sách hiện ra khi nối lại.", "Home Assistant isn't connected. The list shows once it is.") else problem ?: tr("Đang đọc Home Assistant…", "Reading Home Assistant…"), style = HearthType.Small)
+        return
+    }
+    SearchChips(label, tr("Gõ vài chữ để tìm", "Type a few letters to search"), list.sortedByDescending { it.id == selected?.id }, { it.name }, { it.id == selected?.id }, { thingIcon(it.id) }, null, onPick)
 }
 
 /** The apps of the PC, read from it right now: the open ones first, the rest by typing a few letters. */
