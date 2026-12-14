@@ -1,15 +1,6 @@
 package dev.hearth.app.ui
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
@@ -21,26 +12,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.hearth.model.Health
 import dev.hearth.model.Link
+import dev.hearth.model.Route
 import dev.hearth.model.SpeedProgress
-import dev.hearth.ui.components.ButtonStyle
-import dev.hearth.ui.components.CardHeader
-import dev.hearth.ui.components.Dot
-import dev.hearth.ui.components.HButton
-import dev.hearth.ui.components.HearthCard
-import dev.hearth.ui.components.HearthPager
-import dev.hearth.ui.components.Meter
-import dev.hearth.ui.components.PageHeader
-import dev.hearth.ui.components.Ring
-import dev.hearth.ui.components.Sparkline
-import dev.hearth.ui.components.Stat
-import dev.hearth.ui.components.StatusPill
-import dev.hearth.ui.components.Tone
-import dev.hearth.ui.components.UptimeBar
-import dev.hearth.ui.components.color
-import dev.hearth.ui.icons.HIcon
+import dev.hearth.ui.components.*
 import dev.hearth.ui.theme.HearthColors
 import dev.hearth.ui.theme.HearthDims
 import dev.hearth.ui.theme.HearthType
@@ -48,185 +26,224 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun NetworkScreen() {
+    val g = LocalGraph.current
+    val ui = LocalUi.current
+    val lang = LocalLang.current
     HearthPager(
-        listOf(tr("Tình trạng", "Status"), tr("Dịch vụ & giám sát", "Services & monitors"), tr("Thiết bị", "Devices")),
-        header = { ind -> PageHeader(tr("Mạng nhà và Tailscale", "Home network and Tailscale"), tr("Mạng", "Network"), Modifier.padding(bottom = 18.dp)) { ind() } },
-    ) { p ->
-        when (p) {
-            0 -> NetStatus()
-            1 -> NetServices()
-            else -> NetDevices()
-        }
-    }
+        listOf(tr("Tình trạng", "Status"), tr("Thiết bị và giám sát", "Devices and monitors")),
+        state = rememberSectionPager(Section.NETWORK, 2), prevLabel = tr("Trang trước", "Previous page"), nextLabel = tr("Trang sau", "Next page"),
+        end = { HButton(tr("Kiểm tra lại", "Check now"), { ui.run(lang.t("Đã kiểm tra lại", "Checked")) { g.network.checkNow(); Result.success(Unit) } }, icon = "refresh-cw", compact = true, style = ButtonStyle.GHOST) },
+    ) { p -> if (p == 0) NetStatus() else NetDevices() }
 }
 
 @Composable
 private fun NetStatus() {
+    val gap = Arrangement.spacedBy(HearthDims.Gap)
+    Column(Modifier.fillMaxSize(), verticalArrangement = gap) {
+        Row(Modifier.height(190.dp).fillMaxWidth(), horizontalArrangement = gap) {
+            val m = Modifier.weight(1f).fillMaxHeight()
+            InternetCard(m)
+            LatencyCard(m)
+            SpeedCard(m)
+            TailscaleCard(m)
+        }
+        ServicesCard(Modifier.weight(1f).fillMaxWidth())
+    }
+}
+
+private val pad = PaddingValues(HearthDims.PadSmall)
+
+@Composable
+private fun InternetCard(m: Modifier) {
     val g = LocalGraph.current
     val lang = LocalLang.current
-    val ui = LocalUi.current
     val net by g.network.state.state()
-    val home by g.home.link.state()
-    val pc by g.pc.state.state()
-    val scope = rememberCoroutineScope()
-    var speed by remember { mutableStateOf<SpeedProgress?>(null) }
-    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(HearthDims.Gap)) {
-        HearthCard(Modifier.weight(1.2f).fillMaxHeight(), hero = net.internet == Health.UP) {
-            CardHeader("globe", tr("Internet", "Internet"), net.internet.let { healthTone(it).color() }) {
-                StatusPill(healthLabel(net.internet, lang), healthTone(net.internet))
-            }
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                Stat(net.latencyMs?.let { "$it ms" } ?: "—", tr("Độ trễ", "Latency"))
-                Stat(net.wifiName ?: "—", tr("Wi-Fi", "Wi-Fi"), big = false)
-                Stat(if (net.atHome) tr("Ở nhà", "Home") else tr("Ra ngoài", "Away"), tr("Vị trí tablet", "Tablet is"), big = false)
-            }
-            Spacer(Modifier.height(14.dp))
-            Sparkline(net.latencyHistory.map { it.toFloat() }, Modifier.fillMaxWidth().height(70.dp), color = HearthColors.Sky, min = 0f)
-            Spacer(Modifier.weight(1f))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HButton(tr("Kiểm tra lại", "Check now"), { ui.run(lang.t("Đã kiểm tra", "Checked")) { g.network.checkNow(); Result.success(Unit) } }, icon = "refresh-cw", style = ButtonStyle.TONAL)
-                net.publicIp?.let { Text(tr("IP công khai $it", "Public IP $it"), style = HearthType.Small, modifier = Modifier.align(Alignment.CenterVertically)) }
-            }
+    HearthCard(m, padding = pad) {
+        CardHeader("globe", "Internet")
+        Spacer(Modifier.weight(1f))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Dot(healthTone(net.internet).color(), 10.dp); Spacer(Modifier.width(10.dp))
+            Text(healthLabel(net.internet, lang), style = HearthType.Big)
         }
-        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(HearthDims.Gap)) {
-            HearthCard(Modifier.fillMaxWidth().weight(1f)) {
-                CardHeader("gauge", tr("Tốc độ", "Speed test"), HearthColors.Mint)
-                Spacer(Modifier.height(10.dp))
-                val s = speed
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                    val (mbps, frac, label) = when (s) {
-                        is SpeedProgress.Running -> Triple(s.mbps, s.fraction, s.phase)
-                        is SpeedProgress.Done -> Triple(s.result.downMbps, 1f, lang.t("Tải xuống", "Download"))
-                        else -> Triple(net.lastSpeed?.downMbps ?: 0.0, if (net.lastSpeed != null) 1f else 0f, lang.t("Lần đo trước", "Last test"))
-                    }
-                    Ring(frac, "%.0f".format(mbps), "Mbps", size = 110.dp, color = HearthColors.Mint)
-                    Column {
-                        Text(label, style = HearthType.Body)
-                        val r = (s as? SpeedProgress.Done)?.result ?: net.lastSpeed
-                        r?.upMbps?.let { Text(tr("Tải lên %.0f Mbps".format(it), "Upload %.0f Mbps".format(it)), style = HearthType.Small) }
-                        r?.pingMs?.let { Text("Ping $it ms", style = HearthType.Small) }
-                        if (s is SpeedProgress.Failed) Text(s.message, style = HearthType.Small, color = HearthColors.Rose)
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                HButton(if (speed is SpeedProgress.Running) tr("Đang đo…", "Testing…") else tr("Đo tốc độ", "Run test"), {
-                    if (speed !is SpeedProgress.Running) scope.launch { g.network.speedTest().collect { speed = it } }
-                }, icon = "gauge", enabled = speed !is SpeedProgress.Running)
-            }
-            HearthCard(Modifier.fillMaxWidth().weight(1f)) {
-                CardHeader("network", tr("Kết nối", "Links"))
-                Spacer(Modifier.height(8.dp))
-                LinkRow("shield", "Tailscale", net.tailscale)
-                LinkRow("house", tr("Home Assistant (Oracle Cloud)", "Home Assistant (Oracle Cloud)"), home)
-                LinkRow("monitor", tr("Agent trên PC", "PC agent"), pc.agent, pc.route.name.lowercase().takeIf { pc.agent == Link.CONNECTED })
-            }
-        }
+        Spacer(Modifier.weight(1f))
+        Text(net.wifiName?.let { tr("Wi-Fi $it", "Wi-Fi $it") } ?: if (net.atHome) tr("Tablet đang ở nhà", "Tablet is at home") else tr("Tablet ở ngoài mạng nhà", "Tablet is away from home"), style = HearthType.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(net.publicIp?.let { tr("IP công khai $it", "Public IP $it") } ?: tr("Kiểm tra liên tục", "Checked continuously"), style = HearthType.Small, maxLines = 1)
     }
 }
 
 @Composable
-private fun LinkRow(icon: String, name: String, link: Link, extra: String? = null) {
-    val lang = LocalLang.current
-    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-        HIcon(icon, tint = HearthColors.Muted, size = 18.dp)
-        Spacer(Modifier.width(10.dp))
-        Text(name, style = HearthType.Body, modifier = Modifier.weight(1f))
-        extra?.let { Text(it, style = HearthType.Tiny); Spacer(Modifier.width(8.dp)) }
-        StatusPill(link.label(lang), link.tone())
-    }
-}
-
-@Composable
-private fun NetServices() {
+private fun LatencyCard(m: Modifier) {
     val g = LocalGraph.current
+    val net by g.network.state.state()
+    HearthCard(m, padding = pad) {
+        CardHeader("activity", tr("Độ trễ", "Latency"))
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(net.latencyMs?.toString() ?: "–", style = HearthType.Big)
+            if (net.latencyMs != null) Text("ms", style = HearthType.Small, modifier = Modifier.padding(start = 4.dp, bottom = 2.dp))
+        }
+        Spacer(Modifier.height(8.dp))
+        Sparkline(net.latencyHistory.map { it.toFloat() }, Modifier.fillMaxWidth().weight(1f), min = 0f, max = maxOf(40f, net.latencyHistory.maxOrNull()?.toFloat() ?: 0f))
+    }
+}
+
+@Composable
+private fun SpeedCard(m: Modifier) {
+    val g = LocalGraph.current
+    val lang = LocalLang.current
+    val net by g.network.state.state()
+    val scope = rememberCoroutineScope()
+    var test by remember { mutableStateOf<SpeedProgress?>(null) }
+    val running = test as? SpeedProgress.Running
+    val last = (test as? SpeedProgress.Done)?.result ?: net.lastSpeed
+    HearthCard(m, padding = pad) {
+        CardHeader("gauge", tr("Tốc độ", "Speed"))
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text((running?.mbps ?: last?.downMbps)?.let { "%.0f".format(it) } ?: "–", style = HearthType.Big)
+            Text("Mbps", style = HearthType.Small, modifier = Modifier.padding(start = 4.dp, bottom = 2.dp))
+        }
+        Text(
+            when {
+                running != null -> if (running.phase == "up") tr("Đang đo tải lên…", "Measuring upload…") else tr("Đang đo tải xuống…", "Measuring download…")
+                test is SpeedProgress.Failed -> (test as SpeedProgress.Failed).message
+                last != null -> last.upMbps?.let { lang.t("Tải lên %.0f, đo %s".format(it, ago(last.atMs, lang)), "Upload %.0f, tested %s".format(it, ago(last.atMs, lang))) } ?: ago(last.atMs, lang)
+                else -> tr("Chưa đo lần nào", "Not tested yet")
+            },
+            style = HearthType.Small.copy(color = if (test is SpeedProgress.Failed) HearthColors.Rose else HearthColors.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.weight(1f))
+        if (running != null) { Meter(running.fraction); Spacer(Modifier.height(20.dp)) }
+        else HButton(if (last == null) tr("Đo tốc độ", "Test speed") else tr("Đo lại", "Test again"), { scope.launch { runCatching { g.network.speedTest().collect { test = it } }.onFailure { test = SpeedProgress.Failed(it.message ?: lang.t("Không đo được", "Couldn't test")) } } }, Modifier.fillMaxWidth(), icon = "gauge", compact = true)
+    }
+}
+
+@Composable
+private fun TailscaleCard(m: Modifier) {
+    val g = LocalGraph.current
+    val lang = LocalLang.current
+    val net by g.network.state.state()
+    HearthCard(m, padding = pad) {
+        CardHeader("shield", "Tailscale")
+        Spacer(Modifier.weight(1f))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Dot(net.tailscale.tone().color(), 10.dp); Spacer(Modifier.width(10.dp))
+            Text(net.tailscale.label(lang), style = HearthType.Big, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.weight(1f))
+        val on = net.peers.count { it.online }
+        Text(
+            if (net.tailscale != Link.CONNECTED) tr("Mở app Tailscale trên tablet này để bật.", "Open the Tailscale app on this tablet to turn it on.")
+            else if (net.peers.isEmpty()) tr("Danh sách máy lấy từ agent trên PC.", "The device list comes from the PC agent.")
+            else tr("$on trên ${net.peers.size} máy đang online", "$on of ${net.peers.size} devices online"),
+            style = HearthType.Small, maxLines = 2,
+        )
+    }
+}
+
+private data class Line(val name: String, val icon: String, val detail: String, val tone: Tone, val latency: Int?, val state: String, val onClick: (() -> Unit)?)
+
+@Composable
+private fun ServicesCard(m: Modifier) {
+    val g = LocalGraph.current
+    val shell = LocalShell.current
     val lang = LocalLang.current
     val cfg by g.config.config.state()
     val net by g.network.state.state()
-    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(HearthDims.Gap)) {
-        HearthCard(Modifier.weight(1f).fillMaxHeight()) {
-            CardHeader("server", tr("Dịch vụ", "Services"))
-            Spacer(Modifier.height(8.dp))
-            if (cfg.services.isEmpty()) Text(tr("Chưa thêm dịch vụ nào (AdGuard, Jellyfin, n8n…).", "No services yet (AdGuard, Jellyfin, n8n…)."), style = HearthType.Small)
-            LazyColumn {
-                items(cfg.services, key = { it.id }) { s ->
-                    val st = net.services[s.id]
-                    val h = st?.health ?: Health.UNKNOWN
-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        HIcon(s.icon, tint = healthTone(h).color(), size = 20.dp)
-                        Spacer(Modifier.width(12.dp))
+    val home by g.home.link.state()
+    val pc by g.pc.state.state()
+    val setUp = { shell.open(Section.TABLET, TABLET_CONNECTIONS_PAGE) }
+    // The two links the app itself needs come first, then the services. Anything broken rises to the top.
+    val core = buildList {
+        if (cfg.services.none { it.kind == dev.hearth.model.ServiceKind.HOME_ASSISTANT }) add(Line("Home Assistant", "house", tr("Điều khiển thiết bị trong nhà", "Controls the devices at home"), home.tone(), null, home.label(lang), setUp))
+        add(Line(tr("Agent trên PC", "PC agent"), "monitor", when (pc.route) { Route.LAN -> tr("Qua mạng nhà", "Over the home network"); Route.TAILSCALE -> tr("Qua Tailscale", "Over Tailscale"); Route.NONE -> tr("Điều khiển và đọc số liệu PC", "Controls the PC and reads its stats") }, pc.agent.tone(), null, pc.agent.label(lang), setUp))
+    }
+    val services = cfg.services.map { s ->
+        val st = net.services[s.id]
+        val h = st?.health ?: Health.UNKNOWN
+        Line(s.name, s.icon, st?.detail ?: s.url.substringAfter("://"), healthTone(h), st?.latencyMs?.takeIf { h != Health.DOWN }, healthLabel(h, lang), null)
+    }
+    val lines = (core + services).sortedBy { when (it.tone) { Tone.BAD -> 0; Tone.WARN -> 1; else -> 2 } }
+    val bad = lines.count { it.tone == Tone.BAD }
+    HearthCard(m) {
+        CardHeader("server", tr("Kết nối và dịch vụ", "Links and services")) {
+            Text(if (bad == 0) tr("Tất cả đang chạy", "Everything is running") else tr("$bad cần xem lại", "$bad need a look"), style = HearthType.Small.copy(color = if (bad == 0) HearthColors.Muted else HearthColors.Rose))
+        }
+        Spacer(Modifier.height(10.dp))
+        LazyColumn(Modifier.weight(1f)) {
+            items(lines.chunked(2)) { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(36.dp)) {
+                    row.forEach { l ->
                         Column(Modifier.weight(1f)) {
-                            Text(s.name, style = HearthType.Body)
-                            Text(st?.detail ?: s.url, style = HearthType.Tiny, maxLines = 1)
+                            ListRow(l.name, l.detail, Modifier.height(72.dp), icon = l.icon, tint = if (l.tone == Tone.BAD) HearthColors.Rose else null, onClick = l.onClick) {
+                                l.latency?.let { Text("$it ms", style = HearthType.Small) }
+                                StatusPill(l.state, l.tone)
+                            }
+                            Divider()
                         }
-                        st?.latencyMs?.let { Text("$it ms", style = HearthType.Small); Spacer(Modifier.width(10.dp)) }
-                        Dot(healthTone(h).color(), 10.dp)
                     }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         }
-        HearthCard(Modifier.weight(1.3f).fillMaxHeight()) {
-            CardHeader("activity", tr("Giám sát", "Monitors"), HearthColors.Mint)
-            Spacer(Modifier.height(8.dp))
-            if (cfg.monitors.isEmpty()) Text(tr("Chưa có giám sát nào.", "No monitors yet."), style = HearthType.Small)
-            LazyColumn {
-                items(cfg.monitors, key = { it.id }) { m ->
-                    val st = net.monitors[m.id]
-                    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(m.name, style = HearthType.Body, modifier = Modifier.weight(1f))
-                            st?.uptimePercent?.let { Text("%.1f%%".format(it), style = HearthType.Small); Spacer(Modifier.width(10.dp)) }
-                            StatusPill(healthLabel(st?.health ?: Health.UNKNOWN, lang), healthTone(st?.health ?: Health.UNKNOWN))
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        UptimeBar(st?.history.orEmpty(), Modifier.fillMaxWidth())
-                    }
-                }
-            }
-        }
+        if (cfg.services.isEmpty()) Text(tr("Chưa có dịch vụ nào. Thêm vào mục services trong file sao lưu rồi nhập lại.", "No services yet. Add them under services in a backup file, then import it."), style = HearthType.Small)
     }
 }
 
 @Composable
 private fun NetDevices() {
     val g = LocalGraph.current
+    val lang = LocalLang.current
+    val cfg by g.config.config.state()
     val net by g.network.state.state()
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(HearthDims.Gap)) {
-        HearthCard(Modifier.weight(1f).fillMaxHeight()) {
+        HearthCard(Modifier.weight(1f)) {
             CardHeader("shield", tr("Máy trong Tailscale", "Tailscale devices"))
             Spacer(Modifier.height(8.dp))
-            if (net.peers.isEmpty()) Text(tr("Danh sách hiện khi agent trên PC đã ghép nối.", "Shows once the PC agent is paired."), style = HearthType.Small)
+            if (net.peers.isEmpty()) Text(tr("Danh sách hiện sau khi ghép nối agent trên PC.", "The list shows once the PC agent is paired."), style = HearthType.Small)
             LazyColumn {
-                items(net.peers, key = { it.ip }) { p ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Dot(if (p.online) Tone.GOOD.color() else HearthColors.Faint, 10.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(p.name + if (p.self) tr(" (PC này)", " (this PC)") else "", style = HearthType.Body)
-                            Text(listOfNotNull(p.ip, p.os, p.lastSeen).joinToString(" · "), style = HearthType.Tiny)
-                        }
+                items(net.peers.sortedByDescending { it.online }, key = { it.ip }) { p ->
+                    ListRow(p.name, p.ip, dot = if (p.online) HearthColors.Mint else HearthColors.Border2) {
+                        Text(if (p.self) tr("Máy này", "This one") else if (p.online) "Online" else p.lastSeen ?: "Offline", style = HearthType.Tiny)
                     }
                 }
             }
         }
-        HearthCard(Modifier.weight(1f).fillMaxHeight()) {
+        if (net.lan.isNotEmpty()) HearthCard(Modifier.weight(1f)) {
             CardHeader("router", tr("Máy trong mạng nhà", "On the home network"))
             Spacer(Modifier.height(8.dp))
-            if (net.lan.isEmpty()) Text(tr("Chưa có dữ liệu.", "Nothing yet."), style = HearthType.Small)
             LazyColumn {
-                items(net.lan, key = { it.ip }) { d ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Dot(if (d.online) Tone.GOOD.color() else HearthColors.Faint, 10.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(d.name, style = HearthType.Body)
-                            Text(listOfNotNull(d.ip, d.mac).joinToString(" · "), style = HearthType.Tiny)
+                items(net.lan.sortedByDescending { it.online }, key = { it.ip }) { d ->
+                    ListRow(d.name, d.ip, dot = if (d.online) HearthColors.Mint else HearthColors.Border2) { Text(if (d.online) "Online" else "Offline", style = HearthType.Tiny) }
+                }
+            }
+        }
+        HearthCard(Modifier.weight(1.15f)) {
+            CardHeader("activity", tr("Trang web đang theo dõi", "Watched websites"))
+            Spacer(Modifier.height(14.dp))
+            if (cfg.monitors.isEmpty()) Text(tr("Chưa theo dõi trang nào. Thêm vào mục monitors trong file sao lưu rồi nhập lại.", "Nothing watched yet. Add entries under monitors in a backup file, then import it."), style = HearthType.Small)
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(26.dp)) {
+                items(cfg.monitors, key = { it.id }) { mo ->
+                    val st = net.monitors[mo.id]
+                    val h = st?.health ?: Health.UNKNOWN
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(mo.name, style = HearthType.Label, maxLines = 1)
+                                Text(mo.url.substringAfter("://").substringBefore('/'), style = HearthType.Tiny, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            StatusPill(healthLabel(h, lang), healthTone(h))
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        UptimeBar(st?.history.orEmpty(), Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(6.dp))
+                        Row {
+                            Text(st?.uptimePercent?.let { tr("%.1f%% hoạt động".format(it), "%.1f%% up".format(it)) } ?: tr("Chưa đủ dữ liệu", "Not enough data yet"), style = HearthType.Tiny, modifier = Modifier.weight(1f))
+                            st?.latencyMs?.let { Text("$it ms", style = HearthType.Tiny) }
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Meter(net.lan.count { it.online }.toFloat() / net.lan.size.coerceAtLeast(1), Modifier.fillMaxWidth())
         }
     }
 }

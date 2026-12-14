@@ -91,10 +91,24 @@ class SceneEngine(
     val current: StateFlow<SceneRunState?> = _current.asStateFlow()
     val offlineQueue = OfflineQueue()
     private var job: Job? = null
+    private val waiting = ArrayDeque<() -> Unit>()
 
     fun run(scene: Scene): String = start(scene.id, scene.name, scene.steps, scene.skipOnFail)
 
     fun runSteps(name: String, steps: List<Step>): String = start("adhoc", name, steps, skipOnFail = true)
+
+    /** For schedules and automations: waits for the run in progress instead of cutting it off. */
+    fun runWhenFree(scene: Scene) = whenFree { run(scene) }
+    fun runStepsWhenFree(name: String, steps: List<Step>) = whenFree { runSteps(name, steps) }
+
+    private fun whenFree(start: () -> Unit) {
+        synchronized(waiting) { waiting.addLast(start) }
+        startNext()
+    }
+
+    private fun startNext() = synchronized(waiting) {
+        if (job?.isActive != true) waiting.removeFirstOrNull()?.invoke()
+    }
 
     fun cancel() {
         job?.cancel()
@@ -174,12 +188,13 @@ class SceneEngine(
                 if (done.failed) alerts.raise("$name finished with errors", AlertLevel.WARN, source = "scene")
                 else alerts.log("Ran $name", "sparkles")
             } catch (e: CancellationException) {
-                _current.update { s -> s?.copy(finished = true, cancelled = true, steps = s.steps.map { if (it.status == StepStatus.PENDING || it.status == StepStatus.RUNNING) it.copy(status = StepStatus.CANCELLED) else it }) }
+                // When another scene took over, the state already belongs to that one.
+                _current.update { s -> if (s == null || s.runId != runId) s else s.copy(finished = true, cancelled = true, steps = s.steps.map { if (it.status == StepStatus.PENDING || it.status == StepStatus.RUNNING) it.copy(status = StepStatus.CANCELLED) else it }) }
                 store.clear(runId)
                 alerts.log("Cancelled $name", "x")
                 throw e
             }
-        }
+        }.also { j -> j.invokeOnCompletion { scope.launch { startNext() } } }
         return runId
     }
 
@@ -256,10 +271,12 @@ class DefaultStepLabeler(private val cfg: () -> HearthConfig) : StepLabeler {
             is dev.hearth.model.DeviceCommand.ColorTemp -> "${c.kelvin}K"
             is dev.hearth.model.DeviceCommand.Color -> "#%06X".format(c.rgb and 0xFFFFFF)
             is dev.hearth.model.DeviceCommand.Effect -> c.name
-            is dev.hearth.model.DeviceCommand.Speed -> "speed ${c.percent}%"
+            is dev.hearth.model.DeviceCommand.Speed -> c.level?.let { "speed $it" } ?: "speed ${c.percent}%"
             is dev.hearth.model.DeviceCommand.Mode -> c.name
             is dev.hearth.model.DeviceCommand.Temperature -> "${c.celsius}°"
             is dev.hearth.model.DeviceCommand.Press -> c.buttonLabel
+            is dev.hearth.model.DeviceCommand.Oscillate -> if (c.on) "swing on" else "swing off"
+            is dev.hearth.model.DeviceCommand.Control -> "${DeviceWords.control(c.name, dev.hearth.model.Language.EN)} ${DeviceWords.option(c.value, dev.hearth.model.Language.EN)}".trim()
         }
     }
 }

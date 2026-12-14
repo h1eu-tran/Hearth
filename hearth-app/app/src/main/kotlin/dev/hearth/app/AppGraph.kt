@@ -68,20 +68,23 @@ class AppGraph(private val context: Context, val demo: Boolean) {
     val network: NetworkRepository
     val actions: ActionRunner
     val weather: WeatherRepository
+    val calendar: dev.hearth.domain.CalendarRepository
     val scenes: SceneEngine
     val automations: AutomationEngine
     val backup: BackupManager
+    /** Whether the last change made by hand has reached the disk. */
+    val saves: dev.hearth.domain.SaveTracker
 
     private val _haSnapshot = MutableStateFlow<(suspend (String) -> ByteArray?)?>(null)
     /** Camera snapshots: real HA in real mode, nothing in demo mode. */
     val snapshot: StateFlow<(suspend (String) -> ByteArray?)?> = _haSnapshot.asStateFlow()
 
     /** Reads Home Assistant's entity list: the real one in real mode, a sample in demo mode. */
-    private var haStates: suspend () -> List<dev.hearth.integrations.ha.HaState> = { dev.hearth.integrations.ha.DemoHaStates.list }
+    private var haStates: suspend () -> Pair<List<dev.hearth.integrations.ha.HaState>, dev.hearth.integrations.ha.HaRegistry> = { dev.hearth.integrations.ha.DemoHaStates.run { list to registry } }
 
     /** Home Assistant entities that could be added as tiles and aren't in a room yet. */
     suspend fun haCandidates(): List<dev.hearth.integrations.ha.HaEntity> =
-        dev.hearth.integrations.ha.HaImport.candidates(haStates(), config.config.value.devices)
+        haStates().let { (states, registry) -> dev.hearth.integrations.ha.HaImport.candidates(states, config.config.value.devices, registry) }
 
     init {
         if (demo) {
@@ -94,17 +97,24 @@ class AppGraph(private val context: Context, val demo: Boolean) {
             network = FakeNetworkRepository(scope) { cfg.config.value }
             actions = FakeActionRunner()
             weather = FakeWeatherRepository()
+            calendar = dev.hearth.domain.fake.FakeCalendarRepository()
             scenes = SceneEngine(scope, config, pc, home, network, actions, env.tabletControl, alerts, InMemorySceneRunStore(), ViStepLabeler { config.config.value })
         } else {
             val fileCfg = FileConfigRepository(context, scope) { HearthConfig() }
             config = fileCfg
             vault = TinkSecretVault(context)
             alerts = FileAlertCenter(context, scope)
+            fileCfg.damaged?.let { bad ->
+                val vi = fileCfg.config.value.tablet.language == dev.hearth.model.Language.VI
+                alerts.raise(if (vi) "Không đọc được cấu hình cũ" else "The old setup couldn't be read", dev.hearth.model.AlertLevel.ERROR, if (vi) "File cũ được giữ lại với tên ${bad.name}. Nhập lại bản sao lưu ở Tablet, trang Bảo mật." else "It was kept as ${bad.name}. Import a backup in Tablet, on the Security page.")
+            }
             val http = Http.client()
             val policy = { Backoff(config.config.value.tablet.reconnect) }
+            val haClient = HaClient(http, { config.config.value.connections.haUrl }, { vault.get(config.config.value.connections.haToken.name) })
+            calendar = dev.hearth.integrations.ha.HaCalendarRepository(haClient)
             val ha = HaHomeRepository(
                 scope,
-                HaClient(http, { config.config.value.connections.haUrl }, { vault.get(config.config.value.connections.haToken.name) }),
+                haClient,
                 config, vault, policy,
             )
             home = ha
@@ -123,13 +133,24 @@ class AppGraph(private val context: Context, val demo: Boolean) {
         }
         automations = AutomationEngine(scope, config, pc, home, network, scenes, alerts, env.lastInteractionMs)
         backup = BackupManager(config)
+        saves = dev.hearth.domain.SaveTracker(config)
         env.start { config.config.value }
+        if (!demo) {
+            scope.launch { while (true) { kotlinx.coroutines.delay(if (calendar.state.value.stale) CALENDAR_RETRY_MS else CALENDAR_EVERY_MS); calendar.refresh() } }
+            // At start, after a new token and after an outage, without waiting for the next round.
+            scope.launch { home.link.collect { if (it == dev.hearth.model.Link.CONNECTED) calendar.refresh() } }
+        }
         scope.launch {
             scenes.recover()
             automations.start()
             weather.refresh()
         }
     }
+
+    /** The app is on screen again. */
+    fun onForeground() { scope.launch { calendar.refresh() } }
+
+    private companion object { const val CALENDAR_EVERY_MS = 5 * 60_000L; const val CALENDAR_RETRY_MS = 60_000L }
 
     /** Smart-plug watts for the PC, if a plug power sensor is set. Matched by Home Assistant's naming convention. */
     private fun plugWatts(): Double? {

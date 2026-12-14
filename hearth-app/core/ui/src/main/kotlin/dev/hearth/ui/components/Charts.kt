@@ -54,7 +54,7 @@ fun Ring(
             drawArc(color, -90f, 360f * f, false, Offset(inset, inset), arcSize, style = Stroke(sw, cap = StrokeCap.Round))
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(value, style = if (size >= 90.dp) HearthType.Title else HearthType.Label)
+            Text(value, style = if (size >= 90.dp) HearthType.Big else HearthType.Label)
             if (label != null) Text(label, style = HearthType.Tiny)
         }
     }
@@ -89,7 +89,7 @@ fun Sparkline(
         }
         if (fill) {
             val area = Path().apply { addPath(line); lineTo(size.width, size.height); lineTo(0f, size.height); close() }
-            drawPath(area, Brush.verticalGradient(listOf(color.copy(alpha = 0.25f), Color.Transparent)))
+            drawPath(area, Brush.verticalGradient(listOf(color.copy(alpha = 0.16f), Color.Transparent)))
         }
         drawPath(line, color, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
     }
@@ -97,15 +97,15 @@ fun Sparkline(
 
 /** Uptime history: one bar per sample, mint when up and rose when down, newest on the right. */
 @Composable
-fun UptimeBar(history: List<Boolean?>, modifier: Modifier = Modifier, bars: Int = 40) {
+fun UptimeBar(history: List<Boolean?>, modifier: Modifier = Modifier, bars: Int = 48, height: Dp = 28.dp) {
     val shown = history.takeLast(bars)
     val padded = List(bars - shown.size) { null } + shown
-    Row(modifier.fillMaxWidth().height(22.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(modifier.fillMaxWidth().height(height), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         padded.forEach { up ->
             Box(
                 Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(2.dp)).background(
                     when (up) {
-                        true -> HearthColors.Mint.copy(alpha = 0.75f)
+                        true -> HearthColors.Mint.copy(alpha = 0.6f)
                         false -> HearthColors.Rose
                         null -> HearthColors.Card3
                     },
@@ -115,19 +115,38 @@ fun UptimeBar(history: List<Boolean?>, modifier: Modifier = Modifier, bars: Int 
     }
 }
 
+/** A dial open at the bottom, for air quality: one large light number, its unit under it. [fraction] is 0..1. */
+@Composable
+fun Dial(fraction: Float, value: String, unit: String, color: Color, modifier: Modifier = Modifier, size: Dp = 128.dp) {
+    val reduce = LocalReduceMotion.current
+    val f by animateFloatAsState(fraction.coerceIn(0f, 1f), if (reduce) androidx.compose.animation.core.snap() else HearthMotion.slow(), label = "dial")
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val sw = 7.dp.toPx()
+            val box = Size(this.size.width - sw, this.size.height - sw)
+            drawArc(HearthColors.Card3, 135f, 270f, false, Offset(sw / 2, sw / 2), box, style = Stroke(sw, cap = StrokeCap.Round))
+            if (f > 0f) drawArc(color, 135f, 270f * f, false, Offset(sw / 2, sw / 2), box, style = Stroke(sw, cap = StrokeCap.Round))
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(value, style = HearthType.Hero, maxLines = 1)
+            Text(unit, style = HearthType.Tiny, maxLines = 1)
+        }
+    }
+}
+
 /** A thin horizontal meter, used for CPU, RAM and disk rows. */
 @Composable
-fun Meter(fraction: Float, modifier: Modifier = Modifier, color: Color = HearthColors.Mint) {
+fun Meter(fraction: Float, modifier: Modifier = Modifier, color: Color = HearthColors.Mint, height: Dp = 6.dp) {
     val reduce = LocalReduceMotion.current
     val f by animateFloatAsState(fraction.coerceIn(0f, 1f), if (reduce) androidx.compose.animation.core.snap() else HearthMotion.slow(), label = "meter")
-    Box(modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(HearthColors.Card3)) {
+    Box(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(3.dp)).background(HearthColors.Card3)) {
         Box(Modifier.fillMaxWidth(f).fillMaxSize().clip(RoundedCornerShape(3.dp)).background(color))
     }
 }
 
-/** Colour for a load percentage: mint, then amber over 70, rose over 90. */
+/** Colour for a load percentage: calm blue while normal, amber over 70, rose over 90. */
 fun loadColor(percent: Float): Color = when {
     percent >= 90f -> HearthColors.Rose
     percent >= 70f -> HearthColors.Amber
-    else -> HearthColors.Mint
+    else -> HearthColors.Sky
 }
