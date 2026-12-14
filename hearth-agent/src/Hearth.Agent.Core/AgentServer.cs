@@ -138,6 +138,7 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
 
         app.MapPost("/v1/launch", (LaunchDto l) =>
         {
+            if (!settings.AllowApps) return AppsOff();
             var item = settings.Launch.FirstOrDefault(x => x.Id == l.Id);
             if (item == null) return Error(404, "not_found", "Mục này không có trong danh sách của Hearth Agent.");
             os.Launch(item);

@@ -163,6 +163,7 @@ public sealed class AgentServerTests : IAsyncLifetime
         _settings.AllowApps = false;
         Assert.Equal(HttpStatusCode.Forbidden, (await _http.GetAsync("/v1/apps")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await _http.PostAsJsonAsync("/v1/apps/open", new { id = "a1" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _http.PostAsJsonAsync("/v1/launch", new { id = "explorer" })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await _http.PostAsJsonAsync("/v1/apps/close", new { id = "a1" })).StatusCode);
     }
 
