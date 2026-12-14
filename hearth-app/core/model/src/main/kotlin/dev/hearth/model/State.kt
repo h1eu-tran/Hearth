@@ -62,11 +62,19 @@ data class DeviceState(
     val available: Boolean = true,
     val on: Boolean = false,
     val brightness: Int? = null,
+    /** What the light can do. A wall switch can only turn it on and off. */
+    val dimmable: Boolean = true,
+    val hasWhite: Boolean = true,
+    val hasColor: Boolean = true,
     val colorRgb: Int? = null,
     val colorTempK: Int? = null,
     val effect: String? = null,
     val effects: List<String> = emptyList(),
+    /** Percent, the way Home Assistant counts. Show [level] instead when the fan has numbered speeds. */
     val speed: Int? = null,
+    /** How many numbered speeds the fan has. Null when it is smooth from 1 to 100%. */
+    val speedLevels: Int? = null,
+    val oscillating: Boolean? = null,
     val mode: String? = null,
     val modes: List<String> = emptyList(),
     val targetTempC: Double? = null,
@@ -77,7 +85,52 @@ data class DeviceState(
     val personDetected: Boolean = false,
     val snapshotUrl: String? = null,
     val lastChangedMs: Long = 0,
-)
+    /** Everything else the device measures, from the other Home Assistant entities of the same device. */
+    val readings: List<Reading> = emptyList(),
+    /** Everything else that can be changed on it: a lock, a lamp, the screen. */
+    val controls: List<DeviceControl> = emptyList(),
+) {
+    /** The fan's speed number, or null when it has none. */
+    val level: Int? get() = speedLevels?.let { n -> speed?.let { FanLevels.level(it, n) } }
+    fun reading(kind: ReadingKind): Reading? = readings.firstOrNull { it.kind == kind }
+}
+
+enum class ReadingKind { PM25, PM10, AIR_QUALITY, TEMPERATURE, HUMIDITY, CO2, TVOC, FILTER_LIFE, FILTER_DAYS, POWER, FAULT }
+
+data class Reading(val kind: ReadingKind, val value: String, val unit: String? = null) {
+    val number: Double? get() = value.toDoubleOrNull()
+}
+
+enum class ControlKind { SWITCH, LIGHT, SELECT, NUMBER, BUTTON }
+
+/** One extra thing that can be changed on a device. [value] is "on" or "off", a choice, or a number. */
+data class DeviceControl(
+    val entityId: String,
+    val name: String,
+    val kind: ControlKind,
+    val value: String? = null,
+    val options: List<String> = emptyList(),
+    val min: Double = 0.0,
+    val max: Double = 100.0,
+    val step: Double = 1.0,
+    val unit: String? = null,
+    val available: Boolean = true,
+) {
+    val on get() = value == "on"
+}
+
+/**
+ * Turns a fan's numbered speeds into Home Assistant's percent and back. Rounding down matches how HA itself
+ * reports a speed, so number 3 of 8 is 37% in both directions.
+ */
+object FanLevels {
+    fun percent(level: Int, count: Int): Int = if (level >= count) 100 else (level.coerceAtLeast(0) * 100) / count
+    fun level(percent: Int, count: Int): Int = if (percent <= 0) 0 else Math.round(percent * count / 100f).coerceIn(1, count)
+    fun speed(level: Int, count: Int) = DeviceCommand.Speed(percent(level, count), level)
+
+    /** HA sends the size of one step. A step of about 1% means the fan is smooth, not that it has 100 speeds. */
+    fun count(percentageStep: Double?): Int? = percentageStep?.takeIf { it > 0 }?.let { Math.round(100 / it).toInt() }?.takeIf { it in 2..12 }
+}
 
 enum class AlertLevel { INFO, WARN, ERROR }
 

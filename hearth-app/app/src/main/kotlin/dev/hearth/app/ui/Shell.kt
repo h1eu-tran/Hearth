@@ -14,7 +14,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import dev.hearth.domain.SaveState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +35,11 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.sp
+import dev.hearth.model.UiSize
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.hearth.app.AppGraph
@@ -92,6 +99,11 @@ class ShellState {
     var deviceSheet by mutableStateOf<String?>(null)
     var confirm by mutableStateOf<ConfirmRequest?>(null)
     var sheet by mutableStateOf<SheetRequest?>(null)
+    /** The open sheet holds changes that only its Save button keeps. */
+    var sheetDirty by mutableStateOf(false)
+    /** Typed but not yet saved, such as a pasted token. Held in memory only, so changing page doesn't throw it away. */
+    val drafts = mutableStateMapOf<String, String>()
+    fun draft(key: String, text: String) { if (text.isEmpty()) drafts.remove(key) else drafts[key] = text }
     var roomPage by mutableStateOf<String?>(null)
     /** The scene and the button being edited, kept while moving between pages. */
     var sceneId by mutableStateOf<String?>(null)
@@ -120,11 +132,12 @@ fun HearthRoot(g: AppGraph, systemReduceMotion: Boolean, onRestart: () -> Unit, 
     val ui = remember { Ui(scope, toast) { g.config.config.value.tablet.language } }
     CompositionLocalProvider(LocalGraph provides g, LocalLang provides cfg.tablet.language, LocalUi provides ui, LocalShell provides shell, LocalResting provides shell.covered) {
         HearthTheme(reduceMotion = cfg.tablet.reduceMotion || systemReduceMotion) {
-            Box(Modifier.fillMaxSize().background(HearthColors.Bg)) {
+            FitToTablet(cfg.tablet.uiSize) {
                 Row(Modifier.fillMaxSize()) {
                     Rail(shell)
                     Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = HearthDims.Page)) {
-                        TopBar()
+                        // Home has its own clock and greeting, so it gets the whole height.
+                        if (shell.section == Section.HOME) Spacer(Modifier.height(HearthDims.Page)) else TopBar()
                         Banner()
                         val reduce = LocalReduceMotion.current
                         AnimatedContent(
@@ -151,7 +164,12 @@ fun HearthRoot(g: AppGraph, systemReduceMotion: Boolean, onRestart: () -> Unit, 
                 val sheet = shell.sheet
                 var lastSheet by remember { mutableStateOf<SheetRequest?>(null) }
                 if (sheet != null) lastSheet = sheet
-                Sheet(sheet != null, { shell.sheet = null }, maxWidth = lastSheet?.maxWidth ?: 620.dp) { lastSheet?.let { x -> x.content(this) { shell.sheet = null } } }
+                val lang = LocalLang.current
+                fun leaveSheet() {
+                    if (!shell.sheetDirty) shell.sheet = null
+                    else shell.ask(lang.t("Bỏ các thay đổi?", "Discard your changes?"), lang.t("Bạn chưa lưu. Đóng lại thì phần vừa sửa sẽ mất.", "They aren't saved. Closing loses what you just edited."), lang.t("Bỏ thay đổi", "Discard"), hold = false) { shell.sheet = null }
+                }
+                Sheet(sheet != null, ::leaveSheet, maxWidth = lastSheet?.maxWidth ?: 620.dp) { lastSheet?.let { x -> x.content(this) { shell.sheet = null } } }
                 // Keep the last request while the sheet slides away, so its text doesn't blank out.
                 val c = shell.confirm
                 var last by remember { mutableStateOf<ConfirmRequest?>(null) }
@@ -161,11 +179,25 @@ fun HearthRoot(g: AppGraph, systemReduceMotion: Boolean, onRestart: () -> Unit, 
                     cancelLabel = tr("Hủy", "Cancel"), onConfirm = { c?.action?.invoke() }, onDismiss = { shell.confirm = null },
                     hold = last?.hold == true, holdHint = tr("Giữ tiếp…", "Keep holding…"), danger = last?.danger != false,
                 )
+                val saving by g.saves.state.state()
+                LaunchedEffect(saving) {
+                    if (saving is SaveState.Failed) toast.show(g.config.config.value.tablet.language.t("Chưa lưu được vào tablet. Kiểm tra bộ nhớ còn trống.", "Couldn't save to the tablet. Check its free storage."), Tone.BAD)
+                }
                 SceneRunPanel()
                 Screensaver()
                 ToastHost(toast)
             }
         }
+    }
+}
+
+/** Draws every tablet as the same 1280 by 800 canvas, so a small one gets smaller type instead of a crowded page. */
+@Composable
+private fun FitToTablet(size: UiSize, content: @Composable BoxScope.() -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(HearthColors.Bg)) {
+        val fit = minOf(maxWidth.value / HearthDims.CanvasWidth, maxHeight.value / HearthDims.CanvasHeight).coerceIn(0.7f, 1.6f)
+        val base = LocalDensity.current
+        CompositionLocalProvider(LocalDensity provides Density(base.density * fit * size.scale, base.fontScale)) { Box(Modifier.fillMaxSize(), content = content) }
     }
 }
 
@@ -175,77 +207,36 @@ private fun Rail(shell: ShellState) {
     val pc by g.pc.state.state()
     val net by g.network.state.state()
     val netTrouble = net.internet == Health.DOWN || net.services.values.any { it.health == Health.DOWN }
-    Row(Modifier.width(HearthDims.Rail).fillMaxHeight()) {
-        Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 14.dp, vertical = 20.dp)) {
-            Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                // The hearth mark is lit while the PC is on.
-                val temp = pc.stats?.let { s -> listOfNotNull(s.cpuTempC, s.gpuTempC).maxOrNull() }
-                IconBadge("flame", if (pc.isOn) heatColor(temp) else null, 40.dp, active = pc.isOn)
-                Spacer(Modifier.width(12.dp))
-                Text("Hearth", style = HearthType.Title.copy(fontSize = HearthType.Big.fontSize * 0.8f))
-            }
-            Spacer(Modifier.height(22.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Section.entries.forEach { s ->
-                    val on = s == shell.section
-                    Row(
-                        Modifier.fillMaxWidth().height(HearthDims.Touch).semantics { role = Role.Tab; selected = on }
-                            .pressable({ shell.section = s }, shape = HearthShapeSmall).clip(HearthShapeSmall)
-                            .background(if (on) HearthColors.Mint.copy(alpha = 0.12f) else Color.Transparent).padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        HIcon(s.icon, tint = if (on) HearthColors.Mint else HearthColors.Muted, size = 20.dp)
-                        Spacer(Modifier.width(14.dp))
-                        Text(tr(s.vi, s.en), Modifier.weight(1f), style = HearthType.Label.copy(color = if (on) HearthColors.Mint else HearthColors.Text.copy(alpha = 0.82f)), maxLines = 1)
-                        if (s == Section.NETWORK && netTrouble) Dot(HearthColors.Rose, 7.dp)
-                    }
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            MiniStatus()
-            Spacer(Modifier.height(8.dp))
-            Row(
-                Modifier.fillMaxWidth().height(HearthDims.Touch).pressable({ shell.resting = true }, shape = HearthShapeSmall).padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                HIcon("moon", tint = HearthColors.Muted, size = 20.dp)
-                Spacer(Modifier.width(14.dp))
-                Text(tr("Màn hình chờ", "Rest screen"), style = HearthType.Label.copy(color = HearthColors.Muted), maxLines = 1)
-            }
+    Column(Modifier.width(HearthDims.Rail).fillMaxHeight().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        // The hearth mark is lit while the PC is on.
+        val temp = pc.stats?.let { s -> listOfNotNull(s.cpuTempC, s.gpuTempC).maxOrNull() }
+        IconBadge("flame", if (pc.isOn) heatColor(temp) else null, 44.dp, active = pc.isOn)
+        Spacer(Modifier.weight(1f))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Section.entries.forEach { s -> RailItem(s.icon, tr(s.vi, s.en), s == shell.section, if (s == Section.NETWORK && netTrouble) HearthColors.Rose else null) { shell.section = s } }
         }
-        Box(Modifier.width(1.dp).fillMaxHeight().background(HearthColors.Border))
+        Spacer(Modifier.weight(1f))
+        IconButtonH("moon", { shell.resting = true }, bare = true, tint = HearthColors.Muted, contentDescription = tr("Màn hình chờ", "Rest screen"))
     }
 }
 
-/** The three links everything depends on, always in view. */
 @Composable
-private fun MiniStatus() {
-    val g = LocalGraph.current
-    val lang = LocalLang.current
-    val pc by g.pc.state.state()
-    val net by g.network.state.state()
+private fun RailItem(icon: String, label: String, on: Boolean, dot: Color?, onClick: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(HearthShapeTile).background(HearthColors.Card).border(1.dp, HearthColors.Border, HearthShapeTile).padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp),
+        Modifier.width(80.dp).height(60.dp).semantics(mergeDescendants = true) { role = Role.Tab; selected = on }.pressable(onClick, shape = HearthShapeTile),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
-        StatusLine("PC", pc.power.label(lang), pc.power.tone())
-        StatusLine("Internet", if (net.internet == Health.UP) net.latencyMs?.let { "$it ms" } ?: healthLabel(net.internet, lang) else healthLabel(net.internet, lang), healthTone(net.internet))
-        StatusLine("Tailscale", net.tailscale.label(lang), net.tailscale.tone())
+        Box(Modifier.size(width = 56.dp, height = 32.dp).clip(RoundedCornerShape(16.dp)).background(if (on) HearthColors.Mint.copy(alpha = 0.16f) else Color.Transparent), contentAlignment = Alignment.Center) {
+            HIcon(icon, tint = if (on) HearthColors.Mint else HearthColors.Muted, size = 20.dp)
+            if (dot != null) Box(Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 4.dp)) { Dot(dot, 7.dp) }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(label, style = HearthType.Tiny.copy(fontSize = 11.sp, lineHeight = 15.sp, color = if (on) HearthColors.Text else HearthColors.Muted, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium), maxLines = 1)
     }
 }
 
 @Composable
-private fun StatusLine(name: String, value: String, tone: Tone) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Dot(tone.color(), 7.dp)
-        Spacer(Modifier.width(9.dp))
-        Text(name, style = HearthType.Tiny, maxLines = 1)
-        Text(value, Modifier.weight(1f).padding(start = 6.dp), style = HearthType.Tiny.copy(color = HearthColors.Text, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.End), maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-private fun greeting(): String {
+internal fun greeting(): String {
     rememberNow(60_000)
     val h = LocalTime.now().hour
     return when {
@@ -295,42 +286,25 @@ private fun TopBar() {
     val cfg by g.config.config.state()
     val alerts by g.alerts.alerts.state()
     val weather by g.weather.weather.state()
-    val home by g.home.link.state()
-    val net by g.network.state.state()
     val now = rememberNow(5_000)
     Row(Modifier.fillMaxWidth().height(HearthDims.TopBar), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         val (title, sub) = pageTitle()
         Column(Modifier.weight(1f)) {
             Text(title, style = HearthType.Display, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(3.dp))
             Text(sub, style = HearthType.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Row(
-            Modifier.width(200.dp).height(HearthDims.Touch).pressable({ shell.paletteOpen = true }, shape = HearthShapeSmall).clip(HearthShapeSmall)
-                .background(HearthColors.Card).border(1.dp, HearthColors.Border2, HearthShapeSmall).padding(horizontal = 14.dp),
+            Modifier.width(200.dp).height(HearthDims.Touch).pressable({ shell.paletteOpen = true }, shape = CircleShape).clip(CircleShape)
+                .background(HearthColors.Card).padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             HIcon("search", tint = HearthColors.Muted, size = 18.dp)
             Spacer(Modifier.width(10.dp))
             Text(tr("Tìm hoặc ra lệnh", "Search or run"), style = HearthType.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        val down = net.services.values.count { it.health == Health.DOWN }
-        val (text, tone) = when {
-            g.demo -> tr("Dữ liệu mẫu", "Demo data") to Tone.INFO
-            net.internet == Health.DOWN -> tr("Mất Internet", "Internet down") to Tone.BAD
-            home == Link.OFFLINE -> tr("Mất Home Assistant", "Home Assistant down") to Tone.WARN
-            home == Link.NOT_SET_UP -> tr("Chưa thiết lập", "Not set up") to Tone.NEUTRAL
-            down > 0 -> tr("$down dịch vụ lỗi", "$down services down") to Tone.WARN
-            else -> tr("Mọi thứ ổn", "All good") to Tone.GOOD
-        }
-        Row(
-            Modifier.height(HearthDims.Touch).pressable({ if (g.demo || home == Link.NOT_SET_UP) shell.open(Section.TABLET, TABLET_CONNECTIONS_PAGE) else shell.open(Section.NETWORK, 0) }, shape = HearthShapeSmall)
-                .clip(HearthShapeSmall).background(HearthColors.Card).border(1.dp, HearthColors.Border2, HearthShapeSmall).padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Dot(tone.color())
-            Spacer(Modifier.width(9.dp))
-            Text(text, style = HearthType.Small.copy(color = HearthColors.Text, fontWeight = FontWeight.SemiBold), maxLines = 1)
-        }
+        if (shell.section in setOf(Section.SCENES, Section.ACTIONS, Section.TABLET)) SaveBadge()
+        StatusChip()
         IconButtonH("bell", { shell.alertsOpen = true }, badge = alerts.count { !it.read }, contentDescription = tr("Cảnh báo", "Alerts"))
         Column(Modifier.padding(start = 10.dp), horizontalAlignment = Alignment.End) {
             Text(clock(now, cfg.tablet.use24h), style = HearthType.Big, maxLines = 1)
@@ -342,6 +316,33 @@ private fun TopBar() {
                 }
             }
         }
+    }
+}
+
+/** One chip for everything the app depends on. It names the first thing that is wrong. */
+@Composable
+internal fun StatusChip(modifier: Modifier = Modifier) {
+    val g = LocalGraph.current
+    val shell = LocalShell.current
+    val home by g.home.link.state()
+    val net by g.network.state.state()
+    val down = net.services.values.count { it.health == Health.DOWN }
+    val (text, tone) = when {
+        g.demo -> tr("Dữ liệu mẫu", "Demo data") to Tone.INFO
+        net.internet == Health.DOWN -> tr("Mất Internet", "Internet down") to Tone.BAD
+        home == Link.OFFLINE -> tr("Mất kết nối HA", "HA offline") to Tone.WARN
+        home == Link.NOT_SET_UP -> tr("Chưa thiết lập", "Not set up") to Tone.NEUTRAL
+        down > 0 -> tr("$down dịch vụ lỗi", "$down services down") to Tone.WARN
+        else -> tr("Mọi thứ ổn", "All good") to Tone.GOOD
+    }
+    Row(
+        modifier.height(HearthDims.Touch).pressable({ if (g.demo || home == Link.NOT_SET_UP) shell.open(Section.TABLET, TABLET_CONNECTIONS_PAGE) else shell.open(Section.NETWORK, 0) }, shape = CircleShape)
+            .clip(CircleShape).background(HearthColors.Card).padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Dot(tone.color())
+        Spacer(Modifier.width(10.dp))
+        Text(text, style = HearthType.Small.copy(color = HearthColors.Text, fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

@@ -53,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -143,6 +144,65 @@ fun LevelPad(
 }
 
 /**
+ * A fan's own numbered speeds as rising bars. Tap a bar, or slide across them. One command goes out when the finger lifts.
+ */
+@Composable
+fun LevelBars(
+    level: Int,
+    count: Int,
+    on: Boolean,
+    label: String,
+    onPick: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    color: Color = HearthColors.Sky,
+    height: Dp = 64.dp,
+) {
+    val pick by rememberUpdatedState(onPick)
+    var drag by remember { mutableIntStateOf(0) }
+    val shown = if (drag > 0) drag else if (on) level else 0
+    Row(
+        modifier.fillMaxWidth()
+            .semantics(mergeDescendants = true) {
+                contentDescription = label
+                stateDescription = "$shown / $count"
+                progressBarRangeInfo = ProgressBarRangeInfo(shown.toFloat(), 0f..count.toFloat(), count - 1)
+                setProgress { v -> pick(v.roundToInt().coerceIn(1, count)); true }
+            }
+            .pointerInput(count) {
+                fun at(x: Float) = (x / size.width * count).toInt().coerceIn(0, count - 1) + 1
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    drag = at(down.position.x)
+                    while (true) {
+                        val e = awaitPointerEvent()
+                        val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!c.pressed) { if (!c.isConsumed) { c.consume(); pick(drag) }; break }
+                        drag = at(c.position.x)
+                        c.consume()
+                    }
+                    drag = 0
+                }
+            },
+        horizontalArrangement = Arrangement.spacedBy(if (count > 6) 6.dp else 10.dp),
+    ) {
+        for (i in 1..count) {
+            val lit = i <= shown
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.BottomCenter) {
+                    Box(
+                        Modifier.fillMaxWidth().height(height * (0.32f + 0.68f * i / count)).clip(RoundedCornerShape(10.dp))
+                            .background(if (lit) color.copy(alpha = 0.45f + 0.55f * i / count) else HearthColors.Card3),
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text("$i", style = HearthType.Tiny.copy(color = if (i == shown) HearthColors.Text else HearthColors.Muted, fontWeight = if (i == shown) FontWeight.SemiBold else FontWeight.Normal), maxLines = 1)
+            }
+        }
+    }
+}
+
+/**
  * Label and value on top, the track below, so text never sits on the fill.
  * [onChange] fires while dragging, [onDone] once when the finger lifts, so a device gets one command.
  */
@@ -217,7 +277,7 @@ fun HSlider(
 @Composable
 fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier, fill: Boolean = false) {
     Row(
-        modifier.clip(HearthShapeSmall).background(HearthColors.Bg).border(1.dp, HearthColors.Border2, HearthShapeSmall).padding(4.dp),
+        modifier.clip(HearthShapeSmall).background(HearthColors.Bg.copy(alpha = 0.55f)).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         options.forEach { (key, text) ->
@@ -225,11 +285,11 @@ fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> 
             Box(
                 (if (fill) Modifier.weight(1f) else Modifier).height(40.dp)
                     .semantics { role = Role.RadioButton; this.selected = on }
-                    .pressable({ onSelect(key) }, shape = RoundedCornerShape(9.dp))
-                    .clip(RoundedCornerShape(9.dp)).background(if (on) HearthColors.Card3 else Color.Transparent)
+                    .pressable({ onSelect(key) }, shape = RoundedCornerShape(11.dp))
+                    .clip(RoundedCornerShape(11.dp)).background(if (on) HearthColors.Card3 else Color.Transparent)
                     .padding(horizontal = if (fill) 4.dp else 12.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text(text, style = HearthType.Label.copy(color = if (on) HearthColors.Text else HearthColors.Muted), maxLines = 1) }
+            ) { Text(text, style = HearthType.TileLabel.copy(color = if (on) HearthColors.Text else HearthColors.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
 }
@@ -240,12 +300,12 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifie
         modifier.semantics { this.selected = selected }.graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .height(40.dp).pressable(onClick, enabled = enabled, shape = CircleShape).clip(CircleShape)
             .background(if (selected) HearthColors.Mint.copy(alpha = 0.14f) else HearthColors.Card2)
-            .border(1.dp, if (selected) HearthColors.Mint.copy(alpha = 0.5f) else HearthColors.Border2, CircleShape)
-            .padding(horizontal = 14.dp),
+            .border(1.dp, if (selected) HearthColors.Mint.copy(alpha = 0.4f) else Color.Transparent, CircleShape)
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) { HIcon(icon, tint = if (selected) HearthColors.Mint else HearthColors.Muted, size = 16.dp); if (text.isNotEmpty()) Spacer(Modifier.width(8.dp)) }
-        if (text.isNotEmpty()) Text(text, style = HearthType.Small.copy(color = if (selected) HearthColors.Mint else HearthColors.Text, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (text.isNotEmpty()) Text(text, style = HearthType.Small.copy(color = if (selected) HearthColors.Mint else HearthColors.Text, fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -286,7 +346,7 @@ fun HoldButton(
     val spoken by rememberUpdatedState(onAccessibilityClick)
     val shape = HearthShapeSmall
     BoxWithConstraints(
-        modifier.height(HearthDims.Touch).clip(shape).background(HearthColors.Card2).border(1.dp, if (progress.value > 0f) color.copy(alpha = 0.6f) else HearthColors.Border2, shape)
+        modifier.height(HearthDims.Touch).clip(shape).background(HearthColors.Card3).border(1.dp, if (progress.value > 0f) color.copy(alpha = 0.6f) else Color.Transparent, shape)
             .semantics(mergeDescendants = true) { role = Role.Button; if (enabled) onClick { spoken(); true } else disabled() }
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .pointerInput(holdMs, enabled) {

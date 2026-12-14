@@ -7,6 +7,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -79,42 +80,158 @@ fun HomeScreen() {
         }
     }
     HearthPager(
-        listOf(tr("Tổng quan", "Overview"), tr("Thêm", "More")),
+        listOf(tr("Tổng quan", "Overview"), tr("Thẻ của bạn", "Your cards")),
         state = rememberSectionPager(Section.HOME, 2),
         prevLabel = tr("Trang trước", "Previous page"), nextLabel = tr("Trang sau", "Next page"),
         start = {
+            // The overview shows starred devices, so that is where it is customized.
+            if (editing) HButton(tr("Chọn thiết bị ở Tổng quan", "Choose overview devices"), { editing = false; shell.openRoomEditor() }, icon = "star", style = ButtonStyle.GHOST, compact = true)
             if (editing) HButton(tr("Về mặc định", "Reset"), { val old = g.config.config.value.home; ui.change(g, lang.t("Đã về bố cục mặc định", "Default layout restored"), undo = { it.copy(home = old) }) { it.copy(home = it.home.reset()) } }, icon = "rotate-ccw", style = ButtonStyle.GHOST, compact = true)
         },
         end = {
+            if (editing) SaveBadge()
             if (editing) HButton(tr("Xong", "Done"), { editing = false }, icon = "check", style = ButtonStyle.PRIMARY, compact = true)
-            else HButton(tr("Tùy chỉnh", "Customize"), { editing = true }, icon = "layout-grid", style = ButtonStyle.GHOST, compact = true)
+            else HButton(tr("Tùy chỉnh", "Customize"), { editing = true; shell.pages[Section.HOME] = 1 }, icon = "layout-grid", style = ButtonStyle.GHOST, compact = true)
         },
     ) { p ->
         val gap = Arrangement.spacedBy(HearthDims.Gap)
-        if (p == 0) Column(Modifier.fillMaxSize(), verticalArrangement = gap) {
-            Row(Modifier.weight(434f).fillMaxWidth(), horizontalArrangement = gap) {
-                cell(0, Modifier.weight(392f).fillMaxHeight())
-                Column(Modifier.weight(380f).fillMaxHeight(), verticalArrangement = gap) {
-                    cell(1, Modifier.weight(1f).fillMaxWidth())
-                    cell(3, Modifier.weight(1f).fillMaxWidth())
-                }
-                Column(Modifier.weight(216f).fillMaxHeight(), verticalArrangement = gap) {
-                    cell(2, Modifier.weight(1f).fillMaxWidth())
-                    cell(4, Modifier.weight(1f).fillMaxWidth())
-                }
-            }
-            Row(Modifier.weight(212f).fillMaxWidth(), horizontalArrangement = gap) {
-                cell(5, Modifier.weight(300f).fillMaxHeight())
-                cell(6, Modifier.weight(440f).fillMaxHeight())
-                cell(7, Modifier.weight(248f).fillMaxHeight())
-            }
-        } else Row(Modifier.fillMaxSize(), horizontalArrangement = gap) {
+        if (p == 0) Overview()
+        else Row(Modifier.fillMaxSize(), horizontalArrangement = gap) {
             cell(8, Modifier.weight(1f).fillMaxHeight())
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = gap) {
                 cell(9, Modifier.weight(1.4f).fillMaxWidth())
                 cell(10, Modifier.weight(1f).fillMaxWidth())
             }
             cell(11, Modifier.weight(1f).fillMaxHeight())
+        }
+    }
+}
+
+/** The first page: the time and what's next on the left, the things you touch every day on the right. */
+@Composable
+private fun Overview() {
+    val g = LocalGraph.current
+    val shell = LocalShell.current
+    val cfg by g.config.config.state()
+    val list = cfg.devices.filter { it.favourite }.ifEmpty { cfg.devices.filter { isToggleable(it.type) } }
+    val rich = list.filter { it.type in richTypes }.sortedBy { richTypes.indexOf(it.type) }.take(2)
+    val remote = list.firstOrNull { it.type == DeviceType.SCENE_BUTTON && it.buttons.size > 1 }
+    val cells = list.filter { it !in rich && it != remote }
+    val gap = Arrangement.spacedBy(HearthDims.Gap)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // With the large interface size the cards need the room more than the margins do.
+    val tight = maxWidth < 1080.dp
+    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(if (tight) 22.dp else 40.dp)) {
+        Ambient(Modifier.width(if (tight) 232.dp else 248.dp).fillMaxHeight())
+        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = gap) {
+            SceneStrip()
+            if (rich.isNotEmpty()) Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = gap) { rich.forEach { RichTile(it, Modifier.weight(1f).fillMaxHeight()) } }
+            Row(Modifier.weight(1.12f).fillMaxWidth(), horizontalArrangement = gap) {
+                if (list.isEmpty()) HearthCard(Modifier.weight(1f).fillMaxHeight()) {
+                    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Unreachable(tr("Chưa có thiết bị nào", "No devices yet"), tr("Thêm đèn, quạt, máy lọc và điều hòa từ Home Assistant. Thiết bị có sao sẽ hiện ở đây.", "Add lights, fans, purifiers and ACs from Home Assistant. Starred ones show up here."), tr("Thêm thiết bị", "Add devices"), { shell.openRoomEditor() }, icon = "house", actionIcon = "plus", primary = true)
+                    }
+                } else if (cells.isNotEmpty() || remote != null) Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = gap) {
+                    if (cells.isNotEmpty()) FitGrid(cells, Modifier.weight(1f).fillMaxWidth(), if (cells.size > 4) 110.dp else 150.dp, 92.dp, maxCols = if (cells.size > 4) 3 else 2, gap = HearthDims.Gap, stretchLast = true) { d, m -> DeviceCell(d, m) }
+                    if (remote != null) RemoteStrip(remote, Modifier.fillMaxWidth().height(76.dp))
+                }
+                PcWidget(Modifier.weight(1f).fillMaxHeight())
+            }
+        }
+    }
+    }
+}
+
+/** Scenes as one quiet row of pills. Tap runs, and the running one says so. */
+@Composable
+private fun SceneStrip() {
+    val g = LocalGraph.current
+    val shell = LocalShell.current
+    val cfg by g.config.config.state()
+    val run by g.scenes.current.state()
+    Row(Modifier.fillMaxWidth().height(HearthDims.Touch), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (cfg.scenes.isEmpty()) {
+            ScenePill("wand-sparkles", tr("Tạo cảnh đầu tiên", "Create your first scene"), HearthColors.Mint, false) { shell.open(Section.SCENES, 0) }
+            return@Row
+        }
+        cfg.scenes.take(6).forEach { s ->
+            val running = run?.sceneId == s.id && run?.finished == false
+            ScenePill(s.icon, s.name, s.tint.color(), running, Modifier.weight(1f)) { if (!running) g.scenes.run(s) }
+        }
+    }
+}
+
+@Composable
+private fun ScenePill(icon: String, name: String, tint: androidx.compose.ui.graphics.Color, running: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(
+        modifier.height(HearthDims.Touch).pressable(onClick, shape = CircleShape).clip(CircleShape).background(if (running) tint.copy(alpha = 0.2f) else HearthColors.Card).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+    ) {
+        HIcon(if (running) "loader-circle" else icon, tint = tint, size = 18.dp)
+        Spacer(Modifier.width(10.dp))
+        Text(name, style = HearthType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** No cards here on purpose: the clock and what's coming sit straight on the wall. */
+@Composable
+private fun Ambient(m: Modifier) {
+    val g = LocalGraph.current
+    val ui = LocalUi.current
+    val shell = LocalShell.current
+    val lang = LocalLang.current
+    val cfg by g.config.config.state()
+    val w by g.weather.weather.state()
+    val pc by g.pc.state.state()
+    val alerts by g.alerts.alerts.state()
+    val now = rememberNow(5_000)
+    Column(m) {
+        Text(greeting(), style = HearthType.Small)
+        Text(clock(now, cfg.tablet.use24h), style = if (cfg.tablet.use24h) HearthType.Clock else HearthType.Clock.copy(fontSize = HearthType.Clock.fontSize * 0.66f), maxLines = 1, softWrap = false)
+        Text(longDate(lang), style = HearthType.Label.copy(color = HearthColors.Text.copy(alpha = 0.85f)), maxLines = 1)
+        w?.let { x ->
+            Spacer(Modifier.height(18.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                HIcon(weatherIcon(x.code), tint = HearthColors.Amber, size = 24.dp)
+                Spacer(Modifier.width(12.dp))
+                Text("${x.tempC}°", style = HearthType.Big)
+                Spacer(Modifier.width(10.dp))
+                Text(listOfNotNull(x.label, if (x.highC != null && x.lowC != null) "${x.lowC}–${x.highC}°" else null).joinToString(", "), style = HearthType.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        val next = upcoming(cfg).take(3)
+        if (next.isNotEmpty()) {
+            Text(tr("Sắp tới", "Coming up"), style = HearthType.Small)
+            Spacer(Modifier.height(6.dp))
+            next.forEach { u ->
+                Row(Modifier.fillMaxWidth().heightIn(min = HearthDims.Touch).pressable({ shell.open(Section.SCENES, 1) }, shape = dev.hearth.ui.theme.HearthShapeSmall), verticalAlignment = Alignment.CenterVertically) {
+                    HIcon(u.icon, tint = u.tint?.color() ?: HearthColors.Muted, size = 18.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text(u.name, Modifier.weight(1f), style = HearthType.Label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.width(8.dp))
+                    Text(minuteLabel(u.minute), style = HearthType.Small)
+                }
+            }
+        }
+        pc.media?.takeIf { pc.isOn }?.let { x ->
+            Spacer(Modifier.height(24.dp))
+            Text(tr("Đang phát trên PC", "Playing on the PC"), style = HearthType.Small)
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(x.title, style = HearthType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(x.artist ?: x.app ?: "", style = HearthType.Tiny, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                IconButtonH(if (x.playing) "pause" else "play", { ui.run { g.pc.media(MediaCmd.PLAY_PAUSE) } }, bare = true, contentDescription = if (x.playing) tr("Tạm dừng", "Pause") else tr("Phát", "Play"))
+                IconButtonH("skip-forward", { ui.run { g.pc.media(MediaCmd.NEXT) } }, bare = true, tint = HearthColors.Muted, contentDescription = tr("Bài sau", "Next"))
+            }
+        }
+        Spacer(Modifier.height(28.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButtonH("search", { shell.paletteOpen = true }, contentDescription = tr("Tìm hoặc ra lệnh", "Search or run"), tint = HearthColors.Muted)
+            IconButtonH("bell", { shell.alertsOpen = true }, badge = alerts.count { !it.read }, contentDescription = tr("Cảnh báo", "Alerts"), tint = HearthColors.Muted)
+            StatusChip(Modifier.weight(1f, fill = false))
         }
     }
 }
@@ -244,7 +361,7 @@ private fun PcWidget(m: Modifier) {
     val cfg by g.config.config.state()
     val pc by g.pc.state.state()
     BoxWithConstraints(m) {
-        val tall = maxHeight > 330.dp
+        val tall = maxHeight > 285.dp
         val wide = maxWidth > 280.dp
         HearthCard(Modifier.fillMaxSize(), onClick = { shell.open(Section.PC, 0) }, padding = small) {
             CardHeader("monitor", pc.hostname ?: cfg.pc.name) { if (wide) StatusPill(pc.power.label(lang), pc.power.tone()) }
@@ -326,8 +443,8 @@ fun DeviceRowTile(d: Device, modifier: Modifier = Modifier) {
     val gone = s?.available == false
     val on = s?.on == true && !gone && d.type != DeviceType.CAMERA
     RowTile(
-        d.type.icon(), d.name, modifier, sub = deviceSub(d.type, s, lang).takeIf { d.type != DeviceType.SCENE_BUTTON || gone }, tint = if (on) deviceTint(d.type, s) else null, on = on, dimmed = gone,
-        onClick = { if (isToggleable(d.type) && !gone) ui.run { g.home.send(d.id, DeviceCommand.Toggle) } else shell.deviceSheet = d.id },
+        d.icon(), d.name, modifier, sub = deviceSub(d.type, s, lang).takeIf { d.type != DeviceType.SCENE_BUTTON || gone }, tint = if (on) deviceTint(d.type, s) else null, on = on, dimmed = gone,
+        onClick = { if (isToggleable(d.type) && !gone) ui.run { g.home.send(d.id, DeviceCommand.Power(s?.on != true)) } else shell.deviceSheet = d.id },
         onLongClick = { shell.deviceSheet = d.id },
     )
 }
@@ -645,7 +762,7 @@ private fun ClimateWidget(m: Modifier) {
             val s = devices[d.id]
             val on = s?.on == true && d.type != DeviceType.SENSOR
             Row(tm.pressable({ shell.deviceSheet = d.id }, shape = dev.hearth.ui.theme.HearthShapeSmall), verticalAlignment = Alignment.CenterVertically) {
-                IconBadge(d.type.icon(), if (on) HearthColors.Sky else null, 34.dp, active = on)
+                IconBadge(d.icon(), if (on) HearthColors.Sky else null, 34.dp, active = on)
                 Spacer(Modifier.width(12.dp))
                 Text(d.name, style = HearthType.Label, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.width(8.dp))

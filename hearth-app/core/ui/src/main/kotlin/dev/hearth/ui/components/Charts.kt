@@ -115,6 +115,25 @@ fun UptimeBar(history: List<Boolean?>, modifier: Modifier = Modifier, bars: Int 
     }
 }
 
+/** A dial open at the bottom, for air quality: one large light number, its unit under it. [fraction] is 0..1. */
+@Composable
+fun Dial(fraction: Float, value: String, unit: String, color: Color, modifier: Modifier = Modifier, size: Dp = 128.dp) {
+    val reduce = LocalReduceMotion.current
+    val f by animateFloatAsState(fraction.coerceIn(0f, 1f), if (reduce) androidx.compose.animation.core.snap() else HearthMotion.slow(), label = "dial")
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val sw = 7.dp.toPx()
+            val box = Size(this.size.width - sw, this.size.height - sw)
+            drawArc(HearthColors.Card3, 135f, 270f, false, Offset(sw / 2, sw / 2), box, style = Stroke(sw, cap = StrokeCap.Round))
+            if (f > 0f) drawArc(color, 135f, 270f * f, false, Offset(sw / 2, sw / 2), box, style = Stroke(sw, cap = StrokeCap.Round))
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(value, style = HearthType.Hero, maxLines = 1)
+            Text(unit, style = HearthType.Tiny, maxLines = 1)
+        }
+    }
+}
+
 /** A thin horizontal meter, used for CPU, RAM and disk rows. */
 @Composable
 fun Meter(fraction: Float, modifier: Modifier = Modifier, color: Color = HearthColors.Mint, height: Dp = 6.dp) {

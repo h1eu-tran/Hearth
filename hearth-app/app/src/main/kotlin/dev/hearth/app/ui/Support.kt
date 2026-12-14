@@ -25,7 +25,9 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.hearth.app.AppGraph
+import dev.hearth.domain.DeviceWords
 import dev.hearth.model.DeviceState
+import java.util.Locale
 import dev.hearth.model.DeviceType
 import dev.hearth.model.Language
 import dev.hearth.model.Link
@@ -69,7 +71,17 @@ class Ui(val scope: CoroutineScope, val toast: ToastState, private val lang: () 
 /** Changes the configuration and offers Undo. [undo] reverses only this change, so anything edited since then stays. */
 fun Ui.change(g: AppGraph, text: String, undo: (HearthConfig) -> HearthConfig, change: (HearthConfig) -> HearthConfig) {
     g.scope.launchUpdate(g, change)
-    say(text, Tone.NEUTRAL) { g.config.update(undo) }
+    say(text, Tone.NEUTRAL) { g.saves.update(undo) }
+}
+
+/** Saves a finished form, and says so only once it is on disk. [change] gives null when what was being edited is gone. */
+fun Ui.save(g: AppGraph, text: String, change: (HearthConfig) -> HearthConfig?) {
+    g.scope.launch {
+        var gone = false
+        val saved = g.saves.update { old -> change(old).also { gone = it == null } ?: old }.isSuccess
+        val lang = g.config.config.value.tablet.language
+        if (gone) say(lang.t("Chưa lưu: mục này đã bị xóa", "Not saved: this item was removed"), Tone.WARN) else if (saved) say(text, Tone.GOOD)
+    }
 }
 
 /** Puts a removed item back where it was, unless it's already there. */
@@ -78,7 +90,7 @@ fun <T> List<T>.putBack(item: T, index: Int): List<T> =
 
 /** Runs a config change on the graph scope. */
 fun CoroutineScope.launchUpdate(g: AppGraph, change: (HearthConfig) -> HearthConfig) {
-    launch { g.config.update(change) }
+    launch { g.saves.update(change) }
 }
 
 /** A pager whose page the shell remembers, so other screens and the palette can jump straight to a page. */
@@ -179,7 +191,8 @@ fun deviceSub(type: DeviceType, s: DeviceState?, lang: Language): String {
     if (!s.available) return lang.t("Không phản hồi", "Unavailable")
     return when (type) {
         DeviceType.LIGHT, DeviceType.STRIP -> if (s.on) (s.brightness?.let { "$it%" } ?: lang.t("Bật", "On")) else lang.t("Tắt", "Off")
-        DeviceType.FAN, DeviceType.PURIFIER -> if (s.on) listOfNotNull(s.speed?.let { "$it%" }, s.mode, s.pm25?.let { "PM2.5 $it" }).joinToString(", ").ifEmpty { lang.t("Bật", "On") } else lang.t("Tắt", "Off")
+        DeviceType.FAN -> if (s.on) listOfNotNull(speedText(s, lang), s.mode?.let { DeviceWords.mode(it, lang) }).joinToString(", ").ifEmpty { lang.t("Bật", "On") } else lang.t("Tắt", "Off")
+        DeviceType.PURIFIER -> listOfNotNull(if (s.on) s.mode?.let { DeviceWords.mode(it, lang) } ?: speedText(s, lang) ?: lang.t("Bật", "On") else lang.t("Tắt", "Off"), s.pm25?.let { "PM2.5 $it" }).joinToString(", ")
         DeviceType.PLUG -> if (s.on) (s.powerW?.let { "${it.toInt()} W" } ?: lang.t("Bật", "On")) else lang.t("Tắt", "Off")
         // What it's set to comes first; the room's own temperature is named, so the two can't be confused.
         DeviceType.CLIMATE -> listOfNotNull(
@@ -187,16 +200,38 @@ fun deviceSub(type: DeviceType, s: DeviceState?, lang: Language): String {
             s.currentTempC?.let { lang.t("phòng %.0f°", "room %.0f°").format(it) },
         ).joinToString(", ")
         DeviceType.CAMERA -> if (s.personDetected) lang.t("Có người", "Person") else lang.t("Trực tuyến", "Live")
-        DeviceType.SENSOR -> listOfNotNull(s.currentTempC?.let { "%.1f°".format(it) }, s.humidity?.let { "$it%" }).joinToString(", ").ifEmpty { "—" }
-        DeviceType.SCENE_BUTTON -> lang.t("Điều khiển IR", "IR remote")
+        DeviceType.SENSOR -> listOfNotNull(s.currentTempC?.let { "${num(it, lang)}°" }, s.humidity?.let { "$it%" }).joinToString(", ").ifEmpty { s.pm25?.let { "PM2.5 $it" } ?: s.mode ?: "—" }
+        DeviceType.SCENE_BUTTON -> s.mode?.let { lang.t("Vừa gửi: $it", "Last sent: $it") } ?: lang.t("Điều khiển từ xa", "Remote")
     }
+}
+
+/** The fan's own speed number when it has one, percent when it is smooth. */
+fun speedText(s: DeviceState, lang: Language): String? = s.level?.let { lang.t("Số $it", "Speed $it") } ?: s.speed?.let { "$it%" }
+
+/** One decimal at most, with a comma in Vietnamese. */
+fun num(v: Double, lang: Language): String = (if (v % 1.0 == 0.0) v.toInt().toString() else "%.1f".format(Locale.ENGLISH, v)).let { if (lang == Language.VI) it.replace('.', ',') else it }
+
+/** Air colour by PM2.5, calm until it is worth acting on. */
+fun airColor(pm25: Int?): Color = when {
+    pm25 == null -> HearthColors.Faint
+    pm25 <= 35 -> HearthColors.Mint
+    pm25 <= 55 -> HearthColors.Amber
+    else -> HearthColors.Rose
+}
+
+/** The colour follows the same verdict as the word next to it: the purifier's own when it gives one. */
+fun airTint(s: DeviceState): Color = when (s.reading(dev.hearth.model.ReadingKind.AIR_QUALITY)?.value?.trim()?.lowercase()) {
+    "excellent", "good" -> HearthColors.Mint
+    "moderate", "fair" -> HearthColors.Amber
+    "poor", "bad", "unhealthy", "serious", "severe" -> HearthColors.Rose
+    else -> airColor(s.pm25)
 }
 
 /** A light shows its real colour; everything else uses the colour of what it does. */
 fun deviceTint(type: DeviceType, s: DeviceState?): Color? = when (type) {
     DeviceType.LIGHT, DeviceType.STRIP -> s?.colorRgb?.let { Color(0xFF000000.toInt() or it) } ?: if ((s?.colorTempK ?: 0) >= 4800) Color(0xFFF4F1E8) else HearthColors.Amber
-    DeviceType.CLIMATE, DeviceType.FAN, DeviceType.PURIFIER, DeviceType.SCENE_BUTTON -> HearthColors.Sky
-    DeviceType.PLUG -> HearthColors.Mint
+    DeviceType.CLIMATE, DeviceType.FAN, DeviceType.SCENE_BUTTON -> HearthColors.Sky
+    DeviceType.PLUG, DeviceType.PURIFIER -> HearthColors.Mint
     DeviceType.CAMERA, DeviceType.SENSOR -> null
 }
 

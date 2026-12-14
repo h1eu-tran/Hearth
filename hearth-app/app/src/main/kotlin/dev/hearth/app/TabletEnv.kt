@@ -113,10 +113,12 @@ class ViStepLabeler(private val cfg: () -> HearthConfig) : StepLabeler {
         is DeviceCommand.ColorTemp -> "${c.kelvin}K"
         is DeviceCommand.Color -> "đổi màu"
         is DeviceCommand.Effect -> "hiệu ứng ${c.name}"
-        is DeviceCommand.Speed -> "tốc độ ${c.percent}%"
-        is DeviceCommand.Mode -> "chế độ ${c.name}"
+        is DeviceCommand.Speed -> c.level?.let { "tốc độ số $it" } ?: "tốc độ ${c.percent}%"
+        is DeviceCommand.Mode -> "chế độ ${dev.hearth.domain.DeviceWords.mode(c.name, dev.hearth.model.Language.VI).lowercase()}"
         is DeviceCommand.Temperature -> "${c.celsius}°C"
         is DeviceCommand.Press -> c.buttonLabel
+        is DeviceCommand.Oscillate -> if (c.on) "bật đảo gió" else "tắt đảo gió"
+        is DeviceCommand.Control -> "${dev.hearth.domain.DeviceWords.control(c.name, dev.hearth.model.Language.VI).lowercase()} ${dev.hearth.domain.DeviceWords.option(c.value, dev.hearth.model.Language.VI).lowercase()}".trim()
     }
 }
 

@@ -10,12 +10,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import dev.hearth.model.Tint
 import dev.hearth.ui.R
@@ -48,56 +51,57 @@ fun Tint.color(): Color = when (this) {
 }
 
 object HearthDims {
-    val Radius = 18.dp
-    val RadiusTile = 14.dp
-    val RadiusSmall = 12.dp
+    val Radius = 24.dp
+    val RadiusTile = 18.dp
+    val RadiusSmall = 14.dp
     /** Space around the page. */
-    val Page = 24.dp
+    val Page = 32.dp
     /** Space inside a card. */
-    val Pad = 20.dp
-    val PadSmall = 16.dp
-    val Gap = 14.dp
-    val TileGap = 10.dp
+    val Pad = 24.dp
+    val PadSmall = 20.dp
+    val Gap = 18.dp
+    val TileGap = 12.dp
     val Touch = 48.dp
-    val Rail = 216.dp
-    val TopBar = 84.dp
+    val Rail = 96.dp
+    val TopBar = 92.dp
     val Footer = 56.dp
     val Stroke = 1.dp
+    /** The screen every page is laid out for. Other tablets are scaled to it, so none of them looks cramped. */
+    const val CanvasWidth = 1280f
+    const val CanvasHeight = 800f
 }
 
 val HearthShape = RoundedCornerShape(HearthDims.Radius)
 val HearthShapeTile = RoundedCornerShape(HearthDims.RadiusTile)
 val HearthShapeSmall = RoundedCornerShape(HearthDims.RadiusSmall)
 
-val Jakarta = FontFamily(
-    Font(R.font.plus_jakarta_sans_regular, FontWeight.Normal),
-    Font(R.font.plus_jakarta_sans_medium, FontWeight.Medium),
-    Font(R.font.plus_jakarta_sans_semibold, FontWeight.SemiBold),
-    Font(R.font.plus_jakarta_sans_bold, FontWeight.Bold),
-    Font(R.font.plus_jakarta_sans_extrabold, FontWeight.ExtraBold),
-)
+@OptIn(ExperimentalTextApi::class)
+private fun montserrat(w: FontWeight) = Font(R.font.montserrat, w, variationSettings = FontVariation.Settings(FontVariation.weight(w.weight)))
+
+/** Montserrat, with the full set of Vietnamese marks. Letters run wide, so sizes stay small and weights light. */
+val HearthFont = FontFamily(montserrat(FontWeight.Light), montserrat(FontWeight.Normal), montserrat(FontWeight.Medium), montserrat(FontWeight.SemiBold), montserrat(FontWeight.Bold))
 
 /**
- * Type scale. One lead number per card, a bold card title, everything else small and muted.
- * Nothing is smaller than 12sp, and numbers keep a fixed width so live values don't jitter.
+ * Type scale. Size and space do the work, not weight: large numbers are light, names are medium, the rest is small and muted.
+ * Line heights leave room for stacked Vietnamese marks such as ễ and ộ. Numbers keep a fixed width so live values don't jitter.
  */
 object HearthType {
-    private fun style(size: Int, line: Int, weight: FontWeight, color: Color = HearthColors.Text) =
-        TextStyle(fontFamily = Jakarta, fontWeight = weight, fontSize = size.sp, lineHeight = line.sp, color = color, fontFeatureSettings = "tnum",
+    private fun style(size: Double, line: Int, weight: FontWeight, color: Color = HearthColors.Text, spacing: Double = 0.0) =
+        TextStyle(fontFamily = HearthFont, fontWeight = weight, fontSize = size.sp, lineHeight = line.sp, color = color, letterSpacing = spacing.em, fontFeatureSettings = "tnum",
             // Places glyphs between pixels. Without it, rounding on a 160 to 240 dpi tablet closes the gaps between words.
             textMotion = TextMotion.Animated)
 
-    val Clock = style(96, 100, FontWeight.SemiBold)
-    val Hero = style(40, 44, FontWeight.Bold)
-    val Display = style(26, 32, FontWeight.Bold)
-    val Big = style(24, 28, FontWeight.Bold)
-    val Title = style(16, 22, FontWeight.Bold)
-    val Label = style(14, 19, FontWeight.SemiBold)
-    val Body = style(14, 20, FontWeight.Medium)
+    val Clock = style(80.0, 88, FontWeight.Light, spacing = -0.03)
+    val Hero = style(38.0, 46, FontWeight.Light, spacing = -0.02)
+    val Display = style(22.0, 30, FontWeight.SemiBold, spacing = -0.01)
+    val Big = style(19.0, 26, FontWeight.Medium, spacing = -0.01)
+    val Title = style(14.5, 21, FontWeight.SemiBold)
+    val Label = style(13.0, 19, FontWeight.Medium)
+    val Body = style(13.0, 21, FontWeight.Normal)
     /** Label inside a dense tile: two short lines. */
-    val TileLabel = style(13, 17, FontWeight.SemiBold)
-    val Small = style(13, 18, FontWeight.Medium, HearthColors.Muted)
-    val Tiny = style(12, 16, FontWeight.Medium, HearthColors.Muted)
+    val TileLabel = style(12.5, 18, FontWeight.Medium)
+    val Small = style(12.0, 18, FontWeight.Normal, HearthColors.Muted)
+    val Tiny = style(11.5, 17, FontWeight.Normal, HearthColors.Muted)
     val Mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 18.sp, color = HearthColors.Text)
 }
 
@@ -128,11 +132,11 @@ fun HearthTheme(reduceMotion: Boolean = false, content: @Composable () -> Unit) 
     )
     val typography = MaterialTheme.typography.let { t ->
         t.copy(
-            displayLarge = t.displayLarge.copy(fontFamily = Jakarta), displayMedium = t.displayMedium.copy(fontFamily = Jakarta),
-            headlineLarge = t.headlineLarge.copy(fontFamily = Jakarta), headlineMedium = t.headlineMedium.copy(fontFamily = Jakarta),
-            titleLarge = t.titleLarge.copy(fontFamily = Jakarta), titleMedium = t.titleMedium.copy(fontFamily = Jakarta),
-            bodyLarge = t.bodyLarge.copy(fontFamily = Jakarta), bodyMedium = t.bodyMedium.copy(fontFamily = Jakarta),
-            labelLarge = t.labelLarge.copy(fontFamily = Jakarta), labelMedium = t.labelMedium.copy(fontFamily = Jakarta),
+            displayLarge = t.displayLarge.copy(fontFamily = HearthFont), displayMedium = t.displayMedium.copy(fontFamily = HearthFont),
+            headlineLarge = t.headlineLarge.copy(fontFamily = HearthFont), headlineMedium = t.headlineMedium.copy(fontFamily = HearthFont),
+            titleLarge = t.titleLarge.copy(fontFamily = HearthFont), titleMedium = t.titleMedium.copy(fontFamily = HearthFont),
+            bodyLarge = t.bodyLarge.copy(fontFamily = HearthFont), bodyMedium = t.bodyMedium.copy(fontFamily = HearthFont),
+            labelLarge = t.labelLarge.copy(fontFamily = HearthFont), labelMedium = t.labelMedium.copy(fontFamily = HearthFont),
         )
     }
     CompositionLocalProvider(LocalReduceMotion provides reduceMotion) {

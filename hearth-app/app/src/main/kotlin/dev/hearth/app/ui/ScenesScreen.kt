@@ -32,7 +32,10 @@ import dev.hearth.model.Automation
 import dev.hearth.model.AutomationAction
 import dev.hearth.model.Condition
 import dev.hearth.model.Device
+import dev.hearth.domain.DeviceWords
+import dev.hearth.model.ControlKind
 import dev.hearth.model.DeviceCommand
+import dev.hearth.model.FanLevels
 import dev.hearth.model.DeviceSource
 import dev.hearth.model.DeviceState
 import dev.hearth.model.DeviceType
@@ -149,7 +152,15 @@ private fun SceneSteps(scene: Scene, m: Modifier) {
     fun edit(i: Int?) {
         shell.sheet = SheetRequest(720.dp) { close ->
             val old = i?.let { scene.steps.getOrNull(it) }
-            StepEditor(old, close) { st -> steps { if (i == null) it.add(st) else if (it.getOrNull(i) == old) it[i] = st } }
+            StepEditor(old, close) { st ->
+                ui.save(g, if (i == null) lang.t("Đã thêm bước vào “${scene.name}”", "Step added to “${scene.name}”") else lang.t("Đã lưu bước", "Step saved")) { c ->
+                    val now = c.scene(scene.id)?.steps
+                    // Undo may have moved the step since the form opened.
+                    val at = if (i == null || now == null || now.getOrNull(i) == old) i else now.indexOf(old)
+                    if (now == null || at == -1) null
+                    else c.editScene(scene.id) { s -> s.copy(steps = s.steps.toMutableList().also { if (at == null) it.add(st) else it[at] = st }) }
+                }
+            }
         }
     }
     HearthCard(m) {
@@ -236,13 +247,14 @@ private fun ColumnScope.StepEditor(initial: Step?, close: () -> Unit, onSave: (S
     Spacer(Modifier.height(14.dp))
     ChipFlow { StepKind.entries.forEach { k -> Chip(lang.t(k.vi, k.en), kind == k, { if (kind != k) { kind = k; step = null } }, icon = k.icon) } }
     Spacer(Modifier.height(18.dp))
-    Column(Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 420.dp).verticalScroll(rememberScrollState())) {
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 420.dp).fadeEnd(scroll).verticalScroll(scroll)) {
         when (kind) {
             StepKind.DEVICE -> {
                 val cur = step as? Step.DeviceSet
                 val usable = cfg.devices.filter { it.type != DeviceType.SENSOR && it.type != DeviceType.CAMERA }
                 if (usable.isEmpty()) Text(tr("Chưa có thiết bị nào. Thêm ở Tablet, trang Phòng và thiết bị.", "No devices yet. Add them in Tablet, on the Rooms and devices page."), style = HearthType.Small)
-                ChipFlow { usable.forEach { d -> Chip(d.name, cur?.deviceId == d.id, { step = Step.DeviceSet(d.id, defaultCommand(d)) }, icon = d.type.icon()) } }
+                ChipFlow { usable.forEach { d -> Chip(d.name, cur?.deviceId == d.id, { step = Step.DeviceSet(d.id, defaultCommand(d)) }, icon = d.icon()) } }
                 cur?.let { c -> cfg.device(c.deviceId)?.let { d ->
                     Spacer(Modifier.height(18.dp)); Divider(); Spacer(Modifier.height(14.dp))
                     CommandEditor(d, states[d.id], c.command) { step = c.copy(command = it) }
@@ -265,10 +277,8 @@ private fun ColumnScope.StepEditor(initial: Step?, close: () -> Unit, onSave: (S
         }
     }
     Spacer(Modifier.height(18.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End), modifier = Modifier.fillMaxWidth()) {
-        HButton(tr("Hủy", "Cancel"), close, style = ButtonStyle.GHOST)
-        HButton(if (initial == null) tr("Thêm vào cảnh", "Add to scene") else tr("Lưu bước", "Save step"), { step?.let { onSave(it) }; close() }, icon = "check", style = ButtonStyle.PRIMARY, enabled = step != null)
-    }
+    val dirty = step != null && step != initial
+    SaveBar(dirty, step != null, if (initial == null) tr("Thêm vào cảnh", "Add to scene") else tr("Lưu bước", "Save step"), { step?.let { onSave(it) }; close() }, close, isNew = initial == null, problem = tr("Chọn một việc để làm", "Pick something to do"))
     Spacer(Modifier.height(8.dp))
 }
 
@@ -296,7 +306,8 @@ private fun CommandEditor(d: Device, s: DeviceState?, cmd: DeviceCommand, set: (
         Pick(d.buttons.map { it.label }, (cmd as? DeviceCommand.Press)?.buttonLabel, { it }) { set(DeviceCommand.Press(it)) }
         return
     }
-    val plain = d.type == DeviceType.PLUG || (d.source as? DeviceSource.Ha)?.entityId?.startsWith("switch.") == true
+    val plain = d.type == DeviceType.PLUG || s?.dimmable == false
+    val lang = LocalLang.current
     val light = !plain && (d.type == DeviceType.LIGHT || d.type == DeviceType.STRIP)
     ChipFlow {
         Chip(tr("Bật", "Turn on"), cmd == DeviceCommand.Power(true), { set(DeviceCommand.Power(true)) })
@@ -305,15 +316,24 @@ private fun CommandEditor(d: Device, s: DeviceState?, cmd: DeviceCommand, set: (
             Chip(tr("Đặt độ sáng", "Set brightness"), cmd is DeviceCommand.Brightness, { set(DeviceCommand.Brightness(60)) })
             Chip(tr("Đặt màu trắng", "Set white"), cmd is DeviceCommand.ColorTemp, { set(DeviceCommand.ColorTemp(4000)) })
         }
-        if (d.type == DeviceType.FAN || d.type == DeviceType.PURIFIER) Chip(tr("Đặt tốc độ", "Set speed"), cmd is DeviceCommand.Speed, { set(DeviceCommand.Speed(50)) })
+        if (d.type == DeviceType.FAN || d.type == DeviceType.PURIFIER) Chip(tr("Đặt tốc độ", "Set speed"), cmd is DeviceCommand.Speed, { set(s?.speedLevels?.let { FanLevels.speed((it + 1) / 2, it) } ?: DeviceCommand.Speed(50)) })
         if (d.type == DeviceType.CLIMATE) Chip(tr("Đặt nhiệt độ", "Set temperature"), cmd is DeviceCommand.Temperature, { set(DeviceCommand.Temperature(26.0)) })
         if (light) s?.effects.orEmpty().forEach { e -> Chip(e, cmd == DeviceCommand.Effect(e), { set(DeviceCommand.Effect(e)) }, icon = "sparkles") }
-        s?.modes.orEmpty().forEach { m -> Chip(m, cmd == DeviceCommand.Mode(m), { set(DeviceCommand.Mode(m)) }) }
+        s?.modes.orEmpty().forEach { m -> Chip(DeviceWords.mode(m, lang), cmd == DeviceCommand.Mode(m), { set(DeviceCommand.Mode(m)) }) }
+        if (s?.oscillating != null) listOf(true, false).forEach { on -> Chip(if (on) tr("Bật đảo gió", "Swing on") else tr("Tắt đảo gió", "Swing off"), cmd == DeviceCommand.Oscillate(on), { set(DeviceCommand.Oscillate(on)) }) }
+        s?.controls.orEmpty().forEach { c ->
+            val light = c.kind == ControlKind.LIGHT
+            val values = when (c.kind) { ControlKind.SWITCH, ControlKind.LIGHT -> listOf("on", "off"); ControlKind.SELECT -> c.options; else -> emptyList() }
+            values.forEach { v ->
+                Chip("${DeviceWords.control(c.name, lang, light)}: ${DeviceWords.option(v, lang).lowercase()}", cmd is DeviceCommand.Control && cmd.entityId == c.entityId && cmd.value == v, { set(DeviceCommand.Control(c.entityId, v, c.name)) })
+            }
+        }
     }
     Spacer(Modifier.height(14.dp))
     when (cmd) {
         is DeviceCommand.Brightness -> HSlider(cmd.percent.toFloat(), { set(DeviceCommand.Brightness(it.toInt())) }, label = tr("Độ sáng", "Brightness"), color = HearthColors.Amber, range = 1f..100f, onDone = { set(DeviceCommand.Brightness(it.toInt())) })
-        is DeviceCommand.Speed -> HSlider(cmd.percent.toFloat(), { set(DeviceCommand.Speed(it.toInt())) }, label = tr("Tốc độ", "Speed"), color = HearthColors.Sky, range = 1f..100f, onDone = { set(DeviceCommand.Speed(it.toInt())) })
+        is DeviceCommand.Speed -> if (s?.speedLevels != null) LevelBars(cmd.level ?: FanLevels.level(cmd.percent, s.speedLevels!!), s.speedLevels!!, true, tr("Tốc độ", "Speed"), { set(FanLevels.speed(it, s.speedLevels!!)) })
+        else HSlider(cmd.percent.toFloat(), { set(DeviceCommand.Speed(it.toInt())) }, label = tr("Tốc độ", "Speed"), color = HearthColors.Sky, range = 1f..100f, onDone = { set(DeviceCommand.Speed(it.toInt())) })
         is DeviceCommand.ColorTemp -> HSlider(cmd.kelvin.toFloat(), { set(DeviceCommand.ColorTemp(it.toInt())) }, label = tr("Ánh sáng trắng", "White light"), range = 2700f..6500f, format = { "${it.toInt()} K" },
             track = listOf(Color(0xFFFFB56B), Color(0xFFFFF1DC), Color(0xFFC9DDFF)), onDone = { set(DeviceCommand.ColorTemp(it.toInt())) })
         is DeviceCommand.Temperature -> Stepper("%.0f°".format(cmd.celsius), { set(DeviceCommand.Temperature((cmd.celsius - 1).coerceAtLeast(16.0))) }, { set(DeviceCommand.Temperature((cmd.celsius + 1).coerceAtMost(30.0))) })
@@ -324,7 +344,7 @@ private fun CommandEditor(d: Device, s: DeviceState?, cmd: DeviceCommand, set: (
 /** A value with minus and plus, for times and temperatures. */
 @Composable
 fun Stepper(value: String, onMinus: () -> Unit, onPlus: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (value.length > 3) 12.dp else 2.dp)) {
         IconButtonH("minus", onMinus, enabled = enabled, contentDescription = tr("Giảm", "Less"))
         Text(value, style = HearthType.Big.copy(color = if (enabled) HearthColors.Text else HearthColors.Muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center), modifier = Modifier.widthIn(min = 48.dp), maxLines = 1)
         IconButtonH("plus", onPlus, enabled = enabled, contentDescription = tr("Tăng", "More"))
@@ -543,8 +563,9 @@ private fun ColumnScope.AutomationEditor(initial: Automation, isNew: Boolean, cl
         if (!isNew) HButton(tr("Xóa", "Delete"), { close(); val old = g.config.config.value.automations; val at = old.indexOfFirst { it.id == a.id }; ui.change(g, lang.t("Đã xóa ${a.name}", "${a.name} deleted"), undo = { c -> old.getOrNull(at)?.let { c.copy(automations = c.automations.putBack(it, at)) } ?: c }) { c -> c.copy(automations = c.automations.filterNot { it.id == a.id }) } }, icon = "trash", style = ButtonStyle.DANGER, compact = true)
     }
     Spacer(Modifier.height(14.dp))
-    Column(Modifier.fillMaxWidth().heightIn(max = 500.dp).verticalScroll(rememberScrollState())) {
-        Field(tr("Tên", "Name"), a.name, { a = a.copy(name = it) }, key = a.id)
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxWidth().heightIn(max = 500.dp).fadeEnd(scroll).verticalScroll(scroll)) {
+        Field(tr("Tên", "Name"), a.name, { a = a.copy(name = it) }, key = a.id, autosave = false)
         Heading(tr("Khi", "When"))
         ChipFlow {
             Chip(tr("Đến giờ", "At a time"), t is Trigger.Time, { trig(Trigger.Time(18 * 60)) }, icon = "clock")
@@ -585,17 +606,14 @@ private fun ColumnScope.AutomationEditor(initial: Automation, isNew: Boolean, cl
             Chip(tr("Báo cho tôi", "Alert me"), act is AutomationAction.Alert, { if (act !is AutomationAction.Alert) a = a.copy(action = AutomationAction.Alert(a.name)) }, icon = "bell-ring")
             cfg.scenes.forEach { s -> Chip(tr("Chạy ${s.name}", "Run ${s.name}"), (act as? AutomationAction.RunScene)?.sceneId == s.id, { a = a.copy(action = AutomationAction.RunScene(s.id)) }, icon = s.icon) }
         }
-        if (act is AutomationAction.Alert) { Spacer(Modifier.height(12.dp)); Field(tr("Nội dung báo", "Alert text"), act.title, { a = a.copy(action = act.copy(title = it)) }, key = a.id) }
+        if (act is AutomationAction.Alert) { Spacer(Modifier.height(12.dp)); Field(tr("Nội dung báo", "Alert text"), act.title, { a = a.copy(action = act.copy(title = it)) }, key = a.id, autosave = false) }
         Heading(tr("Chỉ khi", "Only when"))
         ConditionChips(cfg, a.conditions) { a = a.copy(conditions = it) }
     }
     Spacer(Modifier.height(16.dp))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
-        HButton(tr("Hủy", "Cancel"), close, style = ButtonStyle.GHOST)
-        HButton(if (isNew) tr("Tạo tự động", "Create automation") else tr("Lưu", "Save"), {
-            g.scope.launchUpdate(g) { c -> c.copy(automations = if (c.automations.any { it.id == a.id }) c.automations.map { if (it.id == a.id) a else it } else c.automations + a) }
-            close()
-        }, icon = "check", style = ButtonStyle.PRIMARY, enabled = a.name.isNotBlank())
-    }
+    SaveBar(a != initial, a.name.isNotBlank(), if (isNew) tr("Tạo tự động", "Create automation") else tr("Lưu", "Save"), {
+        ui.save(g, lang.t("Đã lưu “${a.name}”", "“${a.name}” saved")) { c -> c.copy(automations = if (c.automations.any { it.id == a.id }) c.automations.map { if (it.id == a.id) a else it } else c.automations + a) }
+        close()
+    }, close, isNew = isNew, problem = tr("Đặt tên trước khi lưu", "Give it a name first"))
     Spacer(Modifier.height(8.dp))
 }

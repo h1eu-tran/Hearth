@@ -78,6 +78,8 @@ data class Device(
     val favourite: Boolean = false,
     /** For SCENE_BUTTON devices, the label of each button (for example an IR AC: "Cool 24", "Off"). */
     val buttons: List<SceneButton> = emptyList(),
+    /** How many speeds the fan really has, when Home Assistant doesn't say or gets it wrong. */
+    val speedLevels: Int? = null,
 )
 
 @Serializable
@@ -146,10 +148,18 @@ sealed interface DeviceCommand {
     @Serializable @SerialName("color_temp") data class ColorTemp(val kelvin: Int) : DeviceCommand
     @Serializable @SerialName("color") data class Color(val rgb: Int) : DeviceCommand
     @Serializable @SerialName("effect") data class Effect(val name: String) : DeviceCommand
-    @Serializable @SerialName("speed") data class Speed(val percent: Int) : DeviceCommand
+    @Serializable @SerialName("speed") data class Speed(
+        val percent: Int,
+        /** The fan's own speed number, for showing. Home Assistant only takes the percentage. */
+        val level: Int? = null,
+    ) : DeviceCommand
     @Serializable @SerialName("mode") data class Mode(val name: String) : DeviceCommand
     @Serializable @SerialName("temperature") data class Temperature(val celsius: Double) : DeviceCommand
     @Serializable @SerialName("press") data class Press(val buttonLabel: String) : DeviceCommand
+    @Serializable @SerialName("oscillate") data class Oscillate(val on: Boolean) : DeviceCommand
+
+    /** Sets one of the device's extra controls, see [DeviceControl]. [name] is only for showing. */
+    @Serializable @SerialName("control") data class Control(val entityId: String, val value: String, val name: String = "") : DeviceCommand
 }
 
 @Serializable
@@ -425,4 +435,9 @@ data class TabletSettings(
     val reduceMotion: Boolean = false,
     val screenPreviewEnabled: Boolean = false,
     val use24h: Boolean = true,
+    val uiSize: UiSize = UiSize.NORMAL,
 )
+
+/** How large everything is drawn. */
+@Serializable
+enum class UiSize(val scale: Float) { SMALL(0.9f), NORMAL(1f), LARGE(1.08f) }

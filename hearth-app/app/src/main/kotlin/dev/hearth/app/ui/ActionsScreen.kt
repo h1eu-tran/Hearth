@@ -170,7 +170,7 @@ private fun ActionEditor() {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Segmented(HttpMethod.entries.map { it to it.name }, a.method, { v -> edit { it.copy(method = v) } }, Modifier.fillMaxWidth(), fill = true)
                 Field(tr("Địa chỉ", "Address"), a.url, { v -> edit { it.copy(url = v.trim()) } }, mono = true, hint = "https://n8n.example/webhook/…", key = a.id)
-                Field(tr("Header, mỗi dòng một cái", "Headers, one per line"), a.headers.entries.joinToString("\n") { "${it.key}: ${it.value}" }, { v -> edit { it.copy(headers = parseHeaders(v)) } }, lines = 2, mono = true, hint = "Content-Type: application/json", key = a.id)
+                Field(tr("Header, mỗi dòng một cái", "Headers, one per line"), a.headers.entries.joinToString("\n") { "${it.key}: ${it.value}" }, { v -> edit { it.copy(headers = parseHeaders(v)) } }, lines = 2, mono = true, hint = "Content-Type: application/json", key = a.id, error = { t -> t.lines().firstOrNull { it.isNotBlank() && (it.indexOf(':') < 1) }?.let { lang.t("Dòng “${it.take(24)}” chưa lưu. Viết dạng Tên: giá trị", "“${it.take(24)}” isn't saved. Write it as Name: value") } })
                 if (a.method != HttpMethod.GET) Field(tr("Nội dung", "Body"), a.body.orEmpty(), { v -> edit { it.copy(body = v.ifBlank { null }) } }, lines = 4, mono = true, hint = "{ }", key = a.id)
                 AuthEditor(a, ::edit)
             }
@@ -279,12 +279,25 @@ fun SecretField(name: String, label: String, modifier: Modifier = Modifier) {
     val ui = LocalUi.current
     val lang = LocalLang.current
     var saved by remember(name) { mutableStateOf(g.vault.get(name) != null) }
-    var text by remember(name) { mutableStateOf("") }
-    Row(modifier, verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Field(label + if (saved) lang.t(" (đã lưu)", " (saved)") else "", text, { text = it }, Modifier.weight(1f), secret = true, hint = if (saved) "••••••••" else lang.t("Dán vào đây", "Paste here"))
+    val shell = LocalShell.current
+    val text = shell.drafts["secret:$name"].orEmpty()
+    fun set(v: String) = shell.draft("secret:$name", v)
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f)) {
+            Field(label, text, ::set, secret = true, hint = if (saved) "••••••••" else lang.t("Dán vào đây", "Paste here"))
+            Spacer(Modifier.height(6.dp))
+            val (icon, say, color) = when {
+                text.isNotBlank() -> Triple("circle-dot", tr("Chưa lưu. Bấm Lưu để giữ lại.", "Not saved. Tap Save to keep it."), HearthColors.Amber)
+                saved -> Triple("check", tr("Đã lưu, mã hóa trên tablet", "Saved, encrypted on the tablet"), HearthColors.Mint)
+                else -> Triple("circle-alert", tr("Chưa có. Dán vào rồi bấm Lưu.", "Not set. Paste it, then tap Save."), HearthColors.Muted)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) { HIcon(icon, tint = color, size = 13.dp); Spacer(Modifier.width(6.dp)); Text(say, style = HearthType.Tiny.copy(color = color), maxLines = 1) }
+        }
         if (!saved || text.isNotBlank()) HButton(tr("Lưu", "Save"), {
-            if (text.isNotBlank()) { g.vault.put(name, text.trim()); text = ""; saved = true; ui.say(lang.t("Đã lưu vào kho mã hóa của tablet", "Saved in the tablet's encrypted vault"), Tone.GOOD) }
-        }, enabled = text.isNotBlank())
-        else HButton(tr("Xóa", "Remove"), { g.vault.remove(name); saved = false }, style = ButtonStyle.GHOST)
+            if (text.isNotBlank()) runCatching { g.vault.put(name, text.trim()) }
+                .onSuccess { set(""); saved = true; ui.say(lang.t("Đã lưu vào kho mã hóa của tablet", "Saved in the tablet's encrypted vault"), Tone.GOOD) }
+                .onFailure { ui.say(lang.t("Chưa lưu được. Thử lại.", "Couldn't save it. Try again."), Tone.BAD) }
+        }, enabled = text.isNotBlank(), style = if (text.isNotBlank()) ButtonStyle.PRIMARY else ButtonStyle.TONAL)
+        else HButton(tr("Xóa", "Remove"), { runCatching { g.vault.remove(name) }.onSuccess { saved = false }.onFailure { ui.say(lang.t("Chưa xóa được. Thử lại.", "Couldn't remove it. Try again."), Tone.BAD) } }, style = ButtonStyle.GHOST)
     }
 }

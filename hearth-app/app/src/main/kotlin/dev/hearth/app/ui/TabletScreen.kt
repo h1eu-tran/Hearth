@@ -46,6 +46,7 @@ import dev.hearth.model.HearthConfig
 import dev.hearth.model.Language
 import dev.hearth.model.Link
 import dev.hearth.model.ReconnectPolicy
+import dev.hearth.model.UiSize
 import dev.hearth.model.TabletSettings
 import dev.hearth.ui.components.ButtonStyle
 import dev.hearth.ui.components.CardHeader
@@ -74,7 +75,7 @@ fun TabletScreen(onRestart: () -> Unit, activity: Activity?) {
     var pin by remember { mutableStateOf<PinMode?>(null) }
     Box(Modifier.fillMaxSize()) {
         HearthPager(
-            listOf(tr("Hiển thị", "Display"), tr("Kết nối", "Connections"), tr("Phòng và thiết bị", "Rooms and devices"), tr("PC và Blynk", "PC and Blynk"), tr("Bảo mật, sao lưu", "Security, backup")),
+            listOf(tr("Hiển thị", "Display"), tr("Kết nối", "Connections"), tr("Phòng và thiết bị", "Rooms and devices"), tr("PC và Blynk", "PC and Blynk"), tr("Bảo mật", "Security")),
             state = rememberSectionPager(Section.TABLET, 5), prevLabel = tr("Trang trước", "Previous page"), nextLabel = tr("Trang sau", "Next page"),
         ) { p ->
             when (p) {
@@ -147,6 +148,7 @@ private fun DisplayPage() {
             SettingRow(tr("Luôn sáng khi cắm sạc", "Stay awake while charging")) { Toggle(t.keepAwakeWhileCharging, { v -> set { it.copy(keepAwakeWhileCharging = v) } }, label = tr("Luôn sáng khi cắm sạc", "Stay awake while charging")) }
             SettingRow(tr("Giảm chuyển động", "Reduce motion")) { Toggle(t.reduceMotion, { v -> set { it.copy(reduceMotion = v) } }, label = tr("Giảm chuyển động", "Reduce motion")) }
             SettingRow(tr("Đồng hồ 24 giờ", "24-hour clock")) { Toggle(t.use24h, { v -> set { it.copy(use24h = v) } }, label = tr("Đồng hồ 24 giờ", "24-hour clock")) }
+            SettingRow(tr("Cỡ giao diện", "Interface size")) { Segmented(listOf(UiSize.SMALL to lang.t("Nhỏ", "Small"), UiSize.NORMAL to lang.t("Vừa", "Medium"), UiSize.LARGE to lang.t("Lớn", "Large")), t.uiSize, { v -> set { it.copy(uiSize = v) } }) }
             SettingRow(tr("Ngôn ngữ", "Language")) { Segmented(listOf(Language.VI to "Tiếng Việt", Language.EN to "English"), t.language, { v -> set { it.copy(language = v) } }) }
             SettingRow(tr("Nối lại khi mất kết nối", "Reconnecting"), tr("Nhẹ đỡ tốn pin và lượt gọi Blynk", "Gentle saves battery and Blynk messages")) {
                 Segmented(listOf(ReconnectPolicy.GENTLE to lang.t("Nhẹ", "Gentle"), ReconnectPolicy.AGGRESSIVE to lang.t("Nhanh", "Fast")), t.reconnect, { v -> set { it.copy(reconnect = v) } })
@@ -197,14 +199,16 @@ private fun ConnectionsPage() {
     val pc by g.pc.state.state()
     val c = cfg.connections
     val scope = rememberCoroutineScope()
-    var manualHost by remember { mutableStateOf("") }
-    var manualCode by remember { mutableStateOf("") }
-    var manualSha by remember { mutableStateOf("") }
+    val shell = LocalShell.current
+    val manualHost = shell.drafts["pair:host"].orEmpty()
+    val manualCode = shell.drafts["pair:code"].orEmpty()
+    val manualSha = shell.drafts["pair:sha"].orEmpty()
     fun pair(q: PairQr) {
         val host = (if (g.env.atHome.value) q.lanHost else q.tsHost) ?: q.lanHost ?: q.tsHost ?: return ui.say(lang.t("Mã QR thiếu địa chỉ", "The QR code has no address"), Tone.BAD)
         ui.run(lang.t("Đã ghép nối với ${q.name ?: "PC"}", "Paired with ${q.name ?: "PC"}")) {
             g.pc.pair(host, q.port, q.code, q.sha256, android.os.Build.MODEL ?: "Tablet").onSuccess {
-                g.config.update { x ->
+                listOf("pair:host", "pair:code", "pair:sha").forEach { shell.drafts.remove(it) }
+                g.saves.update { x ->
                     x.copy(connections = x.connections.copy(
                         agentLanHost = q.lanHost ?: x.connections.agentLanHost,
                         agentTailscaleHost = q.tsHost ?: x.connections.agentTailscaleHost,
@@ -227,8 +231,8 @@ private fun ConnectionsPage() {
                 Text(tr("Tạo mã trong HA: bấm ảnh đại diện, vào Bảo mật, chọn Mã truy cập dài hạn. Dán trực tiếp ở đây, đừng gửi qua chat.", "Create it in HA: open your profile, then Security, then Long-lived access tokens. Paste it here, never in a chat."), style = HearthType.Tiny)
                 Field(tr("Tên Wi-Fi ở nhà (cách nhau bằng dấu phẩy)", "Home Wi-Fi names (comma separated)"), c.homeSsids.joinToString(", "), { v -> g.scope.launchUpdate(g) { it.copy(connections = it.connections.copy(homeSsids = v.split(',').map { s -> s.trim() }.filter { s -> s.isNotEmpty() })) } }, hint = lang.t("Để trống: Wi-Fi nào cũng tính là ở nhà", "Empty: any Wi-Fi counts as home"), key = "ssid")
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Field(tr("Vĩ độ (thời tiết)", "Latitude (weather)"), c.latitude.toString(), { v -> v.toDoubleOrNull()?.let { d -> g.scope.launchUpdate(g) { it.copy(connections = it.connections.copy(latitude = d)) } } }, Modifier.weight(1f), number = true, key = "lat")
-                    Field(tr("Kinh độ", "Longitude"), c.longitude.toString(), { v -> v.toDoubleOrNull()?.let { d -> g.scope.launchUpdate(g) { it.copy(connections = it.connections.copy(longitude = d)) } } }, Modifier.weight(1f), number = true, key = "lon")
+                    Field(tr("Vĩ độ (thời tiết)", "Latitude (weather)"), c.latitude.toString(), { v -> coord(v, 90.0)?.let { d -> g.scope.launchUpdate(g) { it.copy(connections = it.connections.copy(latitude = d)) } } }, Modifier.weight(1f), number = true, key = "lat", error = { if (coord(it, 90.0) == null) lang.t("Chưa lưu. Nhập số, ví dụ 10.77", "Not saved. Enter a number, such as 10.77") else null })
+                    Field(tr("Kinh độ", "Longitude"), c.longitude.toString(), { v -> coord(v, 180.0)?.let { d -> g.scope.launchUpdate(g) { it.copy(connections = it.connections.copy(longitude = d)) } } }, Modifier.weight(1f), number = true, key = "lon", error = { if (coord(it, 180.0) == null) lang.t("Chưa lưu. Nhập số, ví dụ 106.7", "Not saved. Enter a number, such as 106.7") else null })
                 }
             }
         }
@@ -241,10 +245,10 @@ private fun ConnectionsPage() {
                     scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(lang.t("Hướng camera vào mã QR trong cửa sổ Hearth Agent", "Point at the QR in the Hearth Agent window")).setBeepEnabled(false).setOrientationLocked(false))
                 }, icon = "qr-code")
                 Text(tr("Hoặc nhập tay (xem cửa sổ Hearth Agent):", "Or type it in (see the Hearth Agent window):"), style = HearthType.Small)
-                Field(tr("Địa chỉ PC", "PC address"), manualHost, { manualHost = it }, hint = "192.168.1.20", mono = true)
+                Field(tr("Địa chỉ PC", "PC address"), manualHost, { shell.draft("pair:host", it) }, hint = "192.168.1.20", mono = true)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Field(tr("Mã 6 số", "6-digit code"), manualCode, { manualCode = it }, Modifier.width(150.dp), number = true)
-                    Field(tr("Vân tay chứng chỉ (SHA-256)", "Certificate fingerprint (SHA-256)"), manualSha, { manualSha = it }, Modifier.weight(1f), mono = true)
+                    Field(tr("Mã 6 số", "6-digit code"), manualCode, { shell.draft("pair:code", it) }, Modifier.width(150.dp), number = true)
+                    Field(tr("Vân tay chứng chỉ (SHA-256)", "Certificate fingerprint (SHA-256)"), manualSha, { shell.draft("pair:sha", it) }, Modifier.weight(1f), mono = true)
                 }
                 HButton(tr("Ghép nối", "Pair"), {
                     val ts = manualHost.startsWith("100.") || manualHost.endsWith(".ts.net")
@@ -436,3 +440,6 @@ private fun BoxScope.PinSheet(mode: PinMode?, activity: Activity?, onClose: () -
         }
     }
 }
+
+/** Degrees, typed with a dot or a comma. */
+private fun coord(v: String, max: Double): Double? = v.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in -max..max }

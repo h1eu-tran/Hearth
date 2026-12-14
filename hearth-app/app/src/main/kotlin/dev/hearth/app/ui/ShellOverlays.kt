@@ -158,7 +158,7 @@ private fun PaletteBody(onClose: () -> Unit) {
         val gDev = tr("Thiết bị", "Device")
         cfg.devices.filter { isToggleable(it.type) }.sortedByDescending { it.favourite }.forEach { d ->
             val on = devices[d.id]?.on == true
-            add(Command(d.type.icon(), (if (on) tr("Tắt ", "Turn off ") else tr("Bật ", "Turn on ")) + d.name, gDev) { ui.run { g.home.send(d.id, DeviceCommand.Power(!on)) } })
+            add(Command(d.icon(), (if (on) tr("Tắt ", "Turn off ") else tr("Bật ", "Turn on ")) + d.name, gDev) { ui.run { g.home.send(d.id, DeviceCommand.Power(!on)) } })
         }
         val gAct = tr("Nút bấm", "Button")
         cfg.actions.forEach { a -> add(Command(a.icon, a.name, gAct) { shell.runAction(ui, g, lang, a) }) }

@@ -9,11 +9,14 @@ import android.app.Application
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.hearth.app.ui.HearthRoot
@@ -124,6 +127,22 @@ class ScreensTest {
     @Test fun stepEditor() = shot("edit_step", tap = "Đèn bàn: sáng 100%") { open(Section.SCENES, 0) }
     @Test fun automationEditor() = shot("edit_automation", tap = "Bật đèn cổng khi hoàng hôn") { open(Section.SCENES, 2) }
 
+    @Test fun deviceSettings() = shot("edit_device") { g -> openRoomEditor(); sheet = dev.hearth.app.ui.SheetRequest(640.dp) { close -> dev.hearth.app.ui.DeviceSettings(g.config.config.value.devices.first { it.type == DeviceType.FAN }.id, close) } }
+    @Test fun deviceSettingsUnsaved() = shot("edit_device_unsaved", tap = "6") { g -> openRoomEditor(); sheet = dev.hearth.app.ui.SheetRequest(640.dp) { close -> dev.hearth.app.ui.DeviceSettings(g.config.config.value.devices.first { it.type == DeviceType.FAN }.id, close) } }
+    /** The change is really written first, so the page says when. */
+    @Test fun savedBadge() = shot("state_saved", graph = { g -> runBlocking { g.saves.update { it.copy(tablet = it.tablet.copy(screensaverDimPercent = 45)) } } }) { open(Section.TABLET, 0) }
+    @Test fun unsavedToken() = shot("state_token_unsaved") { g -> draft("secret:" + g.config.config.value.connections.haToken.name, "typed"); open(Section.TABLET, 1) }
+    @Test fun failedSave() = shot("state_save_failed", graph = { g -> runBlocking { g.saves.update { error("disk") } } }) { open(Section.TABLET, 0) }
+    @Test fun homeLarge() = shot("large_home", graph = { g -> runBlocking { g.config.update { it.copy(tablet = it.tablet.copy(uiSize = dev.hearth.model.UiSize.LARGE)) } } }) { open(Section.HOME, 0) }
+    @Test fun roomsLarge() = shot("large_rooms", graph = { g -> runBlocking { g.config.update { it.copy(tablet = it.tablet.copy(uiSize = dev.hearth.model.UiSize.LARGE)) } } }) { open(Section.ROOMS, 0) }
+    private fun panel(name: String, id: String, tap: String? = null) = shot(name, tap = tap) { deviceSheet = id }
+    @Test fun purifierPanel() = panel("device_purifier", "purifier")
+    @Test fun purifierSettings() = panel("device_purifier_settings", "purifier", "Cài đặt và lõi lọc")
+    @Test fun fanPanel() = panel("device_fan", "bedroom_fan")
+    @Test fun remotePanel() = panel("device_ac", "bedroom_ac")
+    @Test fun climatePanel() = panel("device_climate", "living_ac")
+    @Test fun wallSwitchPanel() = panel("device_switch", "middle_light")
+
     /** A new tablet has no rooms, scenes or buttons yet. */
     private val empty: (AppGraph) -> Unit = { g -> runBlocking { g.config.update { HearthConfig() } } }
 
@@ -141,6 +160,18 @@ class ScreensTest {
         compose.mainClock.advanceTimeBy(1_500)
         return g
     }
+    /** Lets taps, fakes and frames run until [ok], the way they would on the tablet. */
+    private fun until(what: String, ok: () -> Boolean) {
+        repeat(250) {
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            org.robolectric.shadows.ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS)
+            compose.mainClock.advanceTimeBy(48)
+            if (ok()) return
+            Thread.sleep(10)
+        }
+        throw AssertionError("Never happened: $what")
+    }
+    private fun sees(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
     private val holdToShutDown get() = compose.onAllNodesWithText("Giữ để tắt").onFirst()
 
     @Test fun aShortPressNeverShutsThePcDown() {
@@ -168,6 +199,34 @@ class ScreensTest {
         compose.mainClock.advanceTimeBy(1_500)
         assertEquals(PcPower.ON, g.pc.state.value.power)
         assertNotNull(live.confirm)
+    }
+
+    /** Speed 8 of 8 from Home must reach the fan as number 8, not as a percentage someone has to guess. */
+    @Test fun aFanIsSetByItsOwnNumber() {
+        val g = liveHome()
+        compose.onAllNodesWithContentDescription("Tốc độ gió").onFirst().performSemanticsAction(SemanticsActions.SetProgress) { it(8f) }
+        until("fan at 8") { g.home.devices.value["bedroom_fan"]?.level == 8 }
+        compose.onAllNodesWithText("Ngủ").onFirst().performClick()
+        until("purifier asleep") { g.home.devices.value["purifier"]?.mode == "Sleep" }
+    }
+
+    /** Closing a form with changes asks first, and nothing is written until Save. */
+    @Test fun closingAFormWithChangesAsksFirst() {
+        val g = liveHome()
+        live.sheet = dev.hearth.app.ui.SheetRequest(640.dp) { close -> dev.hearth.app.ui.DeviceSettings("bedroom_fan", close) }
+        until("form open") { sees("Chưa có gì thay đổi") }
+        compose.onAllNodesWithText("6").onLast().performClick()
+        until("marked unsaved") { sees("Có thay đổi chưa lưu") && live.sheetDirty }
+        assertNull(g.config.config.value.device("bedroom_fan")!!.speedLevels)
+        // A tap outside the form must ask instead of throwing the edit away.
+        compose.onRoot().performTouchInput { down(androidx.compose.ui.geometry.Offset(width - 20f, 20f)); up() }
+        until("asked") { live.confirm != null }
+        assertNotNull(live.sheet)
+        live.confirm = null
+        until("question closed") { !sees("Bỏ các thay đổi?") }
+        compose.onAllNodesWithText("Lưu").onFirst().performClick()
+        until("saved") { g.config.config.value.device("bedroom_fan")!!.speedLevels == 6 && g.saves.state.value is dev.hearth.domain.SaveState.Saved }
+        assertNull(live.sheet)
     }
 
     @Test fun undoKeepsLaterEdits() {

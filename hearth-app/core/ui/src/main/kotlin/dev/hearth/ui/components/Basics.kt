@@ -81,7 +81,7 @@ fun Modifier.pressable(
         )
 }
 
-/** The base card. Quiet on purpose: the PC is the only thing in the app that glows. */
+/** The base card. A plain surface with no outline: space separates things here, not lines. */
 @Composable
 fun HearthCard(
     modifier: Modifier = Modifier,
@@ -89,7 +89,7 @@ fun HearthCard(
     onLongClick: (() -> Unit)? = null,
     padding: PaddingValues = PaddingValues(HearthDims.Pad),
     background: Color = HearthColors.Card,
-    borderColor: Color = HearthColors.Border,
+    borderColor: Color = Color.Transparent,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
@@ -106,8 +106,8 @@ fun HearthCard(
 /** Card header: a bare muted icon, the title, and an optional action on the right. */
 @Composable
 fun CardHeader(icon: String, title: String, modifier: Modifier = Modifier, sub: String? = null, trailing: @Composable RowScope.() -> Unit = {}) {
-    Row(modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
-        HIcon(icon, tint = HearthColors.Muted, size = 18.dp)
+    Row(modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
+        HIcon(icon, tint = HearthColors.Muted, size = 17.dp)
         Spacer(Modifier.width(10.dp))
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = HearthType.Title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -132,7 +132,7 @@ fun TextLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, i
 }
 
 /**
- * The square behind an icon. No [tint] means idle or neutral; a tint marks a category;
+ * The disc behind an icon. No [tint] means idle or neutral; a tint marks a category;
  * [active] fills it, which is how a tile says "on" without washing the whole tile in colour.
  */
 @Composable
@@ -141,12 +141,12 @@ fun IconBadge(icon: String, tint: Color? = null, size: Dp = 36.dp, active: Boole
     val fill by animateFloatAsState(if (active) 1f else 0f, if (reduce) snap() else HearthMotion.normal(), label = "badge")
     val c = tint ?: HearthColors.Mint
     Box(
-        modifier.size(size).clip(RoundedCornerShape(size * 0.32f))
+        modifier.size(size).clip(CircleShape)
             .background(if (tint == null) HearthColors.Card3 else tint.copy(alpha = 0.14f))
             // Fills from the centre when the thing turns on.
             .drawBehind { if (fill > 0f) drawCircle(c, radius = this.size.maxDimension * 0.75f * fill) },
         contentAlignment = Alignment.Center,
-    ) { HIcon(icon, tint = if (active) HearthColors.OnMint else tint ?: HearthColors.Muted, size = size * 0.54f) }
+    ) { HIcon(icon, tint = if (active) HearthColors.OnMint else tint ?: HearthColors.Muted, size = size * 0.48f) }
 }
 
 enum class Tone { NEUTRAL, GOOD, INFO, WARN, BAD }
@@ -168,12 +168,12 @@ fun StatusPill(text: String, tone: Tone, modifier: Modifier = Modifier, icon: St
     val c = tone.color()
     Row(
         modifier.pressable(onClick, shape = CircleShape).clip(CircleShape).background(HearthColors.Card2)
-            .border(1.dp, HearthColors.Border2, CircleShape).heightIn(min = height).padding(horizontal = 12.dp),
+            .heightIn(min = height).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) HIcon(icon, tint = c, size = 15.dp) else Dot(c, 8.dp)
         Spacer(Modifier.width(8.dp))
-        Text(text, style = HearthType.Small.copy(color = if (tone == Tone.BAD) c else HearthColors.Text, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = HearthType.Small.copy(color = if (tone == Tone.BAD) c else HearthColors.Text, fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -190,14 +190,15 @@ fun HButton(
     compact: Boolean = false,
 ) {
     val (bg, fg, border) = when (style) {
-        ButtonStyle.PRIMARY -> Triple(HearthColors.Mint, HearthColors.OnMint, Color.Transparent)
-        ButtonStyle.TONAL -> Triple(HearthColors.Card2, HearthColors.Text, HearthColors.Border2)
+        // Faded mint still looks like a live button, so a primary that can't be used loses its colour altogether.
+        ButtonStyle.PRIMARY -> if (enabled) Triple(HearthColors.Mint, HearthColors.OnMint, Color.Transparent) else Triple(HearthColors.Card3, HearthColors.Muted, Color.Transparent)
+        ButtonStyle.TONAL -> Triple(HearthColors.Card3, HearthColors.Text, Color.Transparent)
         ButtonStyle.GHOST -> Triple(Color.Transparent, HearthColors.Text, HearthColors.Border2)
-        ButtonStyle.DANGER -> Triple(HearthColors.Card2, HearthColors.Rose, HearthColors.Border2)
+        ButtonStyle.DANGER -> Triple(HearthColors.Card3, HearthColors.Rose, Color.Transparent)
     }
     Row(
         modifier
-            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .graphicsLayer { alpha = if (enabled || style == ButtonStyle.PRIMARY) 1f else 0.45f }
             .pressable(onClick, enabled = enabled, shape = HearthShapeSmall)
             .clip(HearthShapeSmall).background(bg).border(1.dp, border, HearthShapeSmall)
             .heightIn(min = if (compact) 40.dp else HearthDims.Touch)
@@ -227,9 +228,8 @@ fun IconButtonH(
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         Box(
             Modifier.size(size).graphicsLayer { alpha = if (enabled) 1f else 0.4f }
-                .pressable(onClick, enabled = enabled, shape = HearthShapeSmall).clip(HearthShapeSmall)
-                .background(if (filled) HearthColors.Mint else if (bare) Color.Transparent else HearthColors.Card2)
-                .border(1.dp, if (filled || bare) Color.Transparent else HearthColors.Border2, HearthShapeSmall),
+                .pressable(onClick, enabled = enabled, shape = CircleShape).clip(CircleShape)
+                .background(if (filled) HearthColors.Mint else if (bare) Color.Transparent else HearthColors.Card3),
             contentAlignment = Alignment.Center,
         ) { HIcon(icon, tint = if (filled) HearthColors.OnMint else tint, size = if (size < 44.dp) 18.dp else 20.dp, contentDescription = contentDescription) }
         if (badge > 0) {
@@ -262,12 +262,12 @@ fun RowTile(
     Row(
         modifier.pressable(onClick, onLongClick, shape = HearthShapeTile).clip(HearthShapeTile)
             .background(if (selected) HearthColors.Card3 else HearthColors.Card2)
-            .border(1.dp, if (on) (tint ?: HearthColors.Mint).copy(alpha = 0.35f) else if (selected) HearthColors.Border2 else HearthColors.Border, HearthShapeTile)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .border(1.dp, if (on) (tint ?: HearthColors.Mint).copy(alpha = 0.3f) else if (selected) HearthColors.Border2 else Color.Transparent, HearthShapeTile)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconBadge(icon, if (dimmed) null else tint, active = on)
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(label, style = HearthType.TileLabel.copy(color = if (dimmed) HearthColors.Muted else HearthColors.Text), maxLines = if (sub == null) 2 else 1, overflow = TextOverflow.Ellipsis)
             if (sub != null) Text(sub, style = HearthType.Tiny, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -299,7 +299,7 @@ fun Tile(
     val reduce = LocalReduceMotion.current
     val lit = on && !unavailable
     val border by animateColorAsState(
-        when { selected -> HearthColors.Text.copy(alpha = 0.85f); lit -> (tint ?: HearthColors.Mint).copy(alpha = 0.35f); else -> HearthColors.Border },
+        when { selected -> HearthColors.Text.copy(alpha = 0.85f); lit -> (tint ?: HearthColors.Mint).copy(alpha = 0.3f); else -> Color.Transparent },
         if (reduce) snap() else HearthMotion.normal(), label = "tileBorder",
     )
     Column(
@@ -308,7 +308,7 @@ fun Tile(
             .clip(HearthShapeTile)
             .background(if (selected) HearthColors.Card3 else HearthColors.Card2)
             .border(if (selected) 1.5.dp else 1.dp, border, HearthShapeTile)
-            .padding(14.dp),
+            .padding(16.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             IconBadge(icon, if (unavailable) null else tint, 40.dp, active = lit)
