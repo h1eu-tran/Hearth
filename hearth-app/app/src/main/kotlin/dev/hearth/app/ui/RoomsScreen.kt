@@ -404,7 +404,9 @@ private fun GatedChoice(deviceId: String, gate: DeviceControl, c: DeviceControl)
         Spacer(Modifier.width(14.dp))
         Text(DeviceWords.control(gate.name, lang), Modifier.weight(1f), style = HearthType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.width(12.dp))
-        Segmented(listOf<Pair<String?, String>>(null to tr("Tắt", "Off")) + choices, if (gate.on) c.value else null, { pick ->
+        if (!gate.available || !c.available) { Text(tr("Không phản hồi", "Unavailable"), Modifier.padding(vertical = 11.dp), style = HearthType.Small); return@Row }
+        // Swinging at an angle nobody reported selects nothing, rather than "Off".
+        Segmented(listOf<Pair<String?, String>>(null to tr("Tắt", "Off")) + choices, if (gate.on) c.value.orEmpty() else null, { pick ->
             val steps = listOfNotNull(
                 pick?.takeIf { it != c.value }?.let { DeviceCommand.Control(c.entityId, it, c.name) },
                 DeviceCommand.Control(gate.entityId, if (pick != null) "on" else "off", gate.name).takeIf { (pick != null) != gate.on },
