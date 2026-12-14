@@ -268,8 +268,13 @@ private fun PcRemote() {
             CardHeader("mouse-pointer-2", tr("Bàn di chuột", "Trackpad")) {
                 Text(tr("Xem màn hình PC", "Show PC screen"), style = HearthType.Small)
                 Toggle(cfg.tablet.screenPreviewEnabled, { on ->
-                    if (on && !pc.screenPreviewAllowed) ui.say(lang.t("Cho phép xem màn hình trong cửa sổ Hearth Agent trên PC trước", "Allow screen preview in the Hearth Agent window on the PC first"), Tone.WARN)
-                    else g.scope.launchUpdate(g) { it.copy(tablet = it.tablet.copy(screenPreviewEnabled = on)) }
+                    ui.run {
+                        // It may have been allowed on the PC after the tablet connected, so ask before saying no.
+                        if (on && !g.pc.state.value.screenPreviewAllowed) g.pc.refresh()
+                        if (on && !g.pc.state.value.screenPreviewAllowed) ui.say(lang.t("Trên PC, bấm chuột phải vào biểu tượng Hearth Agent cạnh đồng hồ và chọn \"Cho xem trước màn hình\" trước", "On the PC, right-click the Hearth Agent icon by the clock and turn on \"Cho xem trước màn hình\" first"), Tone.WARN)
+                        else g.scope.launchUpdate(g) { it.copy(tablet = it.tablet.copy(screenPreviewEnabled = on)) }
+                        Result.success(Unit)
+                    }
                 }, label = tr("Xem màn hình PC", "Show PC screen"), enabled = ready)
             }
             Spacer(Modifier.height(14.dp))

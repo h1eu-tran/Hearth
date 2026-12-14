@@ -55,4 +55,23 @@ class LaunchListTest {
         repo.start()
         assertEquals(listOf("Terminal"), config.config.first { it.launch.isNotEmpty() }.launch.map { it.name })
     }
+
+    /** Screen preview is switched on at the PC, often long after the tablet connected. */
+    @Test
+    fun refreshSeesWhatChangedOnThePc() = runTest {
+        val base = DemoConfig.config
+        val config = InMemoryConfigRepository(base.copy(launch = emptyList(), connections = base.connections.copy(agentLanHost = "pc", agentCertSha256 = "aa")))
+        val vault = InMemorySecretVault().apply { put(base.connections.agentToken.name, "t") }
+        var info = """{"hostname":"PC","screenPreview":false,"launch":[{"id":"a","name":"A"}]}"""
+        val http = HttpClient(MockEngine { r -> if (r.url.encodedPath == "/v1/info") respond(info) else respond("", HttpStatusCode.NotFound) })
+        val repo = RealPcRepository(backgroundScope, config, vault, BlynkClient(http, { "http://x" }, { null }), MutableStateFlow(true), { null }, { Backoff(ReconnectPolicy.GENTLE) }, { _, _ -> http })
+        repo.start()
+        config.config.first { it.launch.isNotEmpty() }
+        repo.stop()
+        assertEquals(false, repo.state.value.screenPreviewAllowed)
+        info = """{"hostname":"PC","screenPreview":true,"launch":[{"id":"b","name":"B"}]}"""
+        repo.refresh()
+        assertEquals(true, repo.state.value.screenPreviewAllowed)
+        assertEquals(listOf("B"), config.config.value.launch.map { it.name })
+    }
 }
