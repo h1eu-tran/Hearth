@@ -15,6 +15,8 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -351,6 +353,23 @@ class ScreensTest {
         compose.onAllNodesWithText("Lưu").onFirst().performClick()
         until("saved") { g.config.config.value.device("bedroom_fan")!!.speedLevels == 6 && g.saves.state.value is dev.hearth.domain.SaveState.Saved }
         assertNull(live.sheet)
+    }
+
+    /** "Ctrl+Shift+S" passes through "Ctrl+S", which is also a ready-made choice. */
+    @Test fun typingAKeyCombinationKeepsEveryLetter() {
+        val g = liveHome()
+        runBlocking { g.config.update { c -> c.copy(scenes = c.scenes.take(1).map { it.copy(steps = listOf(dev.hearth.model.Step.PcKeys("Alt+F9"))) }) } }
+        live.open(Section.SCENES, 0)
+        until("step listed") { sees("Nhấn Alt+F9 trên PC") }
+        compose.onAllNodesWithText("Nhấn Alt+F9 trên PC").onFirst().performClick()
+        until("editor open") { sees("Hoặc tổ hợp khác") }
+        compose.onAllNodesWithText("Alt+F9").onLast().performTextClearance()
+        "Ctrl+Shift+S".forEach { ch -> compose.onNode(androidx.compose.ui.test.isFocused()).performTextInput(ch.toString()) }
+        until("typed") { sees("Ctrl+Shift+S") }
+        compose.onAllNodesWithText("Lưu bước").onFirst().performClick()
+        until("saved") { g.config.config.value.scenes[0].steps.single() == dev.hearth.model.Step.PcKeys("Ctrl+Shift+S") }
+        assertEquals("Ctlr", dev.hearth.app.ui.unknownKey("Ctlr+S"))
+        assertNull(dev.hearth.app.ui.unknownKey("Win+F12"))
     }
 
     @Test fun undoKeepsLaterEdits() {

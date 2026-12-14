@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -340,10 +341,12 @@ private fun CustomStep(step: Step?, set: (Step?) -> Unit) {
             error = { if (it.isBlank() || webAddress(it) != null) null else lang.t("Không phải địa chỉ web", "Not a web address") })
         CustomKind.KEYS -> {
             val combo = (step as? Step.PcKeys)?.combo
-            Pick(keyCombos, combo, { it }) { set(Step.PcKeys(it)) }
+            var picks by remember { mutableIntStateOf(0) }
+            Pick(keyCombos, combo, { it }) { picks++; set(Step.PcKeys(it)) }
             Spacer(Modifier.height(14.dp))
-            var typed by remember { mutableStateOf(combo.orEmpty()) }
-            Field(tr("Hoặc tổ hợp khác", "Or another combination"), if (combo in keyCombos) "" else typed, { typed = it; set(it.trim().takeIf { c -> c.isNotEmpty() }?.let { c -> Step.PcKeys(c) }) }, hint = "Ctrl+Shift+S")
+            // The box keeps its own text while it's typed in, and starts empty again when a chip is picked instead.
+            Field(tr("Hoặc tổ hợp khác", "Or another combination"), combo?.takeIf { it !in keyCombos }.orEmpty(), { set(it.trim().takeIf { c -> unknownKey(c) == null && c.isNotEmpty() }?.let { c -> Step.PcKeys(c) }) }, hint = "Ctrl+Shift+S", key = picks, autosave = false,
+                error = { t -> unknownKey(t.trim())?.let { lang.t("Không biết phím “$it”", "Unknown key “$it”") } })
             Spacer(Modifier.height(10.dp))
             Text(tr("Phím đi tới cửa sổ đang ở trước trên PC.", "The keys go to the window in front on the PC."), style = HearthType.Small)
         }
@@ -370,6 +373,17 @@ private fun CustomStep(step: Step?, set: (Step?) -> Unit) {
         }
         CustomKind.NOTICE -> Field(tr("Nội dung báo", "Notification text"), (step as? Step.Notice)?.text.orEmpty(), { set(it.takeIf { t -> t.isNotBlank() }?.let { t -> Step.Notice(t) }) }, key = kind, autosave = false)
     }
+}
+
+private val keyNames = setOf(
+    "ctrl", "control", "shift", "alt", "win", "esc", "escape", "enter", "tab", "space", "backspace", "delete", "del", "up", "down", "left", "right",
+    "home", "end", "pageup", "pagedown", "printscreen", "volumeup", "volumedown", "mute",
+)
+
+/** The first part of a combination that the agent doesn't know, or null when it knows them all. */
+internal fun unknownKey(combo: String): String? = combo.split('+').map { it.trim() }.filter { it.isNotEmpty() }.firstOrNull { k ->
+    val low = k.lowercase()
+    !(low in keyNames || (k.length == 1 && (low[0] in 'a'..'z' || k[0] in '0'..'9')) || (low[0] == 'f' && low.drop(1).toIntOrNull() in 1..24))
 }
 
 /** What was typed as a web address, with https added when it was left out. Null when it can't be one. */
@@ -765,7 +779,7 @@ private fun RuleLine(word: String, icon: String, text: String, tint: Color?) {
 }
 
 private fun ShellState.editAutomation(g: AppGraph, lang: Language, a: Automation?) {
-    sheet = SheetRequest(760.dp) { close -> AutomationEditor(a ?: Automation("auto_" + System.currentTimeMillis(), lang.t("Tự động mới", "New automation"), trigger = Trigger.Sun(SunEvent.SUNSET), action = AutomationAction.Alert(lang.t("Trời tối rồi", "It's getting dark"), AlertLevel.INFO)), a == null, close) }
+    sheet = SheetRequest(760.dp) { close -> AutomationEditor(a ?: Automation("auto_" + System.currentTimeMillis(), lang.t("Tự động mới", "New automation"), trigger = Trigger.Sun(SunEvent.SUNSET), action = AutomationAction.Alert("", AlertLevel.INFO)), a == null, close) }
 }
 
 /** What can set an automation off, in the order people look for it. */
@@ -834,6 +848,8 @@ private fun HaTriggerEditor(t: Trigger.HaState, set: (Trigger) -> Unit) {
         Spacer(Modifier.height(16.dp))
     }
     ThingPicker(tr("Chọn từ Home Assistant", "Pick from Home Assistant"), HomeThing(t.entityId, t.name, "").takeIf { t.entityId.isNotEmpty() }, { it.domain !in pointless }) { x ->
+        // Tapping the one already picked must not put its level back to the start.
+        if (x.id == t.entityId) return@ThingPicker
         val start = when (x.domain) { "person", "device_tracker" -> "home"; in onOff -> "on"; else -> x.state.takeUnless { it == "unknown" || it == "unavailable" }.orEmpty() }
         set(Trigger.HaState(x.id, x.name, if (x.number != null || x.unit != null) StateOp.ABOVE else StateOp.IS, start))
     }
@@ -858,6 +874,7 @@ private fun ColumnScope.AutomationEditor(initial: Automation, isNew: Boolean, cl
     val cfg by g.config.config.state()
     var a by remember { mutableStateOf(initial) }
     val t = a.trigger
+    val act = a.action
     // The whole list is long, so it folds away once something is picked and its settings get the room.
     var choosing by remember { mutableStateOf(isNew) }
     fun trig(x: Trigger) { a = a.copy(trigger = x) }
@@ -920,7 +937,6 @@ private fun ColumnScope.AutomationEditor(initial: Automation, isNew: Boolean, cl
             is Trigger.PcPowerChanged, is Trigger.InternetBack -> Unit
         }
         Heading(tr("Thì", "Then"))
-        val act = a.action
         ChipFlow {
             (initial.action as? AutomationAction.RunSteps)?.let { steps -> Chip(tr("Không đổi ${steps.steps.size} bước", "Keep its ${steps.steps.size} steps"), act is AutomationAction.RunSteps, { a = a.copy(action = steps) }, icon = "list-checks") }
             Chip(tr("Báo cho tôi", "Alert me"), act is AutomationAction.Alert, { if (act !is AutomationAction.Alert) a = a.copy(action = AutomationAction.Alert(a.name)) }, icon = "bell-ring")
@@ -931,9 +947,16 @@ private fun ColumnScope.AutomationEditor(initial: Automation, isNew: Boolean, cl
         ConditionChips(cfg, a.conditions) { a = a.copy(conditions = it) }
     }
     Spacer(Modifier.height(16.dp))
-    SaveBar(a != initial, a.name.isNotBlank() && ready(t), if (isNew) tr("Tạo tự động", "Create automation") else tr("Lưu", "Save"), {
+    val problem = when {
+        a.name.isBlank() -> tr("Đặt tên trước khi lưu", "Give it a name first")
+        isNew && choosing -> tr("Chọn khi nào thì chạy", "Pick when it runs")
+        !ready(t) -> tr("Chọn cho xong phần Khi", "Finish the When part first")
+        (act as? AutomationAction.Alert)?.title?.isBlank() == true -> tr("Điền nội dung báo ở phần Thì", "Write the alert text under Then")
+        else -> null
+    }
+    SaveBar(a != initial, problem == null, if (isNew) tr("Tạo tự động", "Create automation") else tr("Lưu", "Save"), {
         ui.save(g, lang.t("Đã lưu “${a.name}”", "“${a.name}” saved")) { c -> c.copy(automations = if (c.automations.any { it.id == a.id }) c.automations.map { if (it.id == a.id) a else it } else c.automations + a) }
         close()
-    }, close, isNew = isNew, problem = if (ready(t)) tr("Đặt tên trước khi lưu", "Give it a name first") else tr("Chọn cho xong phần Khi", "Finish the When part first"))
+    }, close, isNew = isNew, problem = problem.orEmpty())
     Spacer(Modifier.height(8.dp))
 }
