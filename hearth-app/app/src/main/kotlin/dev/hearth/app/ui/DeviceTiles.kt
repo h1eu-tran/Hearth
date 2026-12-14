@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -207,7 +208,7 @@ internal fun DeviceCell(d: Device, modifier: Modifier = Modifier, base: Color = 
             .padding(16.dp),
     ) {
         // A long name takes a second line wherever the tile is tall enough for one.
-        val lines = if (maxHeight >= 96.dp) 2 else 1
+        val lines = if (maxHeight >= 40.dp + 56.dp * LocalDensity.current.fontScale) 2 else 1
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                 HIcon(d.icon(), tint = if (on) tint else HearthColors.Muted, size = 22.dp)
