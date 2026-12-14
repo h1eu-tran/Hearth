@@ -15,6 +15,8 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -55,10 +57,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,6 +77,8 @@ import dev.hearth.ui.theme.HearthMotion
 import dev.hearth.ui.theme.HearthType
 import dev.hearth.ui.theme.LocalReduceMotion
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -110,12 +116,22 @@ fun PageIndicator(labels: List<String>, current: Int, onSelect: (Int) -> Unit, p
     if (labels.size <= 1) return
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         IconButtonH("chevron-left", { onSelect(current - 1) }, enabled = current > 0, tint = HearthColors.Muted, contentDescription = prevLabel, bare = true)
-        Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState())) {
+        // With more pages than fit, the row follows the page so its name is always in view.
+        val scroll = rememberScrollState()
+        val spots = remember { mutableStateMapOf<Int, Rect>() }
+        val reduce = LocalReduceMotion.current
+        LaunchedEffect(current, scroll.viewportSize, scroll.maxValue) {
+            val spot = snapshotFlow { spots[current] }.filterNotNull().first()
+            val to = (spot.center.x - scroll.viewportSize / 2f).toInt().coerceIn(0, scroll.maxValue)
+            if (reduce) scroll.scrollTo(to) else scroll.animateScrollTo(to)
+        }
+        Row(Modifier.weight(1f, fill = false).horizontalScroll(scroll)) {
             labels.forEachIndexed { i, l ->
                 val on = i == current
                 val w by animateDpAsState(if (on) 22.dp else 7.dp, if (LocalReduceMotion.current) snap() else HearthMotion.normal(), label = "dot")
                 Row(
-                    Modifier.height(HearthDims.Touch).semantics { role = Role.Tab; selected = on }
+                    Modifier.onPlaced { c -> c.parentLayoutCoordinates?.let { row -> spots[i] = row.localBoundingBoxOf(c, clipBounds = false) } }
+                        .height(HearthDims.Touch).semantics { role = Role.Tab; selected = on }
                         .pressable({ onSelect(i) }, shape = CircleShape).padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

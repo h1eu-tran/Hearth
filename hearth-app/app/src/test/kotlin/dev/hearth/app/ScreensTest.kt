@@ -109,6 +109,8 @@ class ScreensTest {
     @Test fun tabletPc() = page("tablet_4", Section.TABLET, 4)
     @Test fun tabletSecurity() = page("tablet_5", Section.TABLET, 5)
 
+    @Test fun tabletLast() = page("tablet_7", Section.TABLET, 6)
+
     @Test fun calendar() = page("calendar_1", Section.CALENDAR)
     @Test fun calendarSettings() = page("tablet_calendar", Section.TABLET, dev.hearth.app.ui.TABLET_CALENDAR_PAGE)
     @Test fun calendarEvent() = shot("calendar_event", tap = "Họp tuần nhóm sản phẩm") { open(Section.CALENDAR) }
@@ -217,6 +219,16 @@ class ScreensTest {
         until("fan at 8") { g.home.devices.value["bedroom_fan"]?.level == 8 }
         compose.onAllNodesWithText("Ngủ").onFirst().performClick()
         until("purifier asleep") { g.home.devices.value["purifier"]?.mode == "Sleep" }
+    }
+
+    /** The last of many pages has its name in view, not just its dot. */
+    @Test fun theLastPageShowsItsName() {
+        live.open(Section.TABLET, 6)
+        liveHome()
+        until("the row followed") {
+            val last = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Tab)).fetchSemanticsNodes().last()
+            last.size.width > 0 && last.boundsInRoot.width >= last.size.width - 1
+        }
     }
 
     /** Closing a form with changes asks first, and nothing is written until Save. */
