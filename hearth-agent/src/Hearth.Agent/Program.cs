@@ -40,11 +40,27 @@ internal static class Program
         Application.ThreadException += (_, e) => Log($"UI error: {e.Exception}");
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log($"Fatal: {e.ExceptionObject}");
 
-        var settings = AgentSettings.Load(SettingsPath);
-        void Save() { lock (settings) settings.Save(SettingsPath); }
-        if (!File.Exists(SettingsPath)) Save();
+        AgentSettings settings;
+        try { settings = AgentSettings.Load(SettingsPath); }
+        catch (Exception e) when (AgentSettings.IsUnreadable(e))
+        {
+            Log($"agent.json can't be read: {e.GetType().Name}");
+            MessageBox.Show($"Không đọc được file cài đặt:\n{SettingsPath}\n\nKiểm tra dấu phẩy và dấu ngoặc kép, lưu lại rồi mở Hearth Agent lần nữa. File chưa bị thay đổi.", "Hearth Agent");
+            return;
+        }
+        void Save()
+        {
+            bool saved;
+            lock (settings) saved = settings.SaveKeepingMqtt(SettingsPath);
+            if (saved) return;
+            Log("agent.json can't be read, so this change was not saved");
+            // Not on this thread: a tablet that is pairing may be waiting for it.
+            _ = Task.Run(() => MessageBox.Show("Chưa lưu được thay đổi vì agent.json đang có lỗi. Sửa dấu phẩy và dấu ngoặc kép trong file đó rồi làm lại thay đổi này.", "Hearth Agent"));
+        }
+        // Written out once so the new MQTT part is there to be filled in.
+        if (!File.Exists(SettingsPath) || !File.ReadAllText(SettingsPath).Contains("\"mqtt\"")) Save();
 
-        using var tray = new TrayApp(settings, Save, showPairing: args.Contains("--pair") || settings.Devices.Count == 0);
+        using var tray = new TrayApp(settings, Save, showPairing: args.Contains("--pair") || (settings.Devices.Count == 0 && !args.Contains("--background")));
         Application.Run(tray);
     }
 }

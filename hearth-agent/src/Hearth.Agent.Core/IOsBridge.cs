@@ -7,6 +7,8 @@ public interface IOsBridge
     string OsName { get; }
 
     StatsDto ReadStats();
+    /** Every built-in drive, with its size in GB. */
+    IReadOnlyList<DriveDto> ReadDrives();
     AudioDto ReadAudio();
     void SetAudio(int? volume, bool? muted);
     MediaDto? ReadMedia();
@@ -28,6 +30,8 @@ public interface IOsBridge
 
     Task<TailscaleDto> TailscaleAsync();
 }
+
+public sealed record DriveDto(string Letter, double TotalGb, double FreeGb);
 
 /** A program, file, folder or link the tablet can open on the PC. Configured in agent.json, never sent by the tablet. */
 public sealed record LaunchItem(string Id, string Name, string Target, string Kind = "app", string? Args = null);

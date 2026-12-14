@@ -19,6 +19,17 @@ keyboard and mouse, an optional screen preview, and Tailscale status.
 - The tablet can only launch items listed in `agent.json` (`launch`), never an arbitrary command.
 - Screen preview is off by default. Power and input can be turned off from the tray menu.
 
+## Home Assistant over MQTT
+
+The PC shows up in Home Assistant as one device through MQTT discovery (prefix `homeassistant`).
+Fill in `password` under `mqtt` in `agent.json`, then pick **Đọc lại cài đặt MQTT** in the tray menu. No password means MQTT is off.
+
+- Sensors every 30 s: CPU %, RAM %, used % and free GB of each built-in drive, uptime.
+- Buttons: Lock, Sleep, Restart, Shutdown. They obey **Cho tắt máy / khởi động lại** in the tray menu, and retained commands are ignored.
+- Topics: `hearth/hearth_<pc>/status` (retained, also the Last Will), `/state`, `/command`.
+- It reconnects after 2 s, doubling up to 60 s.
+- Port 1883 is not encrypted, and anyone who can log in to the broker can shut this PC down. Keep the broker on the home network.
+
 ## API (v1)
 
 | Method | Path | Body / query | Reply |
@@ -55,4 +66,4 @@ That protocol has no password, so leave it off if the old listener still runs.
 ## Tests
 
 `dotnet test tests/Hearth.Agent.Tests` runs the server against a fake Windows bridge (pairing, auth, power,
-audio, launch, WebSocket, QR text, ESP ping/pong).
+audio, launch, WebSocket, QR text, ESP ping/pong) and the MQTT link against a broker inside the test.

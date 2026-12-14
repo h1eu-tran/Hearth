@@ -12,6 +12,7 @@ public sealed class FakeOsBridge : IOsBridge
     public string OsName => "Fake OS";
 
     public StatsDto ReadStats() => new(23.5f, 51f, 12f, 44f, 9.2f, 32f, 61f, 1200f, 300f, 3600);
+    public IReadOnlyList<DriveDto> ReadDrives() => [new("C", 500, 200), new("D", 1000, 250.04)];
     public AudioDto ReadAudio() => new(_volume, _muted, "Speakers");
     public void SetAudio(int? volume, bool? muted)
     {
