@@ -24,6 +24,8 @@ import androidx.compose.ui.unit.Dp
 import dev.hearth.ui.theme.HearthShapeSmall
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.clickable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.mutableStateMapOf
@@ -108,6 +110,22 @@ fun Toggle(checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = M
     }
 }
 
+/**
+ * Where a control was left by the finger, held until the device catches up. Without it, lifting the finger shows the old
+ * value for the moment the command is on its way, and the control jumps back and then forward again.
+ * It lets go as soon as [actual] changes, or after [patienceMs] if the device never agrees, so a failed command still shows.
+ */
+@Stable
+class HeldValue internal constructor() { var value by mutableFloatStateOf(Float.NaN) }
+
+@Composable
+fun rememberHeld(actual: Any?, patienceMs: Long = 4_000): HeldValue {
+    val h = remember { HeldValue() }
+    LaunchedEffect(actual) { h.value = Float.NaN }
+    LaunchedEffect(h.value) { if (!h.value.isNaN()) { delay(patienceMs); h.value = Float.NaN } }
+    return h
+}
+
 /** A hand-sized dimmer: drag anywhere across it, or tap where you want it. Shows "off" as an empty pad. */
 @Composable
 fun LevelPad(
@@ -122,9 +140,10 @@ fun LevelPad(
 ) {
     val done by rememberUpdatedState(onDone)
     var drag by remember { mutableFloatStateOf(Float.NaN) }
-    val frac = if (!drag.isNaN()) drag else if (on) percent / 100f else 0f
+    val held = rememberHeld(percent to on)
+    val frac = when { !drag.isNaN() -> drag; !held.value.isNaN() -> held.value; on -> percent / 100f; else -> 0f }
     val shown = (frac * 100).roundToInt()
-    fun set(f: Float) = done((f * 100).roundToInt().coerceIn(min, 100))
+    fun set(f: Float) { val p = (f * 100).roundToInt().coerceIn(min, 100); held.value = p / 100f; done(p) }
     Box(
         modifier.fillMaxWidth().height(128.dp).clip(HearthShapeTile).background(HearthColors.Card2)
             .semantics(mergeDescendants = true) {
@@ -172,14 +191,15 @@ fun LevelBars(
 ) {
     val pick by rememberUpdatedState(onPick)
     var drag by remember { mutableIntStateOf(0) }
-    val shown = if (drag > 0) drag else if (on) level else 0
+    val held = rememberHeld(level to on)
+    val shown = when { drag > 0 -> drag; !held.value.isNaN() -> held.value.toInt(); on -> level; else -> 0 }
     Row(
         modifier.fillMaxWidth()
             .semantics(mergeDescendants = true) {
                 contentDescription = label
                 stateDescription = "$shown / $count"
                 progressBarRangeInfo = ProgressBarRangeInfo(shown.toFloat(), 0f..count.toFloat(), count - 1)
-                setProgress { v -> pick(v.roundToInt().coerceIn(1, count)); true }
+                setProgress { v -> val n = v.roundToInt().coerceIn(1, count); held.value = n.toFloat(); pick(n); true }
             }
             .pointerInput(count) {
                 fun at(x: Float) = (x / size.width * count).toInt().coerceIn(0, count - 1) + 1
@@ -190,7 +210,7 @@ fun LevelBars(
                     while (true) {
                         val e = awaitPointerEvent()
                         val c = e.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!c.pressed) { if (!c.isConsumed) { c.consume(); pick(drag) }; break }
+                        if (!c.pressed) { if (!c.isConsumed) { c.consume(); held.value = drag.toFloat(); pick(drag) }; break }
                         drag = at(c.position.x)
                         c.consume()
                     }
@@ -237,7 +257,8 @@ fun HSlider(
     val change by rememberUpdatedState(onChange)
     val done by rememberUpdatedState(onDone)
     var drag by remember { mutableFloatStateOf(Float.NaN) }
-    val shown = if (drag.isNaN()) value else drag
+    val held = rememberHeld(value)
+    val shown = when { !drag.isNaN() -> drag; !held.value.isNaN() -> held.value; else -> value }
     val span = range.endInclusive - range.start
     val frac = ((shown - range.start) / span).coerceIn(0f, 1f)
     Column(modifier.fillMaxWidth().graphicsLayer { alpha = if (enabled) 1f else 0.45f }) {
@@ -252,7 +273,7 @@ fun HSlider(
                     if (label != null) contentDescription = label
                     stateDescription = format(shown)
                     progressBarRangeInfo = ProgressBarRangeInfo(shown.coerceIn(range), range)
-                    if (enabled) setProgress { v -> val n = v.coerceIn(range); change(n); done(n); true }
+                    if (enabled) setProgress { v -> val n = v.coerceIn(range); held.value = n; change(n); done(n); true }
                 }
                 .then(
                     if (!enabled) Modifier else Modifier
@@ -260,14 +281,14 @@ fun HSlider(
                             fun at(x: Float) = range.start + ((x - 12.dp.toPx()) / (size.width - 24.dp.toPx())).coerceIn(0f, 1f) * span
                             detectHorizontalDragGestures(
                                 onDragStart = { drag = at(it.x); change(drag) },
-                                onDragEnd = { val v = drag; drag = Float.NaN; if (!v.isNaN()) done(v) },
+                                onDragEnd = { val v = drag; if (!v.isNaN()) { held.value = v; done(v) }; drag = Float.NaN },
                                 onDragCancel = { drag = Float.NaN },
                             ) { ch, _ -> drag = at(ch.position.x); change(drag) }
                         }
                         .pointerInput(range) {
                             detectTapGestures { o ->
                                 val v = range.start + ((o.x - 12.dp.toPx()) / (size.width - 24.dp.toPx())).coerceIn(0f, 1f) * span
-                                change(v); done(v)
+                                held.value = v; change(v); done(v)
                             }
                         },
                 ),

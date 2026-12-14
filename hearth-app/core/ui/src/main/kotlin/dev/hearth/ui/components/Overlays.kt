@@ -9,6 +9,18 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
@@ -144,6 +156,49 @@ fun BoxScope.Sheet(
     val reduce = LocalReduceMotion.current
     if (visible) BackHandler(onBack = onDismiss)
     Scrim(visible, onDismiss)
+    // Pull down to close: the sheet follows the finger; far enough or fast enough and it goes, otherwise it springs back.
+    // A sheet that refuses (unsaved changes ask first) simply springs back too.
+    val pull = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val stillVisible by rememberUpdatedState(visible)
+    val dismiss by rememberUpdatedState(onDismiss)
+    val density = LocalDensity.current
+    LaunchedEffect(visible) { if (visible) pull.snapTo(0f) }
+    fun release(velocity: Float) {
+        val far = with(density) { 120.dp.toPx() }
+        scope.launch {
+            if (pull.value > far || (velocity > 1400f && pull.value > 8f)) {
+                dismiss()
+                delay(60)
+                if (stillVisible) pull.animateTo(0f, Liquid.settle())
+            } else pull.animateTo(0f, Liquid.settle())
+        }
+    }
+    val nested = remember {
+        object : NestedScrollConnection {
+            // Pulling the sheet back up first takes back what it was pulled down, before the content scrolls.
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < 0f && pull.value > 0f) {
+                    val used = maxOf(available.y, -pull.value)
+                    scope.launch { pull.snapTo(pull.value + used) }
+                    return Offset(0f, used)
+                }
+                return Offset.Zero
+            }
+            // Once the content is at its top, a further pull moves the sheet.
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (available.y > 0f && source == NestedScrollSource.UserInput) {
+                    scope.launch { pull.snapTo(pull.value + available.y) }
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (pull.value > 0f) { release(available.y); return available }
+                return Velocity.Zero
+            }
+        }
+    }
     AnimatedVisibility(
         visible,
         modifier = Modifier.align(Alignment.BottomCenter),
@@ -152,6 +207,13 @@ fun BoxScope.Sheet(
     ) {
         Column(
             modifier.widthIn(max = maxWidth).fillMaxWidth()
+                .graphicsLayer { translationY = pull.value }
+                .nestedScroll(nested)
+                .draggable(
+                    rememberDraggableState { d -> scope.launch { pull.snapTo((pull.value + d).coerceAtLeast(0f)) } },
+                    Orientation.Vertical,
+                    onDragStopped = { v -> release(v) },
+                )
                 .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
                 .background(HearthColors.Sheet)
                 .border(1.dp, HearthColors.Border2, RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
