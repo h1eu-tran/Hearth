@@ -307,9 +307,9 @@ fun HSlider(
     }
 }
 
-/** A row of choices where exactly one is picked. Sizes to its labels; [fill] shares the full width instead. */
+/** A row of choices where exactly one is picked. Sizes to its labels; [fill] shares the full width instead. With [icon], only the icon shows and the label is read out. */
 @Composable
-fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier, fill: Boolean = false) {
+fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier, fill: Boolean = false, icon: ((T) -> String?)? = null) {
     // Each option reports where it sits; one glass drop slides between them.
     val spots = remember { mutableStateMapOf<Int, androidx.compose.ui.geometry.Rect>() }
     val at = options.indexOfFirst { it.first == selected }
@@ -326,7 +326,11 @@ fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> 
                         .pressable({ onSelect(key) }, shape = RoundedCornerShape(11.dp))
                         .padding(horizontal = if (fill) 4.dp else 12.dp),
                     contentAlignment = Alignment.Center,
-                ) { Text(text, style = HearthType.TileLabel.copy(color = tint), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                ) {
+                    val shown = icon?.invoke(key)
+                    if (shown != null) HIcon(shown, tint = tint, size = 19.dp, contentDescription = text)
+                    else Text(text, style = HearthType.TileLabel.copy(color = tint), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }

@@ -385,7 +385,11 @@ private fun CommandEditor(d: Device, s: DeviceState?, cmd: DeviceCommand, set: (
         if (d.type == DeviceType.FAN || d.type == DeviceType.PURIFIER) Chip(tr("Đặt tốc độ", "Set speed"), cmd is DeviceCommand.Speed, { set(s?.speedLevels?.let { FanLevels.speed((it + 1) / 2, it) } ?: DeviceCommand.Speed(50)) })
         if (d.type == DeviceType.CLIMATE) Chip(tr("Đặt nhiệt độ", "Set temperature"), cmd is DeviceCommand.Temperature, { set(DeviceCommand.Temperature(26.0)) })
         if (light) s?.effects.orEmpty().forEach { e -> Chip(e, cmd == DeviceCommand.Effect(e), { set(DeviceCommand.Effect(e)) }, icon = "sparkles") }
-        s?.modes.orEmpty().forEach { m -> Chip(DeviceWords.mode(m, lang), cmd == DeviceCommand.Mode(m), { set(DeviceCommand.Mode(m)) }) }
+        val ac = d.type == DeviceType.CLIMATE
+        s?.modes.orEmpty().forEach { m -> Chip(if (ac) DeviceWords.ac(m) else DeviceWords.mode(m, lang), cmd == DeviceCommand.Mode(m), { set(DeviceCommand.Mode(m)) }, icon = if (ac) DeviceWords.acIcon(m) else null) }
+        s?.presets.orEmpty().forEach { m -> Chip("Preset ${DeviceWords.ac(m)}", cmd == DeviceCommand.Preset(m), { set(DeviceCommand.Preset(m)) }, icon = DeviceWords.acIcon(m)) }
+        s?.fanModes.orEmpty().forEach { m -> Chip("Fan ${DeviceWords.ac(m)}", cmd == DeviceCommand.FanMode(m), { set(DeviceCommand.FanMode(m)) }, icon = "wind") }
+        d.timers.forEach { b -> Chip(b.label, cmd == DeviceCommand.Press(b.label), { set(DeviceCommand.Press(b.label)) }, icon = "timer") }
         if (s?.oscillating != null) listOf(true, false).forEach { on -> Chip(if (on) tr("Bật đảo gió", "Swing on") else tr("Tắt đảo gió", "Swing off"), cmd == DeviceCommand.Oscillate(on), { set(DeviceCommand.Oscillate(on)) }) }
         s?.controls.orEmpty().forEach { c ->
             val light = c.kind == ControlKind.LIGHT

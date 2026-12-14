@@ -159,6 +159,8 @@ class ScreensTest {
     @Test fun fanPanel() = panel("device_fan", "bedroom_fan")
     @Test fun remotePanel() = panel("device_ac", "bedroom_ac")
     @Test fun climatePanel() = panel("device_climate", "living_ac")
+    @Test fun climateSettings() = panel("device_climate_settings", "living_ac", "Cài đặt máy")
+    @Test fun homeClimate() = shot("home_climate", graph = { g -> runBlocking { g.config.update { c -> c.copy(devices = c.devices.map { it.copy(favourite = it.id in setOf("living_ac", "bedroom_fan", "desk_lamp")) }) }; g.home.send("living_ac", dev.hearth.model.DeviceCommand.Power(true)) } }) { open(Section.HOME, 0) }
     @Test fun wallSwitchPanel() = panel("device_switch", "middle_light")
 
     /** A new tablet has no rooms, scenes or buttons yet. */

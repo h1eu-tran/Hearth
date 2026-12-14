@@ -126,7 +126,7 @@ class ViStepLabeler(private val cfg: () -> HearthConfig) : StepLabeler {
             dev.hearth.model.PcPowerAction.LOCK -> "Khóa PC"
             dev.hearth.model.PcPowerAction.SCREEN_OFF -> "Tắt màn hình PC"
         }
-        is Step.DeviceSet -> "${cfg().device(step.deviceId)?.name ?: step.deviceId}: ${describe(step.command)}"
+        is Step.DeviceSet -> "${cfg().device(step.deviceId)?.name ?: step.deviceId}: ${describe(step.command, cfg().device(step.deviceId)?.type == dev.hearth.model.DeviceType.CLIMATE)}"
         is Step.OpenOnPc -> "Mở ${cfg().launch.firstOrNull { it.id == step.launchId }?.name ?: step.launchId}"
         is Step.OpenApp -> "Mở ${step.name}"
         is Step.CloseApp -> "Đóng ${step.name}"
@@ -136,7 +136,7 @@ class ViStepLabeler(private val cfg: () -> HearthConfig) : StepLabeler {
         is Step.TabletBrightness -> "Độ sáng tablet ${step.percent}%"
     }
 
-    private fun describe(c: DeviceCommand) = when (c) {
+    private fun describe(c: DeviceCommand, ac: Boolean) = when (c) {
         is DeviceCommand.Power -> if (c.on) "bật" else "tắt"
         DeviceCommand.Toggle -> "đảo trạng thái"
         is DeviceCommand.Brightness -> "sáng ${c.percent}%"
@@ -144,7 +144,9 @@ class ViStepLabeler(private val cfg: () -> HearthConfig) : StepLabeler {
         is DeviceCommand.Color -> "đổi màu"
         is DeviceCommand.Effect -> "hiệu ứng ${c.name}"
         is DeviceCommand.Speed -> c.level?.let { "tốc độ số $it" } ?: "tốc độ ${c.percent}%"
-        is DeviceCommand.Mode -> "chế độ ${dev.hearth.domain.DeviceWords.mode(c.name, dev.hearth.model.Language.VI).lowercase()}"
+        is DeviceCommand.Mode -> if (ac) dev.hearth.domain.DeviceWords.ac(c.name) else "chế độ ${dev.hearth.domain.DeviceWords.mode(c.name, dev.hearth.model.Language.VI).lowercase()}"
+        is DeviceCommand.Preset -> "preset ${dev.hearth.domain.DeviceWords.ac(c.name)}"
+        is DeviceCommand.FanMode -> "quạt ${dev.hearth.domain.DeviceWords.ac(c.name)}"
         is DeviceCommand.Temperature -> "${c.celsius}°C"
         is DeviceCommand.Press -> c.buttonLabel
         is DeviceCommand.Oscillate -> if (c.on) "bật đảo gió" else "tắt đảo gió"

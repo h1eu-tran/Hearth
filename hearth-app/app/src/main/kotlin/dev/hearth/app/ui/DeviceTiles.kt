@@ -98,6 +98,7 @@ internal fun RichTile(d: Device, modifier: Modifier = Modifier) {
                     when {
                         !s.available -> tr("Không phản hồi", "Unavailable")
                         !on -> tr("Đang tắt", "Off")
+                        d.type == DeviceType.CLIMATE -> listOfNotNull(s.mode, s.preset?.takeIf { it != "none" }).joinToString(", ") { DeviceWords.ac(it) }
                         else -> s.mode?.let { DeviceWords.mode(it, lang) } ?: tr("Đang bật", "On")
                     },
                     style = HearthType.Small, maxLines = 1,
@@ -118,7 +119,8 @@ internal fun RichTile(d: Device, modifier: Modifier = Modifier) {
         }
         Spacer(Modifier.weight(1f))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (s.modes.isNotEmpty()) ModeBar(s, ::send, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
+            if (d.type == DeviceType.CLIMATE && s.modes.isNotEmpty()) Segmented(s.modes.map { it to DeviceWords.ac(it) }, if (s.on) s.mode.orEmpty() else "", { send(DeviceCommand.Mode(it)) }, Modifier.weight(1f), fill = true, icon = { DeviceWords.acIcon(it) })
+            else if (s.modes.isNotEmpty()) ModeBar(s, ::send, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
             if (d.type == DeviceType.FAN) {
                 s.oscillating?.let { sw -> RoundToggle("move-horizontal", sw, tr("Đảo gió", "Swing"), HearthColors.Sky, s.available) { send(DeviceCommand.Oscillate(it)) } }
                 s.controls.firstOrNull { it.kind == ControlKind.LIGHT }?.let { c ->

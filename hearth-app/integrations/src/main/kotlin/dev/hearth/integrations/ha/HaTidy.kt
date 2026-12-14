@@ -23,7 +23,7 @@ object HaTidy {
     private val Device.entity get() = (source as? DeviceSource.Ha)?.entityId
 
     fun tidy(cfg: HearthConfig, reg: HaRegistry, states: Map<String, HaState>): HearthConfig =
-        if (reg.entities.isEmpty()) cfg else names(channels(parts(cfg, reg, states), reg, states), reg, states)
+        if (reg.entities.isEmpty()) cfg else names(channels(remotes(parts(cfg, reg, states), states), reg, states), reg, states)
 
     /** A fan's lamp or a purifier's ion switch goes into the fan's or purifier's own tile. */
     private fun parts(cfg: HearthConfig, reg: HaRegistry, states: Map<String, HaState>): HearthConfig {
@@ -54,6 +54,35 @@ object HaTidy {
         "sensor" -> HaDetails.readings(listOf(s), reg).isNotEmpty()
         else -> false
     }
+
+    /** An AC that has its own entity takes over the infrared remote in the same room, for the timers only the remote has. */
+    private fun remotes(cfg: HearthConfig, states: Map<String, HaState>): HearthConfig {
+        var out = cfg
+        for ((_, list) in cfg.devices.groupBy { it.roomId }) {
+            // With two ACs in a room nobody can say which one the remote is for.
+            val ac = list.singleOrNull { it.type == DeviceType.CLIMATE } ?: continue
+            val remote = list.singleOrNull { HaImport.isAcRemote(it, states) } ?: continue
+            if (ac.buttons.isNotEmpty() || cfg.watches(remote.id) || states[ac.entity] == null) continue
+            val features = states[ac.entity]?.int("supported_features") ?: 0
+            fun List<Step>.moved() = map { s ->
+                if (s !is Step.DeviceSet || s.deviceId != remote.id) return@map s
+                val label = (s.command as? DeviceCommand.Press)?.buttonLabel
+                // The AC's own on and off, so the tile shows it. One that can't do that keeps the remote's button.
+                s.copy(deviceId = ac.id, command = when {
+                    label == Device.ON && features and TURN_ON != 0 -> DeviceCommand.Power(true)
+                    label == Device.OFF && features and TURN_OFF != 0 -> DeviceCommand.Power(false)
+                    else -> s.command
+                })
+            }
+            out = out.eachSteps { it.moved() }.let { c ->
+                c.copy(devices = c.devices.filter { it.id != remote.id }.map { if (it.id == ac.id) it.copy(buttons = remote.buttons, favourite = it.favourite || remote.favourite) else it })
+            }
+        }
+        return out
+    }
+
+    private const val TURN_OFF = 128
+    private const val TURN_ON = 256
 
     /** The lamps of one wall switch become one tile, with a switch for each. */
     private fun channels(cfg: HearthConfig, reg: HaRegistry, states: Map<String, HaState>): HearthConfig {
@@ -127,9 +156,11 @@ object HaTidy {
             val t = to[set?.deviceId]
             if (set == null || on == null || t == null) s else set.copy(deviceId = t.first, command = DeviceCommand.Control(t.second.entityId, if (on) "on" else "off", t.second.label))
         }
-        return copy(
-            scenes = scenes.map { it.copy(steps = it.steps.moved()) },
-            automations = automations.map { a -> (a.action as? AutomationAction.RunSteps)?.let { a.copy(action = it.copy(steps = it.steps.moved())) } ?: a },
-        )
+        return eachSteps { it.moved() }
     }
+
+    private fun HearthConfig.eachSteps(change: (List<Step>) -> List<Step>) = copy(
+        scenes = scenes.map { it.copy(steps = change(it.steps)) },
+        automations = automations.map { a -> (a.action as? AutomationAction.RunSteps)?.let { a.copy(action = it.copy(steps = change(it.steps))) } ?: a },
+    )
 }

@@ -22,6 +22,7 @@ import dev.hearth.model.DeviceType
 import dev.hearth.model.HearthConfig
 import dev.hearth.model.ReconnectPolicy
 import dev.hearth.model.Scene
+import dev.hearth.model.SceneButton
 import dev.hearth.model.Step
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -112,6 +113,51 @@ class HaTidyTest {
             listOf("desk" to (ch(3) to "on"), "desk" to (ch(1) to "off"), "fan" to (lamp to "off")),
             c.scenes.single().steps.map { s -> (s as Step.DeviceSet).let { d -> d.deviceId to (d.command as DeviceCommand.Control).let { it.entityId to it.value } } },
         )
+    }
+
+    private val ac = "climate.may_lanh"
+    private val acStates = states + listOf(
+        st(ac, "Máy lạnh", "cool", "hvac_modes" to listOf("off", "auto", "cool"), "fan_modes" to listOf("low", "high"), "preset_modes" to listOf("none", "eco")).let {
+            it.copy(attributes = JsonObject(it.attributes + mapOf("supported_features" to JsonPrimitive(409), "preset_mode" to JsonPrimitive("eco"), "fan_mode" to JsonPrimitive("low"))))
+        },
+        st("select.may_lanh_fan", "Máy lạnh Fan speed", "low", "options" to listOf("low", "high")), st("number.may_lanh_cool", "Máy lạnh Cool", "27.0"),
+        st("scene.ac_on", "AC On", "unknown"), st("scene.ac_off", "AC Off", "unknown"), st("scene.ac_1", "AC 1 hour timer", "unknown"),
+    ).associateBy { it.entity_id }
+    private val acRegistry = registry.copy(
+        entities = registry.entities + listOf(ent(ac, "ac", null), ent("select.may_lanh_fan", "ac", "Fan speed"), ent("number.may_lanh_cool", "ac", "Cool", "config")).associateBy { it.entityId },
+        devices = registry.devices + ("ac" to HaRegDevice("ac", "Máy lạnh", "b", "IR Air Conditioning")),
+    )
+    private val remote = Device("remote", "Điều hòa", "r", DeviceType.SCENE_BUTTON, DeviceSource.Ha("scene.ac_on"), favourite = true, buttons = listOf(SceneButton("Bật", "scene.ac_on"), SceneButton("Tắt", "scene.ac_off"), SceneButton("Hẹn 1 giờ", "scene.ac_1")))
+    private val cool = Device("ac", "Máy lạnh", "r", DeviceType.CLIMATE, DeviceSource.Ha(ac))
+
+    /** The remote's timers move into the AC, and scenes that pressed its buttons still do the same. */
+    @Test
+    fun an_ac_takes_over_its_remote() {
+        fun press(l: String) = Step.DeviceSet("remote", DeviceCommand.Press(l))
+        val before = HearthConfig(devices = listOf(remote, cool), scenes = listOf(Scene("s", "S", steps = listOf(press("Tắt"), press("Hẹn 1 giờ")))))
+        val c = HaTidy.tidy(before, acRegistry, acStates)
+        assertEquals(listOf("ac"), c.devices.map { it.id })
+        assertEquals(listOf("Hẹn 1 giờ"), c.device("ac")!!.timers.map { it.label })
+        assertTrue(c.device("ac")!!.favourite)
+        assertEquals(listOf(Step.DeviceSet("ac", DeviceCommand.Power(false)), Step.DeviceSet("ac", DeviceCommand.Press("Hẹn 1 giờ"))), c.scenes.single().steps)
+        assertEquals(c, HaTidy.tidy(c, acRegistry, acStates))
+        assertTrue("the remote isn't offered again", HaImport.candidates(acStates.values.toList(), c.devices, acRegistry).none { it.type == DeviceType.SCENE_BUTTON })
+        val two = before.copy(devices = before.devices + cool.copy(id = "ac2"))
+        assertEquals("two ACs: nobody knows whose remote it is", 3, HaTidy.tidy(two, acRegistry, acStates).devices.size)
+    }
+
+    @Test
+    fun an_ac_shows_its_presets_once() {
+        val d = cool.copy(buttons = remote.buttons)
+        val repo = HaHomeRepository(kotlinx.coroutines.test.TestScope(), HaClient(HttpClient(MockEngine { respond("") }), { "http://x" }, { "t" }), InMemoryConfigRepository(HearthConfig(devices = listOf(d))), InMemorySecretVault(), { dev.hearth.integrations.Backoff(ReconnectPolicy.GENTLE) })
+        repo.load(acStates.values.toList(), acRegistry)
+        val s = repo.devices.value.getValue("ac")
+        assertEquals("eco" to listOf("none", "eco"), s.preset to s.presets)
+        assertEquals("low" to listOf("low", "high"), s.fanMode to s.fanModes)
+        assertEquals("the fan speed isn't listed twice", listOf("number.may_lanh_cool"), s.controls.map { it.entityId })
+        assertEquals("climate.set_preset_mode", repo.serviceFor(d, "climate", ac, DeviceCommand.Preset("sleep")).first)
+        assertEquals("climate.set_fan_mode", repo.serviceFor(d, "climate", ac, DeviceCommand.FanMode("high")).first)
+        assertTrue("scene.ac_1" in repo.serviceFor(d, "climate", ac, DeviceCommand.Press("Hẹn 1 giờ")).second.toString())
     }
 
     /** What can't be said about a part of a tile keeps a tile of its own. */

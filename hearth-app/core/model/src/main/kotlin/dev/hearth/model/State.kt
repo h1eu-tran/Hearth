@@ -64,6 +64,8 @@ data class PcState(
     val isOn get() = power == PcPower.ON
 }
 
+data class Pressed(val label: String, val atMs: Long)
+
 data class DeviceState(
     val id: String,
     val available: Boolean = true,
@@ -84,6 +86,13 @@ data class DeviceState(
     val oscillating: Boolean? = null,
     val mode: String? = null,
     val modes: List<String> = emptyList(),
+    /** An AC's presets (Eco, Sleep) and fan speeds, by the names Home Assistant uses. Both come on top of [mode]. */
+    val preset: String? = null,
+    val presets: List<String> = emptyList(),
+    val fanMode: String? = null,
+    val fanModes: List<String> = emptyList(),
+    /** The last button sent from an AC's old remote, such as a timer. The AC itself never reports it. */
+    val lastPress: Pressed? = null,
     val targetTempC: Double? = null,
     val currentTempC: Double? = null,
     val humidity: Int? = null,

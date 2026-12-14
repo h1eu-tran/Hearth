@@ -32,6 +32,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import dev.hearth.domain.DeviceWords
+import java.time.Instant
+import java.time.ZoneId
 import dev.hearth.model.ControlKind
 import dev.hearth.model.ReadingKind
 import dev.hearth.model.Device
@@ -229,7 +231,7 @@ fun ColumnScope.DevicePanel(d: Device, onClose: (() -> Unit)?) {
         }
         d.type == DeviceType.LIGHT || d.type == DeviceType.STRIP -> LightControls(d, s, ::send)
         (d.type == DeviceType.FAN || d.type == DeviceType.PURIFIER) && s != null -> FanControls(d, s, ::send)
-        d.type == DeviceType.CLIMATE -> ClimateControls(s, ::send)
+        d.type == DeviceType.CLIMATE -> ClimateControls(d, s, ::send)
         d.type == DeviceType.SCENE_BUTTON -> IrButtons(d, s, ::send)
         d.type == DeviceType.CAMERA -> CameraView(d, s)
         else -> Row(horizontalArrangement = Arrangement.spacedBy(36.dp)) {
@@ -389,7 +391,7 @@ private fun ExtraControls(s: DeviceState, send: (DeviceCommand) -> Unit) {
         LaunchedEffect(v, now) { if (v != now) { delay(5_000); v = now } }
         fun snap(x: Float): Double = (c.min + Math.round((x - c.min) / c.step) * c.step).coerceIn(c.min, c.max)
         Spacer(Modifier.height(14.dp))
-        HSlider(v, { v = it }, label = DeviceWords.control(c.name, lang), icon = DeviceWords.controlIcon(c.name), color = HearthColors.Sky, range = c.min.toFloat()..c.max.toFloat(), enabled = c.available,
+        HSlider(v, { v = it }, label = DeviceWords.control(c.name, lang), icon = DeviceWords.acIcon(c.name) ?: DeviceWords.controlIcon(c.name), color = HearthColors.Sky, range = c.min.toFloat()..c.max.toFloat(), enabled = c.available,
             format = { num(snap(it), lang) + (c.unit?.let { u -> " $u" } ?: " / ${num(c.max, lang)}") }, onDone = { x -> send(DeviceCommand.Control(c.entityId, snap(x).let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() }, c.name)) })
     }
 }
@@ -506,25 +508,73 @@ private fun ModeChips(s: DeviceState?, send: (DeviceCommand) -> Unit) {
 }
 
 @Composable
-private fun ClimateControls(s: DeviceState?, send: (DeviceCommand) -> Unit) {
+private fun ClimateControls(d: Device, s: DeviceState?, send: (DeviceCommand) -> Unit) {
+    // What is set once and then left alone gets a page of its own, as on a purifier.
+    var more by remember(d.id) { mutableStateOf(false) }
+    val extra = s != null && s.controls.isNotEmpty()
+    if (extra) {
+        Segmented(listOf(false to tr("Điều khiển", "Controls"), true to tr("Cài đặt máy", "Settings")), more, { more = it }, Modifier.fillMaxWidth(), fill = true)
+        Spacer(Modifier.height(22.dp))
+    }
+    if (extra && more) {
+        val (temps, rest) = s!!.controls.partition { it.kind == ControlKind.NUMBER && DeviceWords.isAcMode(it.name) }
+        if (temps.isNotEmpty()) {
+            Text(tr("Nhiệt độ mặc định của từng mode", "Default temperature for each mode"), style = HearthType.Label)
+            ExtraControls(s.copy(controls = temps), send)
+        }
+        if (rest.isNotEmpty()) { Spacer(Modifier.height(18.dp)); ExtraControls(s.copy(controls = rest), send) }
+        return
+    }
     val target = s?.targetTempC ?: 26.0
     Row(Modifier.fillMaxWidth().clip(HearthShapeTile).background(HearthColors.Card2).padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButtonH("minus", { send(DeviceCommand.Temperature((target - 1).coerceAtLeast(16.0))) }, size = 60.dp, contentDescription = tr("Giảm 1 độ", "1 degree cooler"))
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("${num(target, LocalLang.current)}°", style = HearthType.Hero.copy(fontSize = HearthType.Hero.fontSize * 1.3f, lineHeight = HearthType.Hero.lineHeight * 1.3f))
-            Text(if (s?.on == true) tr("Đang làm mát tới", "Cooling to") else tr("Sẽ đặt khi bật", "Set when it turns on"), style = HearthType.Small)
+            Text(when {
+                s?.on != true -> tr("Sẽ đặt khi bật", "Set when it turns on")
+                s.mode == "cool" -> tr("Đang làm mát tới", "Cooling to")
+                s.mode == "heat" -> tr("Đang sưởi tới", "Heating to")
+                else -> tr("Nhiệt độ đặt", "Set to")
+            }, style = HearthType.Small)
+            val lang = LocalLang.current
+            val room = listOfNotNull(s?.currentTempC?.let { tr("phòng ${num(it, lang)}°", "room ${num(it, lang)}°") }, s?.humidity?.let { tr("độ ẩm $it%", "humidity $it%") })
+            if (room.isNotEmpty()) { Spacer(Modifier.height(4.dp)); Text(room.joinToString(", ").replaceFirstChar { it.uppercase() }, style = HearthType.Small) }
         }
         IconButtonH("plus", { send(DeviceCommand.Temperature((target + 1).coerceAtMost(30.0))) }, size = 60.dp, contentDescription = tr("Tăng 1 độ", "1 degree warmer"))
     }
-    Spacer(Modifier.height(18.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-        s?.currentTempC?.let { Stat("${num(it, LocalLang.current)}°", tr("Trong phòng", "In the room")) }
-        s?.humidity?.let { Stat("$it", tr("Độ ẩm", "Humidity"), unit = "%") }
+    Spacer(Modifier.height(4.dp))
+    if (s != null) {
+        AcChips("Mode", s.modes, s.mode.takeIf { s.on }) { send(DeviceCommand.Mode(it)) }
+        AcChips("Preset", s.presets, s.preset) { send(DeviceCommand.Preset(it)) }
+        if (s.fanModes.isNotEmpty()) {
+            Group("Fan speed")
+            if (s.fanModes.size <= 5) Segmented(s.fanModes.map { it to DeviceWords.ac(it) }, s.fanMode.orEmpty(), { send(DeviceCommand.FanMode(it)) }, Modifier.fillMaxWidth(), fill = true)
+            else AcChips(null, s.fanModes, s.fanMode) { send(DeviceCommand.FanMode(it)) }
+        }
     }
-    ModeChips(s, send)
-    if (s != null && s.controls.isNotEmpty()) {
-        Spacer(Modifier.height(18.dp))
-        ExtraControls(s, send)
+    if (d.timers.isNotEmpty()) {
+        Group(tr("Hẹn giờ", "Timer"))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            d.timers.forEach { b -> Chip(b.label.removePrefix("Hẹn ").replaceFirstChar { it.uppercase() }, false, { send(DeviceCommand.Press(b.label)) }, icon = if (b.label.startsWith("Hủy")) "x" else "timer") }
+        }
+        Spacer(Modifier.height(8.dp))
+        // The remote's timers go one way: nothing says how long is left, so only what was sent is shown.
+        val last = s?.lastPress
+        Text(
+            if (last == null) tr("Gửi qua remote hồng ngoại, máy không báo lại còn bao lâu.", "Sent by infrared. The AC doesn't report the time left.")
+            else Instant.ofEpochMilli(last.atMs).atZone(ZoneId.systemDefault()).let { tr("Đã gửi “${last.label}” lúc %02d:%02d.", "Sent “${last.label}” at %02d:%02d.").format(it.hour, it.minute) },
+            style = HearthType.Tiny,
+        )
+    }
+}
+
+/** The modes or presets of an AC, each with its icon. */
+@Composable
+private fun AcChips(title: String?, names: List<String>, now: String?, onPick: (String) -> Unit) {
+    if (names.isEmpty()) return
+    if (title != null) Group(title)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        names.forEach { m -> Chip(DeviceWords.ac(m), now == m, { onPick(m) }, icon = DeviceWords.acIcon(m)) }
     }
 }
 

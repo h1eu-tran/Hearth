@@ -38,6 +38,7 @@ import dev.hearth.model.MediaState
 import dev.hearth.model.MonitorStatus
 import dev.hearth.model.NetState
 import dev.hearth.model.PcApp
+import dev.hearth.model.Pressed
 import dev.hearth.model.PcPower
 import dev.hearth.model.PcState
 import dev.hearth.model.PcStats
@@ -282,7 +283,9 @@ class FakeHomeRepository(config: () -> HearthConfig) : HomeRepository {
                     DeviceControl("switch.vb4_child_lock", "Physical Control Locked Child lock", ControlKind.SWITCH, "off"),
                     DeviceControl("select.vb4_unit", "Temperature Display Unit", ControlKind.SELECT, "Celsius", options = listOf("Celsius", "Fahrenheit")),
                 ))
-            DeviceType.CLIMATE -> DeviceState(d.id, on = false, targetTempC = 26.0, currentTempC = 29.5, mode = "cool", modes = listOf("cool", "dry", "fan_only"))
+            DeviceType.CLIMATE -> DeviceState(d.id, on = false, targetTempC = 26.0, currentTempC = 29.5, humidity = 58, mode = "cool", modes = listOf("auto", "cool", "heat", "dry", "fan_only"),
+                preset = "eco", presets = listOf("none", "home", "sleep", "eco", "comfort", "away"), fanMode = "medium", fanModes = listOf("auto", "low", "medium", "high"),
+                controls = listOf("Auto", "Cool").map { DeviceControl("number.living_ac_${it.lowercase()}", it, ControlKind.NUMBER, "27", min = 16.0, max = 30.0, unit = "°C") })
             DeviceType.CAMERA -> DeviceState(d.id, available = d.id != "garage_cam", on = true, lastChangedMs = System.currentTimeMillis() - 4 * 60_000)
             DeviceType.SENSOR -> DeviceState(d.id, currentTempC = 27.4, humidity = 61)
             DeviceType.SCENE_BUTTON -> DeviceState(d.id, on = false, mode = null)
@@ -303,8 +306,10 @@ class FakeHomeRepository(config: () -> HearthConfig) : HomeRepository {
             is DeviceCommand.Effect -> cur.copy(on = true, effect = command.name)
             is DeviceCommand.Speed -> cur.copy(on = command.percent > 0, speed = command.percent)
             is DeviceCommand.Mode -> cur.copy(on = true, mode = command.name)
+            is DeviceCommand.Preset -> cur.copy(preset = command.name)
+            is DeviceCommand.FanMode -> cur.copy(fanMode = command.name)
             is DeviceCommand.Temperature -> cur.copy(on = true, targetTempC = command.celsius)
-            is DeviceCommand.Press -> cur.copy(on = !command.buttonLabel.contains("Tắt", true) && !command.buttonLabel.contains("off", true), mode = command.buttonLabel)
+            is DeviceCommand.Press -> if (cur.modes.isNotEmpty()) cur.copy(lastPress = Pressed(command.buttonLabel, System.currentTimeMillis())) else cur.copy(on = !command.buttonLabel.contains("Tắt", true) && !command.buttonLabel.contains("off", true), mode = command.buttonLabel)
             is DeviceCommand.Oscillate -> cur.copy(oscillating = command.on)
             is DeviceCommand.Control -> cur.withControl(command.entityId, command.value)
         }.let { if (it.powerW != null) it.copy(powerW = if (it.on) 14.0 + Random.nextInt(4) else 0.0) else it }

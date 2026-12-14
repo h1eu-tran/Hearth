@@ -279,6 +279,8 @@ class DefaultStepLabeler(private val cfg: () -> HearthConfig) : StepLabeler {
             is dev.hearth.model.DeviceCommand.Effect -> c.name
             is dev.hearth.model.DeviceCommand.Speed -> c.level?.let { "speed $it" } ?: "speed ${c.percent}%"
             is dev.hearth.model.DeviceCommand.Mode -> c.name
+            is dev.hearth.model.DeviceCommand.Preset -> "preset ${DeviceWords.ac(c.name)}"
+            is dev.hearth.model.DeviceCommand.FanMode -> "fan ${DeviceWords.ac(c.name)}"
             is dev.hearth.model.DeviceCommand.Temperature -> "${c.celsius}°"
             is dev.hearth.model.DeviceCommand.Press -> c.buttonLabel
             is dev.hearth.model.DeviceCommand.Oscillate -> if (c.on) "swing on" else "swing off"

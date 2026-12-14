@@ -13,6 +13,7 @@ import dev.hearth.model.DeviceState
 import dev.hearth.model.DeviceType
 import dev.hearth.model.FanLevels
 import dev.hearth.model.Link
+import dev.hearth.model.Pressed
 import dev.hearth.model.ReadingKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -51,7 +52,7 @@ class HaHomeRepository(
     private val raw = ConcurrentHashMap<String, HaState>()
     @Volatile private var registry = HaRegistry()
     /** The last infrared command sent to each remote. The machine never answers, so this is all there is to show. */
-    private val lastPress = ConcurrentHashMap<String, String>()
+    private val lastPress = ConcurrentHashMap<String, Pressed>()
     /** Entities the tiles read. A change to any other one doesn't redraw anything. */
     @Volatile private var watched: Set<String> = emptySet()
     private val looked = mutableSetOf<String>()
@@ -139,13 +140,17 @@ class HaHomeRepository(
         val readings = HaDetails.readings(near, registry)
         fun num(k: ReadingKind) = readings.firstOrNull { it.kind == k }?.number
         return s.copy(
-            readings = readings, controls = HaDetails.controls(near, registry),
+            readings = readings, controls = HaDetails.controls(near, registry).filter { !repeats(it, s) },
             pm25 = s.pm25 ?: num(ReadingKind.PM25)?.roundToInt(),
             humidity = s.humidity ?: num(ReadingKind.HUMIDITY)?.roundToInt(),
             currentTempC = s.currentTempC ?: num(ReadingKind.TEMPERATURE),
             powerW = s.powerW ?: num(ReadingKind.POWER),
         )
     }
+
+    /** Some ACs file their mode and fan speed a second time, as choices beside the AC. */
+    private fun repeats(c: DeviceControl, s: DeviceState) = c.kind == ControlKind.SELECT && c.options.isNotEmpty() &&
+        listOf(s.modes, s.fanModes, s.presets).any { l -> l.isNotEmpty() && (c.options - "off").toSet() == (l - "off").toSet() }
 
     /** A wall switch with several lamps: on while any lamp is. */
     private fun lamps(d: Device): DeviceState {
@@ -188,6 +193,7 @@ class HaHomeRepository(
                 on = s.state != "off" && available,
                 targetTempC = s.double("temperature"), currentTempC = s.double("current_temperature"),
                 humidity = s.int("current_humidity"), mode = s.state, modes = s.list("hvac_modes").filter { it != "off" },
+                preset = s.string("preset_mode"), presets = s.list("preset_modes"), fanMode = s.string("fan_mode"), fanModes = s.list("fan_modes"), lastPress = lastPress[d.id],
             )
             DeviceType.PLUG -> base.copy(powerW = s.double("current_power_w") ?: look(powerEntity(s.entity_id))?.state?.toDoubleOrNull())
             DeviceType.SENSOR -> base.copy(mode = s.state.takeUnless { it == "unknown" || it == "unavailable" }?.let { v -> when (v) { "on" -> "Có"; "off" -> "Không"; else -> listOfNotNull(v, s.string("unit_of_measurement")).joinToString(" ") } }, currentTempC = s.state.toDoubleOrNull()?.takeIf { s.string("device_class") == "temperature" || s.string("unit_of_measurement") == "°C" }, humidity = look(humidityEntity(s.entity_id))?.state?.toDoubleOrNull()?.toInt())
@@ -196,7 +202,7 @@ class HaHomeRepository(
                 base.copy(on = available, personDetected = person?.state == "on",
                     lastChangedMs = person?.last_changed?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() } ?: changed)
             }
-            DeviceType.SCENE_BUTTON -> base.copy(on = false, mode = lastPress[d.id])
+            DeviceType.SCENE_BUTTON -> base.copy(on = false, mode = lastPress[d.id]?.label)
         }
     }
 
@@ -214,7 +220,7 @@ class HaHomeRepository(
         val shown = if (command == DeviceCommand.Toggle) DeviceCommand.Power(_devices.value[deviceId]?.on != true) else command
         val (service, data) = serviceFor(d, domain, entity, if (d.channels.isEmpty()) command else shown)
         client.callService(service.substringBefore('.'), service.substringAfter('.'), data)
-        if (command is DeviceCommand.Press) lastPress[deviceId] = command.buttonLabel
+        if (command is DeviceCommand.Press) lastPress[deviceId] = Pressed(command.buttonLabel, System.currentTimeMillis())
         optimistic(deviceId, shown)
     }
 
@@ -231,7 +237,10 @@ class HaHomeRepository(
             is DeviceCommand.Speed -> s.copy(on = c.percent > 0, speed = c.percent)
             is DeviceCommand.Mode -> s.copy(on = true, mode = c.name)
             is DeviceCommand.Temperature -> s.copy(targetTempC = c.celsius)
-            is DeviceCommand.Press -> s.copy(mode = c.buttonLabel)
+            is DeviceCommand.Preset -> s.copy(preset = c.name)
+            is DeviceCommand.FanMode -> s.copy(fanMode = c.name)
+            // A remote only knows what it sent last. An AC has a real mode, and a timer doesn't change it.
+            is DeviceCommand.Press -> if (s.modes.isEmpty()) s.copy(mode = c.buttonLabel) else s.copy(lastPress = lastPress[id])
             is DeviceCommand.Oscillate -> s.copy(oscillating = c.on)
             is DeviceCommand.Control -> s.withControl(c.entityId, c.value)
         }
@@ -266,6 +275,8 @@ class HaHomeRepository(
             is DeviceCommand.Effect -> "light.turn_on" to with("effect" to c.name)
             is DeviceCommand.Speed -> if (c.percent <= 0) "fan.turn_off" to id else "fan.set_percentage" to with("percentage" to c.percent)
             is DeviceCommand.Mode -> if (domain == "climate") "climate.set_hvac_mode" to with("hvac_mode" to c.name) else "fan.set_preset_mode" to with("preset_mode" to c.name)
+            is DeviceCommand.Preset -> "climate.set_preset_mode" to with("preset_mode" to c.name)
+            is DeviceCommand.FanMode -> "climate.set_fan_mode" to with("fan_mode" to c.name)
             is DeviceCommand.Oscillate -> "fan.oscillate" to buildJsonObject { put("entity_id", entity); put("oscillating", c.on) }
             is DeviceCommand.Control -> {
                 val dom = c.entityId.substringBefore('.')

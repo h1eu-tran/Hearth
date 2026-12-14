@@ -77,13 +77,21 @@ data class Device(
     val type: DeviceType,
     val source: DeviceSource = DeviceSource.Demo,
     val favourite: Boolean = false,
-    /** For SCENE_BUTTON devices, the label of each button (for example an IR AC: "Cool 24", "Off"). */
+    /** For SCENE_BUTTON devices, the label of each button (for example an IR AC: "Cool 24", "Off"). An AC keeps those of its old remote here, for the timers. */
     val buttons: List<SceneButton> = emptyList(),
     /** How many speeds the fan really has, when Home Assistant doesn't say or gets it wrong. */
     val speedLevels: Int? = null,
     /** A wall switch with several lamps on it: each lamp. The tile's own power switches all of them. */
     val channels: List<DeviceChannel> = emptyList(),
-)
+) {
+    /** The buttons an AC shows: its remote's timers. On and off are the AC's own. */
+    val timers: List<SceneButton> get() = if (type == DeviceType.CLIMATE) buttons.filter { it.label != ON && it.label != OFF } else emptyList()
+
+    companion object {
+        const val ON = "Bật"
+        const val OFF = "Tắt"
+    }
+}
 
 @Serializable
 data class SceneButton(val label: String, val entityId: String)
@@ -168,6 +176,8 @@ sealed interface DeviceCommand {
         val level: Int? = null,
     ) : DeviceCommand
     @Serializable @SerialName("mode") data class Mode(val name: String) : DeviceCommand
+    @Serializable @SerialName("preset") data class Preset(val name: String) : DeviceCommand
+    @Serializable @SerialName("fan_mode") data class FanMode(val name: String) : DeviceCommand
     @Serializable @SerialName("temperature") data class Temperature(val celsius: Double) : DeviceCommand
     @Serializable @SerialName("press") data class Press(val buttonLabel: String) : DeviceCommand
     @Serializable @SerialName("oscillate") data class Oscillate(val on: Boolean) : DeviceCommand

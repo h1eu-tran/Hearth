@@ -83,6 +83,10 @@ object HaImport {
         return (single + ac).sortedWith(compareBy({ !it.main }, { it.type.ordinal }, { it.name.lowercase() }))
     }
 
+    /** Whether this tile is the remote that [acRemotes] makes: nothing but scenes named after an AC. */
+    fun isAcRemote(d: Device, states: Map<String, HaState>): Boolean = d.type == DeviceType.SCENE_BUTTON && d.buttons.size > 1 &&
+        d.buttons.all { b -> b.entityId.startsWith("scene.") && states[b.entityId]?.let { acName.containsMatchIn(it.string("friendly_name") ?: prettify(it.entity_id)) } == true }
+
     private val acName = Regex("(^|\\s)(ac|a/c|aircon|air conditioner|điều hòa|điều hoà|máy lạnh)(\\s|$)", RegexOption.IGNORE_CASE)
 
     /**
