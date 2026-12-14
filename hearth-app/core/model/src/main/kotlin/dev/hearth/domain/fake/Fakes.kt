@@ -258,6 +258,9 @@ class FakeHomeRepository(config: () -> HearthConfig) : HomeRepository {
     private val _devices = MutableStateFlow(seed(config()))
     override val devices = _devices.asStateFlow()
 
+    /** What a device reports, for tests. */
+    fun set(id: String, change: (DeviceState) -> DeviceState) = _devices.update { m -> m + (id to change(m.getValue(id))) }
+
     private val list = listOf(
         HomeThing("person.hieu", "Hiếu", "home"), HomeThing("sensor.phone_battery", "iPhone Battery Level", "64", "%"), HomeThing("binary_sensor.front_door", "Cửa chính", "off"),
         HomeThing("sensor.bedroom_temperature", "Nhiệt độ phòng ngủ", "27.4", "°C"), HomeThing("sensor.bedroom_pm25", "PM2.5 phòng ngủ", "29", "µg/m³"), HomeThing("switch.porch", "Đèn cổng", "on"),

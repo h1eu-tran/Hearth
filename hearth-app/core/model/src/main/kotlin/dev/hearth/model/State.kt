@@ -102,6 +102,8 @@ data class DeviceState(
     val id: String,
     val available: Boolean = true,
     val on: Boolean = false,
+    /** [on] is a guess: the device hasn't said so yet, so nothing may run because of it. */
+    val unsure: Boolean = false,
     val brightness: Int? = null,
     /** What the light can do. A wall switch can only turn it on and off. */
     val dimmable: Boolean = true,

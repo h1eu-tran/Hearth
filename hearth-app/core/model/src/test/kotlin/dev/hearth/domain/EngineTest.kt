@@ -215,6 +215,11 @@ class EngineTest {
         fires(Trigger.DeviceSwitched("desk_lamp", on = false)) { _, home, _, _, count ->
             home.send("desk_lamp", DeviceCommand.Power(false)); assertEquals(1, count())
         }
+        fires(Trigger.DeviceSwitched("desk_lamp", on = false)) { _, home, _, _, count ->
+            home.set("desk_lamp") { it.copy(on = false, unsure = true) }; assertEquals("only a guess", 0, count())
+            home.set("desk_lamp") { it.copy(on = true, unsure = false) }; assertEquals("it never went off", 0, count())
+            home.set("desk_lamp") { it.copy(on = false, unsure = false) }; assertEquals(1, count())
+        }
         fires(Trigger.TabletBattery(20)) { _, _, _, battery, count ->
             battery.value = Battery(15, false); assertEquals("already low at the start", 0, count())
             battery.value = Battery(60, true); count()

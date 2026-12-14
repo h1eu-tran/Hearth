@@ -88,7 +88,7 @@ class AutomationEngine(
                     config.config.map { it.automations }.distinctUntilChanged(),
                     pc.state.map { it.openApps }.distinctUntilChanged(),
                     home.link, home.followed, battery,
-                    home.devices.map { d -> d.mapValues { (_, s) -> s.available to s.on } }.distinctUntilChanged(),
+                    home.devices.map { d -> d.mapValues { (_, s) -> Triple(s.available, s.on, s.unsure) } }.distinctUntilChanged(),
                     network.state.map { it.internet }.distinctUntilChanged(),
                 ).collect { checkChanges() }
             },
@@ -114,7 +114,7 @@ class AutomationEngine(
         is Trigger.PcAppChanged -> pc.state.value.openApps?.let { open -> (open.any { it.id == t.appId || it.name.equals(t.name, ignoreCase = true) } == t.opened).held() } ?: Held.LOST
         is Trigger.DeviceSwitched -> {
             val s = home.devices.value[t.deviceId]
-            if (home.link.value != Link.CONNECTED) Held.LOST else if (s == null || !s.available) Held.UNSURE else (s.on == t.on).held()
+            if (home.link.value != Link.CONNECTED) Held.LOST else if (s == null || !s.available || s.unsure) Held.UNSURE else (s.on == t.on).held()
         }
         is Trigger.TabletBattery -> battery.value?.let { (if (t.below) it.percent <= t.percent else it.percent >= t.percent).held() } ?: Held.LOST
         is Trigger.TabletCharging -> battery.value?.let { (it.charging == t.charging).held() } ?: Held.LOST
@@ -155,6 +155,7 @@ class AutomationEngine(
     }
 
     /** One pass over time-based triggers. Public for tests. */
+    @Synchronized
     fun tick() {
         val now = clock.nowMs()
         val local = LocalDateTime.ofInstant(Instant.ofEpochMilli(now), zone)
@@ -214,6 +215,7 @@ class AutomationEngine(
         config.config.value.automations.filter { it.enabled && match(it.trigger) }.forEach { fire(it) }
     }
 
+    @Synchronized
     private fun fire(a: Automation) {
         val now = clock.nowMs()
         val last = lastFired[a.id]

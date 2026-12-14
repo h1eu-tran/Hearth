@@ -174,7 +174,7 @@ class HaHomeRepository(
             DeviceControl(c.entityId, c.label, ControlKind.CHANNEL, s?.state, available = s != null && s.state != "unavailable")
         }
         return DeviceState(
-            d.id, available = controls.any { it.available }, on = controls.any { it.on }, dimmable = false, hasWhite = false, hasColor = false,
+            d.id, available = controls.any { it.available }, on = controls.any { it.on }, unsure = controls.none { it.on } && controls.any { it.value == null || it.value == "unknown" || it.value == "unavailable" }, dimmable = false, hasWhite = false, hasColor = false,
             lastChangedMs = d.channels.maxOf { changedAt(raw[it.entityId]) }, controls = controls,
         )
     }
@@ -185,7 +185,7 @@ class HaHomeRepository(
         if (s == null) return DeviceState(d.id, available = false)
         val available = s.state != "unavailable"
         val changed = changedAt(s)
-        val base = DeviceState(d.id, available = available, on = s.state == "on", lastChangedMs = changed)
+        val base = DeviceState(d.id, available = available, on = s.state == "on", unsure = s.state == "unknown", lastChangedMs = changed)
         return when (d.type) {
             DeviceType.LIGHT, DeviceType.STRIP -> base.copy(
                 dimmable = s.entity_id.startsWith("light.") && s.list("supported_color_modes").let { it.isEmpty() || it.any { m -> m != "onoff" } },
@@ -276,7 +276,8 @@ class HaHomeRepository(
             is DeviceCommand.Oscillate -> s.copy(oscillating = c.on)
             is DeviceCommand.Control -> s.withControl(c.entityId, c.value)
         }
-        m + (id to n)
+        // Until the device says so itself, an automation mustn't take this for a change, nor the old state coming back for another.
+        m + (id to n.copy(unsure = s.unsure || n.on != s.on))
     }
 
     private fun obj(entity: String, extra: JsonObject.() -> Map<String, kotlinx.serialization.json.JsonElement> = { emptyMap() }) =
@@ -332,14 +333,17 @@ class HaHomeRepository(
     /** Puts states in place without a connection, for tests. */
     internal fun load(states: List<HaState>, reg: HaRegistry) { states.forEach { raw[it.entity_id] = it }; registry = reg; live = true; rebuild() }
 
+    /** Something may have changed while the list was on its way, and that is newer. */
+    private fun keep(list: List<HaState>) = list.forEach { s -> if (changedAt(raw[s.entity_id]) <= changedAt(s)) raw[s.entity_id] = s }
+
     override suspend fun refresh() {
-        runCatching { client.states().forEach { raw[it.entity_id] = it }; live = true; rebuild() }
+        runCatching { keep(client.states()); live = true; rebuild() }
     }
 
     /** Every entity Home Assistant knows, for adding devices to rooms. Fetched fresh so new devices show up. */
     suspend fun entities(): Pair<List<HaState>, HaRegistry> {
         val list = client.states()
-        list.forEach { raw[it.entity_id] = it }
+        keep(list)
         // Without the registry the picker still lists every entity, only not grouped by device.
         runCatching { client.registry() }.onSuccess { registry = it }.onFailure { if (it is CancellationException) throw it }
         live = true
