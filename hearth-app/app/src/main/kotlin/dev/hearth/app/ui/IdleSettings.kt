@@ -9,19 +9,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.hearth.model.AmbientTheme
+import dev.hearth.model.AppBackground
 import dev.hearth.model.ClockStyle
+import dev.hearth.model.IdleAnimation
 import dev.hearth.model.IdleSettings
 import dev.hearth.ui.components.*
 import dev.hearth.ui.theme.HearthColors
 import dev.hearth.ui.theme.HearthDims
 import dev.hearth.ui.theme.HearthType
 
-/** Tablet → Rest screen: the background behind the whole app, and what the rest screen shows. Changes apply at once. */
+/**
+ * Tablet → Rest screen. Left: how the rest screen's background moves, with one live preview.
+ * Right: the still background for everyday use, then what the rest screen shows. Changes apply at once.
+ */
 @Composable
 internal fun IdleSettingsPage() {
     val g = LocalGraph.current
@@ -31,58 +36,59 @@ internal fun IdleSettingsPage() {
     val weather by g.weather.weather.state()
     val s = cfg.tablet.idle
     fun set(f: (IdleSettings) -> IdleSettings) = g.scope.launchUpdate(g) { it.copy(tablet = it.tablet.copy(idle = f(it.tablet.idle))) }
-    val themes = listOf(
-        AmbientTheme.AUTO to lang.t("Tự động", "Auto"), AmbientTheme.DAWN to lang.t("Bình minh", "Dawn"), AmbientTheme.DAY to lang.t("Ban ngày", "Day"),
-        AmbientTheme.DUSK to lang.t("Hoàng hôn", "Dusk"), AmbientTheme.NIGHT to lang.t("Đêm", "Night"),
+    fun setApp(b: AppBackground) = g.scope.launchUpdate(g) { it.copy(tablet = it.tablet.copy(background = b)) }
+    val styles = listOf(
+        IdleAnimation.AURORA to lang.t("Cực quang", "Aurora"), IdleAnimation.ORBS to lang.t("Quầng sáng", "Orbs"),
+        IdleAnimation.STARS to lang.t("Bầu trời sao", "Starry sky"), IdleAnimation.WAVES to lang.t("Sóng", "Waves"),
+    )
+    val colours = listOf(
+        AmbientTheme.AUTO to lang.t("Theo giờ", "By time"), AmbientTheme.NIGHT to lang.t("Đêm", "Night"), AmbientTheme.DAY to lang.t("Xanh biển", "Ocean"),
+        AmbientTheme.DUSK to lang.t("Hoàng hôn", "Dusk"), AmbientTheme.DAWN to lang.t("Bình minh", "Dawn"),
+    )
+    val apps = listOf(
+        AppBackground.CLASSIC to lang.t("Cổ điển", "Classic"), AppBackground.MIDNIGHT to lang.t("Nửa đêm", "Midnight"), AppBackground.GRAPHITE to lang.t("Than chì", "Graphite"),
+        AppBackground.OCEAN to lang.t("Biển sâu", "Deep sea"), AppBackground.PLUM to lang.t("Tím mận", "Plum"),
     )
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(HearthDims.Gap)) {
         HearthCard(Modifier.weight(1.15f).fillMaxHeight()) {
-            CardHeader("palette", tr("Nền chuyển động", "Moving background"), sub = tr("cho cả app", "for the whole app"))
+            CardHeader("moon", tr("Nền màn hình chờ", "Rest screen background"), sub = tr("chuyển động", "moving")) { TextLink(tr("Xem ngay", "Show now"), { shell.resting = true }, icon = null) }
             Spacer(Modifier.height(14.dp))
-            // The one live preview: the chosen light, moving at the chosen speed, with a clock to judge contrast by.
+            // The one live preview: the chosen style and colours, moving at the chosen speed, with a clock to judge contrast by.
             Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(22.dp)).border(1.dp, HearthColors.Border2, RoundedCornerShape(22.dp))) {
-                AmbientBackground(theme = s.background, weatherCode = weather?.code, speed = s.motion)
+                AmbientBackground(theme = s.background, weatherCode = weather?.code, speed = s.motion, style = s.animation)
                 Column(Modifier.align(Alignment.CenterStart).padding(start = 28.dp)) {
                     Text(clock(rememberNow(10_000), cfg.tablet.use24h), style = HearthType.Clock.copy(fontSize = 64.sp, lineHeight = 68.sp, fontWeight = if (s.clockStyle == ClockStyle.THIN) FontWeight.Light else FontWeight.SemiBold))
                     Text(longDate(lang), style = HearthType.Title.copy(fontWeight = FontWeight.Normal))
                 }
-                Row(Modifier.align(Alignment.BottomEnd).padding(16.dp).glass(RoundedCornerShape(18.dp), HearthColors.Card).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Dot(HearthColors.Mint); Spacer(Modifier.width(8.dp)); Text(tr("Kính trên nền này", "Glass on this light"), style = HearthType.Small.copy(color = HearthColors.Text))
-                }
             }
             Spacer(Modifier.height(14.dp))
-            // Each time of day as a still thumbnail; only the big preview moves, so this page stays light.
-            Row(Modifier.fillMaxWidth().height(74.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                themes.forEach { (theme, name) ->
-                    val on = s.background == theme
-                    Box(
-                        Modifier.weight(1f).fillMaxHeight().pressable({ set { it.copy(background = theme) } }, shape = RoundedCornerShape(16.dp))
-                            .clip(RoundedCornerShape(16.dp)).border(if (on) 2.dp else 1.dp, if (on) HearthColors.Mint else HearthColors.Border2, RoundedCornerShape(16.dp)),
-                    ) {
-                        AmbientBackground(theme = theme, weatherCode = weather?.code, speed = 0f)
-                        Text(name, style = HearthType.Tiny.copy(color = HearthColors.Text, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium), modifier = Modifier.align(Alignment.BottomStart).padding(10.dp), maxLines = 1)
-                    }
-                }
-            }
-            Spacer(Modifier.height(16.dp))
+            Label(tr("Kiểu chuyển động", "Animation"))
+            // Still thumbnails: only the big preview moves, so this page stays light.
+            ChoiceRow(styles, s.animation, 64.dp, { set { x -> x.copy(animation = it) } }) { st -> AmbientBackground(theme = s.background, weatherCode = weather?.code, speed = 0f, style = st) }
+            Spacer(Modifier.height(12.dp))
+            Label(tr("Màu", "Colours"))
+            ChoiceRow(colours, s.background, 52.dp, { set { x -> x.copy(background = it) } }) { th -> AmbientBackground(theme = th, weatherCode = weather?.code, speed = 0f, style = s.animation) }
+            Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 Column(Modifier.weight(1.4f)) {
-                    Text(tr("Chuyển động", "Motion"), style = HearthType.Label)
-                    Spacer(Modifier.height(8.dp))
+                    Label(tr("Tốc độ", "Speed"))
                     Segmented(listOf(0f to lang.t("Đứng yên", "Still"), 0.5f to lang.t("Chậm", "Slow"), 1f to lang.t("Vừa", "Normal"), 2f to lang.t("Nhanh", "Lively")), s.motion, { v -> set { it.copy(motion = v) } }, Modifier.fillMaxWidth(), fill = true)
                 }
                 Column(Modifier.weight(1f)) {
-                    Text(tr("Kiểu đồng hồ", "Clock style"), style = HearthType.Label)
-                    Spacer(Modifier.height(8.dp))
+                    Label(tr("Kiểu đồng hồ", "Clock style"))
                     Segmented(listOf(ClockStyle.THIN to lang.t("Mảnh", "Thin"), ClockStyle.BOLD to lang.t("Đậm", "Bold")), s.clockStyle, { v -> set { it.copy(clockStyle = v) } }, Modifier.fillMaxWidth(), fill = true)
                 }
             }
         }
         HearthCard(Modifier.weight(1f).fillMaxHeight()) {
-            CardHeader("moon", tr("Màn hình chờ", "Rest screen")) { TextLink(tr("Xem ngay", "Show now"), { shell.resting = true }, icon = null) }
-            Spacer(Modifier.height(6.dp))
+            CardHeader("palette", tr("Nền màn hình thường", "Everyday background"), sub = tr("đứng yên", "still"))
+            Spacer(Modifier.height(12.dp))
+            ChoiceRow(apps, cfg.tablet.background, 64.dp, ::setApp) { b -> StaticBackground(b) }
+            Spacer(Modifier.height(18.dp))
+            Divider()
+            Spacer(Modifier.height(4.dp))
             @Composable fun Item(title: String, sub: String?, on: Boolean, change: (IdleSettings, Boolean) -> IdleSettings) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(title, style = HearthType.Label)
                         sub?.let { Text(it, style = HearthType.Tiny) }
@@ -96,9 +102,33 @@ internal fun IdleSettingsPage() {
             Item(tr("Thông báo", "Notifications"), tr("Ba thông báo quan trọng nhất", "The three that matter most"), s.showAlerts) { x, v -> x.copy(showAlerts = v) }
             Item(tr("Thanh trạng thái", "Status strip"), tr("An ninh, Wi-Fi, Home Assistant, PC, pin", "Security, Wi-Fi, Home Assistant, PC, battery"), s.showStatus) { x, v -> x.copy(showStatus = v) }
             Item(tr("Âm lịch", "Lunar date"), null, s.showLunar) { x, v -> x.copy(showLunar = v) }
-            Item(tr("Ban đêm chỉ hiện đồng hồ", "Clock only at night"), tr("Theo giờ Ban đêm của Độ sáng theo giờ, nền tối hơn", "Follows the night hours of the brightness schedule, darker"), s.nightMinimal) { x, v -> x.copy(nightMinimal = v) }
+            Item(tr("Ban đêm chỉ hiện đồng hồ", "Clock only at night"), tr("Theo giờ Ban đêm của Độ sáng theo giờ", "Follows the night hours of the brightness schedule"), s.nightMinimal) { x, v -> x.copy(nightMinimal = v) }
             Spacer(Modifier.weight(1f))
             Text(tr("Màn hình chờ dịch vài điểm ảnh mỗi phút để màn hình không bị lưu ảnh.", "The rest screen shifts a few pixels each minute so the panel doesn't burn in."), style = HearthType.Tiny)
+        }
+    }
+}
+
+@Composable
+private fun Label(text: String) {
+    Text(text, style = HearthType.Label)
+    Spacer(Modifier.height(8.dp))
+}
+
+/** A row of picture choices: each shows what it would look like, with its name over it. */
+@Composable
+private fun <T> ChoiceRow(options: List<Pair<T, String>>, selected: T, height: Dp, onPick: (T) -> Unit, picture: @Composable (T) -> Unit) {
+    Row(Modifier.fillMaxWidth().height(height), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        options.forEach { (value, name) ->
+            val on = selected == value
+            val shape = RoundedCornerShape(16.dp)
+            Box(
+                Modifier.weight(1f).fillMaxHeight().pressable({ onPick(value) }, shape = shape)
+                    .clip(shape).border(if (on) 2.dp else 1.dp, if (on) HearthColors.Mint else HearthColors.Border2, shape),
+            ) {
+                picture(value)
+                Text(name, style = HearthType.Tiny.copy(color = HearthColors.Text, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium), modifier = Modifier.align(Alignment.BottomStart).padding(10.dp), maxLines = 1)
+            }
         }
     }
 }
