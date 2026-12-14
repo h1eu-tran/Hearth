@@ -320,7 +320,7 @@ Vào **Tablet → Phòng & thiết bị** (hoặc ở tab **Phòng** bấm **S�
    - ✏ để đổi tên và biểu tượng,
    - 🗑 để xóa. Thiết bị trong phòng bị xóa được chuyển sang phòng liền trên; nếu là phòng cuối cùng thì các ô bị gỡ khỏi tablet (thiết bị trong HA không sao).
 2. **Thiết bị trong phòng**: chạm một phòng ở cột 1 để xem. Mỗi thiết bị có ⭐ (hiện ở **Trang chủ**) và nút **Sửa thiết bị** để đổi tên, loại, phòng, số mức gió của quạt, hoặc gỡ khỏi tablet. Trong form này bấm **Lưu** mới giữ thay đổi; đóng khi chưa lưu thì app hỏi lại.
-3. **Home Assistant**: bấm **Tải** để thấy các thiết bị HA có. App gom các entity của cùng một máy thành một ô: máy lọc không khí kèm PM2.5, nhiệt độ, lõi lọc, khóa trẻ em; quạt kèm số mức gió, chế độ, đảo gió, đèn. Các cảnh IR của điều hòa Tuya được gom thành một điều khiển có nút Bật, Tắt và hẹn giờ. Bấm **Thêm** từng cái, hoặc **Thêm cả …** để thêm tất cả thiết bị chính.
+3. **Home Assistant**: bấm **Tải** để thấy các thiết bị HA có. App gom các entity của cùng một máy thành một ô: máy lọc không khí kèm PM2.5, nhiệt độ, lõi lọc, khóa trẻ em; quạt kèm số mức gió, chế độ, đảo gió, đèn. Các cảnh IR của điều hòa Tuya được gom thành một điều khiển có nút Bật, Tắt và hẹn giờ; nếu phòng đó có đúng một máy lạnh `climate` thì các nút hẹn giờ nằm luôn trong ô máy lạnh. Bấm **Thêm** từng cái, hoặc **Thêm cả …** để thêm tất cả thiết bị chính.
 
 Chỉ có 1 phòng cũng được: tab Phòng hiện thẳng phòng đó, không có thanh chọn trang.
 Phòng và thiết bị được lưu trong cấu hình của app và nằm trong file sao lưu.
@@ -330,6 +330,20 @@ Mọi thay đổi ở các trang **Cảnh**, **Nút bấm** và **Tablet** tự 
 Mẹo: đặt tên thiết bị gọn trong HA (Settings → Devices → chọn thiết bị → ✏) trước khi thêm, vì Hearth lấy tên từ HA.
 
 **Xong khi:** tab **Phòng** có các phòng, chạm một ô đèn là đèn thật bật/tắt, giữ lâu để chỉnh độ sáng, màu, tốc độ quạt, nhiệt độ.
+
+### Bước tùy chỉnh và tự động
+
+**Cảnh → Các bước → Thêm bước** có mấy loại cần app Hearth Agent bản mới trên PC:
+
+- **Mở trên PC**, **Đóng trên PC**: chọn app từ danh sách đọc thẳng từ PC. Đóng giống bấm nút X, nên app còn việc chưa lưu sẽ hỏi lại và ở nguyên.
+- **Tùy chỉnh**: mở link web, nhấn phím, gõ chữ, điều khiển nhạc, chạy script/cảnh/nút hoặc gửi thông báo qua Home Assistant, hiện thông báo trên tablet. Nhấn phím và gõ chữ đi vào cửa sổ đang ở trước. Đừng để mật khẩu trong bước gõ chữ, vì nội dung này nằm trong file sao lưu.
+
+**Cảnh → Tự động → Tự động mới**: chọn **Khi** (giờ, hoàng hôn, có người về nhà hay rời nhà, thiết bị bật tắt, app trên PC mở hay đóng, pin và sạc của tablet, Internet, hoặc bất kỳ cảm biến nào trong Home Assistant), rồi chọn **Thì**.
+
+- Tự động chạy lúc điều kiện *vừa* đúng. Điều kiện đã đúng sẵn khi mở app hoặc khi nối lại mạng thì không chạy.
+- Một tự động nghỉ 5 phút sau mỗi lần chạy.
+- "Về nhà" và "rời nhà" cần app Home Assistant trên điện thoại, đã gắn với một người trong **Cài đặt → Mọi người** của HA.
+- Tablet phải bật và app phải đang chạy.
 
 ### Lịch Google trên tablet
 1. Trong HA: **Settings → Devices & services → Add integration → Google Calendar**, đăng nhập theo hướng dẫn của HA. Mỗi lịch thành một entity `calendar.…`.
