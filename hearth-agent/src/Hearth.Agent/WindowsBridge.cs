@@ -14,6 +14,7 @@ namespace Hearth.Agent;
 internal sealed class WindowsBridge : IOsBridge, IDisposable
 {
     private readonly Action<string> _log;
+    private readonly AppCatalog _apps;
     private readonly Lock _hwLock = new();
     private Computer? _computer;
     private ulong _lastIdle, _lastTotal;
@@ -24,6 +25,7 @@ internal sealed class WindowsBridge : IOsBridge, IDisposable
     public WindowsBridge(Action<string> log)
     {
         _log = log;
+        _apps = new AppCatalog(log);
         try
         {
             _computer = new Computer { IsCpuEnabled = true, IsGpuEnabled = true, IsStorageEnabled = false, IsMemoryEnabled = false };
@@ -232,6 +234,12 @@ internal sealed class WindowsBridge : IOsBridge, IDisposable
         if (!string.IsNullOrWhiteSpace(item.Args)) psi.Arguments = item.Args;
         Process.Start(psi);
     }
+
+    public IReadOnlyList<PcApp> Apps() => _apps.Apps();
+    public IReadOnlyList<PcApp> RunningApps() => _apps.Running();
+    public PcApp? FindApp(string? id, string? name) => _apps.Find(id, name);
+    public void OpenApp(PcApp app) => AppCatalog.Open(app);
+    public Task<CloseResultDto> CloseAppAsync(PcApp app) => _apps.CloseAsync(app);
 
     public void TypeText(string text)
     {

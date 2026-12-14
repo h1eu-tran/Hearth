@@ -16,8 +16,9 @@ keyboard and mouse, an optional screen preview, and Tailscale status.
 - Every route except `/v1/health` and `/v1/pair` needs `Authorization: Bearer <token>`.
 - Pairing codes are 6 digits, live 10 minutes or one pairing, and pause for a minute after 5 wrong tries.
 - Tokens are stored only as SHA-256 hashes. Remove a tablet from the tray menu → Tablet đã ghép.
-- The tablet can only launch items listed in `agent.json` (`launch`), never an arbitrary command.
-- Screen preview is off by default. Power and input can be turned off from the tray menu.
+- The tablet can only open items listed in `agent.json` (`launch`) and apps of the Start menu, by id. It can't send a path or a command.
+- Closing an app does what its X button does. Nothing is killed, so an app can still ask to save.
+- Screen preview is off by default. Power, input and apps can be turned off from the tray menu.
 
 ## Home Assistant over MQTT
 
@@ -43,6 +44,9 @@ Fill in `password` under `mqtt` in `agent.json`, then pick **Đọc lại cài �
 | POST | `/v1/power` | `{action: shutdown\|restart\|sleep\|hibernate\|lock\|logoff\|monitor_off, delaySec}` | 204 |
 | GET/POST/DELETE | `/v1/power/timer` | `{inSec}`, 60 to 86400 | `{inSec}`, left out when no timer is set |
 | POST | `/v1/launch` | `{id}` | 204 |
+| GET | `/v1/apps` | | `[{id, name, running}]`, the Start menu's apps |
+| POST | `/v1/apps/open` | `{id, name?}` | 204 |
+| POST | `/v1/apps/close` | `{id, name?}` | `{asked, stillOpen}`, in windows |
 | POST | `/v1/input/text` | `{text}` | 204 |
 | POST | `/v1/input/keys` | `{combo}` e.g. `Ctrl+Shift+Esc`, `Win+D`, `F5` | 204 |
 | GET | `/v1/screen.jpg` | `?w=960&q=60` | JPEG |
@@ -52,7 +56,7 @@ Fill in `password` under `mqtt` in `agent.json`, then pick **Đọc lại cài �
 Errors: `{"error": {"code": "...", "message": "..."}}` with a 4xx/5xx status.
 
 WebSocket messages are JSON with a `t` field.
-Agent → tablet: `hello`, `stats` (every 2 s), `audio`, `media`, `foreground`, `power`, `timer {inSec?}`, plus binary JPEG frames while the screen is on.
+Agent → tablet: `hello`, `stats` (every 2 s), `audio`, `media`, `foreground`, `power`, `timer {inSec?}`, `apps {running[{id,name}]}`, plus binary JPEG frames while the screen is on.
 Tablet → agent: `mouse {dx,dy}`, `click {button,double}`, `scroll {dy}`, `screen {on,fps}`.
 
 Pairing QR text: `hearth://pair?h=<lan ip>&t=<tailscale ip>&p=7710&c=<code>&s=<sha256>&n=<pc name>`.

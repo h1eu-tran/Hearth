@@ -142,6 +142,7 @@ internal sealed class TrayApp : ApplicationContext
         m.Items.Add(Check("Cho xem trước màn hình", () => _settings.AllowScreenPreview, v => _settings.AllowScreenPreview = v));
         m.Items.Add(Check("Cho tắt máy / khởi động lại", () => _settings.AllowPower, v => _settings.AllowPower = v));
         m.Items.Add(Check("Cho điều khiển chuột và bàn phím", () => _settings.AllowInput, v => _settings.AllowInput = v));
+        m.Items.Add(Check("Cho mở và đóng app", () => _settings.AllowApps, v => _settings.AllowApps = v));
         m.Items.Add(Check("Trả lời ESP cũ (UDP 49999)", () => _settings.LegacyEspListener, v =>
         {
             _settings.LegacyEspListener = v;

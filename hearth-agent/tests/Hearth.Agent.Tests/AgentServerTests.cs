@@ -133,6 +133,33 @@ public sealed class AgentServerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Apps_are_listed_opened_and_closed()
+    {
+        _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await PairAsync());
+        var list = await _http.GetFromJsonAsync<JsonElement>("/v1/apps");
+        Assert.Equal(["Notepad False", "Zalo True"], list.EnumerateArray().Select(a => $"{a.GetProperty("name").GetString()} {a.GetProperty("running").GetBoolean()}"));
+        Assert.False(list[1].TryGetProperty("path", out _));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.PostAsJsonAsync("/v1/apps/open", new { id = "a1" })).StatusCode);
+        // The id changed with an update, the name is still there.
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.PostAsJsonAsync("/v1/apps/open", new { id = "old", name = "Notepad" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.PostAsJsonAsync("/v1/apps/open", new { id = @"C:\evil.exe" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.PostAsJsonAsync("/v1/apps/close", new { id = "gone", name = "Gone" })).StatusCode);
+
+        async Task<int> Left() => (await (await _http.PostAsJsonAsync("/v1/apps/close", new { id = "a2" })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("stillOpen").GetInt32();
+        _os.Stubborn = true;
+        Assert.Equal(1, await Left());
+        _os.Stubborn = false;
+        Assert.Equal(0, await Left());
+        Assert.Equal(["open Notepad", "open Notepad", "close Zalo", "close Zalo"], _os.Calls);
+
+        _settings.AllowApps = false;
+        Assert.Equal(HttpStatusCode.Forbidden, (await _http.GetAsync("/v1/apps")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _http.PostAsJsonAsync("/v1/apps/open", new { id = "a1" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _http.PostAsJsonAsync("/v1/apps/close", new { id = "a1" })).StatusCode);
+    }
+
+    [Fact]
     public async Task Audio_media_keys_and_launch_work()
     {
         _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await PairAsync());

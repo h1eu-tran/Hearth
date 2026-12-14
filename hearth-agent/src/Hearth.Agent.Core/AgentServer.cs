@@ -63,6 +63,9 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
 
     private static IResult Error(int status, string code, string message) => Results.Json(new ErrorDto(new ErrorBody(code, message)), Wire.Json, statusCode: status);
 
+    private static IResult AppsOff() => Error(403, "disabled", "Mở và đóng app đang tắt trong Hearth Agent.");
+    private static IResult NoApp(AppRefDto r) => Error(404, "not_found", $"Không còn thấy {r.Name ?? "app này"} trên PC.");
+
     private async Task Guard(HttpContext ctx, Func<Task> next)
     {
         var path = ctx.Request.Path.Value ?? "";
@@ -137,6 +140,30 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
             if (item == null) return Error(404, "not_found", "Mục này không có trong danh sách của Hearth Agent.");
             os.Launch(item);
             return Results.NoContent();
+        });
+
+        app.MapGet("/v1/apps", () =>
+        {
+            if (!settings.AllowApps) return AppsOff();
+            var running = os.RunningApps().Select(a => a.Id).ToHashSet();
+            return Results.Json(os.Apps().Select(a => new AppDto(a.Id, a.Name, running.Contains(a.Id))).ToList(), Wire.Json);
+        });
+
+        app.MapPost("/v1/apps/open", (AppRefDto r) =>
+        {
+            if (!settings.AllowApps) return AppsOff();
+            if (os.FindApp(r.Id, r.Name) is not { } found) return NoApp(r);
+            Log($"Open app: {found.Name}");
+            os.OpenApp(found);
+            return Results.NoContent();
+        });
+
+        app.MapPost("/v1/apps/close", async (AppRefDto r) =>
+        {
+            if (!settings.AllowApps) return AppsOff();
+            if (os.FindApp(r.Id, r.Name) is not { } found) return NoApp(r);
+            Log($"Close app: {found.Name}");
+            return Results.Json(await os.CloseAppAsync(found), Wire.Json);
         });
 
         app.MapPost("/v1/input/text", (TextDto t) =>
@@ -227,10 +254,10 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
         }
     }
 
-    /** Pushes stats every 2 s and audio, media and the foreground app whenever they change. */
+    /** Pushes stats every 2 s and audio, media, the foreground app and the open apps whenever they change. */
     private async Task Pump(Client c, CancellationToken ct)
     {
-        string? lastAudio = null, lastMedia = null, lastFg = null;
+        string? lastAudio = null, lastMedia = null, lastFg = null, lastApps = null;
         var tick = 0;
         while (!ct.IsCancellationRequested && c.Ws.State == WebSocketState.Open)
         {
@@ -244,6 +271,11 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
                 if (media != lastMedia) { await Send(c, m == null ? media : Wire.Event("media", m)); lastMedia = media; }
                 var fg = Wire.Event("foreground", new { app = os.ForegroundApp() });
                 if (fg != lastFg) { await Send(c, fg); lastFg = fg; }
+                if (tick % 3 == 0 && settings.AllowApps)
+                {
+                    var apps = Wire.Event("apps", new RunningAppsDto([.. os.RunningApps().Select(a => new AppRefDto(a.Id, a.Name))]));
+                    if (apps != lastApps) { await Send(c, apps); lastApps = apps; }
+                }
             }
             catch (Exception e) when (e is not OperationCanceledException) { Log($"Pump: {e.Message}"); }
             tick++;
