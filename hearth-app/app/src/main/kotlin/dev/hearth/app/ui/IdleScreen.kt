@@ -1,7 +1,12 @@
 package dev.hearth.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.key
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
@@ -104,7 +109,7 @@ private fun IdleContent(now: Long, onWake: () -> Unit) {
     val shift = Modifier.offset(x = ((step % 4) * 6 - 9).dp, y = ((step / 2) * 5 - 8).dp)
 
     Column(Modifier.fillMaxSize().then(shift).padding(horizontal = 56.dp, vertical = 40.dp)) {
-        if (!night && idle.showStatus) StatusStrip(alerts)
+        if (!night && idle.showStatus) Box(Modifier.appear(order = 0, sheen = false)) { StatusStrip(alerts) }
         if (night) {
             Spacer(Modifier.weight(1f))
             Column(Modifier.fillMaxWidth().graphicsLayer { alpha = 0.72f }, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -121,16 +126,18 @@ private fun IdleContent(now: Long, onWake: () -> Unit) {
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
             Column(Modifier.weight(1.12f).fillMaxHeight(), horizontalAlignment = if (right) Alignment.Start else Alignment.CenterHorizontally) {
                 Spacer(Modifier.weight(0.6f))
-                BigClock(now, cfg.tablet.use24h, idle.clockStyle)
-                DateLines(today, lang, idle.showLunar, center = !right)
+                Column(Modifier.appear(order = 1, sheen = false), horizontalAlignment = if (right) Alignment.Start else Alignment.CenterHorizontally) {
+                    BigClock(now, cfg.tablet.use24h, idle.clockStyle)
+                    DateLines(today, lang, idle.showLunar, center = !right)
+                }
                 Spacer(Modifier.height(18.dp))
-                NextUp(now, today, center = !right)
+                Box(Modifier.appear(order = 2, sheen = false)) { NextUp(now, today, center = !right) }
                 Spacer(Modifier.weight(1f))
-                if (idle.showWeather) weather?.let { WeatherPane(it, Modifier.fillMaxWidth()) }
+                if (idle.showWeather) weather?.let { WeatherPane(it, Modifier.fillMaxWidth().appear(order = 4, shape = RoundedCornerShape(32.dp))) }
             }
             if (right) Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                if (idle.showCalendar) MonthPane(today, cal, Modifier.fillMaxWidth())
-                if (idle.showAlerts) AlertsPane(alerts, Modifier.fillMaxWidth().weight(1f, fill = false)) { onWake(); shell.alertsOpen = true }
+                if (idle.showCalendar) MonthPane(today, cal, Modifier.fillMaxWidth().appear(order = 2, shape = RoundedCornerShape(32.dp)))
+                if (idle.showAlerts) AlertsPane(alerts, Modifier.fillMaxWidth().weight(1f, fill = false).appear(order = 3, shape = RoundedCornerShape(32.dp))) { onWake(); shell.alertsOpen = true }
             }
         }
     }
@@ -143,7 +150,22 @@ private fun BigClock(now: Long, use24h: Boolean, style: ClockStyle, scale: Float
         fontWeight = if (style == ClockStyle.THIN) FontWeight.Light else FontWeight.SemiBold,
     )
     val text = clock(now, use24h)
-    Text(text, style = base, maxLines = 1, softWrap = false)
+    val reduce = LocalReduceMotion.current
+    // Each digit rolls on its own when it changes, like a flip clock made of light.
+    Row {
+        text.forEachIndexed { i, ch ->
+            key(i) {
+                AnimatedContent(
+                    ch,
+                    transitionSpec = {
+                        if (reduce) fadeIn(snap()) togetherWith fadeOut(snap())
+                        else (slideInVertically(Liquid.settle()) { it / 2 } + fadeIn(HearthMotion.slow())) togetherWith (slideOutVertically(HearthMotion.slow()) { -it / 2 } + fadeOut(HearthMotion.fast()))
+                    },
+                    label = "digit",
+                ) { c -> Text(c.toString(), style = base, maxLines = 1, softWrap = false) }
+            }
+        }
+    }
 }
 
 @Composable

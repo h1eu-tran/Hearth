@@ -23,6 +23,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import dev.hearth.ui.theme.HearthShapeSmall
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.unit.toSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -82,16 +89,22 @@ import kotlin.math.roundToInt
 fun Toggle(checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, color: Color = HearthColors.Mint, enabled: Boolean = true, label: String? = null) {
     val reduce = LocalReduceMotion.current
     val track by animateColorAsState(if (checked) color else HearthColors.Card3, if (reduce) snap() else HearthMotion.fast(), label = "track")
-    val x by animateDpAsState(if (checked) 25.dp else 3.dp, if (reduce) snap() else HearthMotion.normal(), label = "thumb")
+    val x by animateDpAsState(if (checked) 25.dp else 3.dp, if (reduce) snap() else Liquid.bounce(), label = "thumb")
+    // The thumb is a drop: it widens under the finger and while it travels, then rounds up again.
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val moving = kotlin.math.abs(x.value - (if (checked) 25f else 3f)) > 1.5f
+    val stretch by animateDpAsState(if ((pressed || moving) && !reduce) 7.dp else 0.dp, if (reduce) snap() else Liquid.settle(), label = "stretch")
     Box(
         modifier
             .size(width = 52.dp, height = 30.dp)
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .semantics { role = Role.Switch; toggleableState = ToggleableState(checked); if (label != null) contentDescription = label }
-            .pressable({ onChange(!checked) }, enabled = enabled, shape = CircleShape)
-            .clip(CircleShape).background(track).border(1.dp, if (checked) Color.Transparent else HearthColors.Border2, CircleShape),
+            .clip(CircleShape)
+            .clickable(source, indication = null, enabled = enabled) { onChange(!checked) }
+            .background(track).border(1.dp, if (checked) Color.Transparent else HearthColors.Border2, CircleShape),
     ) {
-        Box(Modifier.offset(x = x).align(Alignment.CenterStart).size(24.dp).clip(CircleShape).background(if (checked) HearthColors.OnMint else HearthColors.Muted))
+        Box(Modifier.offset(x = x - if (checked) stretch else 0.dp).align(Alignment.CenterStart).size(width = 24.dp + stretch, height = 24.dp).clip(CircleShape).background(if (checked) HearthColors.OnMint else HearthColors.Muted))
     }
 }
 
@@ -276,20 +289,24 @@ fun HSlider(
 /** A row of choices where exactly one is picked. Sizes to its labels; [fill] shares the full width instead. */
 @Composable
 fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier, fill: Boolean = false) {
-    Row(
-        modifier.clip(HearthShapeSmall).background(Color.Black.copy(alpha = 0.22f)).border(1.dp, Color.White.copy(alpha = 0.06f), HearthShapeSmall).padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        options.forEach { (key, text) ->
-            val on = key == selected
-            Box(
-                (if (fill) Modifier.weight(1f) else Modifier).height(40.dp)
-                    .semantics { role = Role.RadioButton; this.selected = on }
-                    .pressable({ onSelect(key) }, shape = RoundedCornerShape(11.dp))
-                    .clip(RoundedCornerShape(11.dp)).background(if (on) HearthColors.Card3 else Color.Transparent)
-                    .padding(horizontal = if (fill) 4.dp else 12.dp),
-                contentAlignment = Alignment.Center,
-            ) { Text(text, style = HearthType.TileLabel.copy(color = if (on) HearthColors.Text else HearthColors.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    // Each option reports where it sits; one glass drop slides between them.
+    val spots = remember { mutableStateMapOf<Int, androidx.compose.ui.geometry.Rect>() }
+    val at = options.indexOfFirst { it.first == selected }
+    Box(modifier.clip(HearthShapeSmall).background(Color.Black.copy(alpha = 0.22f)).border(1.dp, Color.White.copy(alpha = 0.06f), HearthShapeSmall).padding(4.dp)) {
+        LiquidIndicator(spots[at], vertical = false, shape = RoundedCornerShape(11.dp), tint = HearthColors.Card3)
+        Row(Modifier.then(if (fill) Modifier.fillMaxWidth() else Modifier), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            options.forEachIndexed { i, (key, text) ->
+                val on = key == selected
+                val tint by animateColorAsState(if (on) HearthColors.Text else HearthColors.Muted, HearthMotion.normal(), label = "segText")
+                Box(
+                    (if (fill) Modifier.weight(1f) else Modifier).height(40.dp)
+                        .onPlaced { c -> c.parentLayoutCoordinates?.let { row -> spots[i] = row.localBoundingBoxOf(c, clipBounds = false) } }
+                        .semantics { role = Role.RadioButton; this.selected = on }
+                        .pressable({ onSelect(key) }, shape = RoundedCornerShape(11.dp))
+                        .padding(horizontal = if (fill) 4.dp else 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(text, style = HearthType.TileLabel.copy(color = tint), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
         }
     }
 }
