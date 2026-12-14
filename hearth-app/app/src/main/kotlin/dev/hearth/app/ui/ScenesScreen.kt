@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +42,7 @@ import dev.hearth.model.DeviceState
 import dev.hearth.model.DeviceType
 import dev.hearth.model.HearthConfig
 import dev.hearth.model.Language
+import dev.hearth.model.PcApp
 import dev.hearth.model.PcPowerAction
 import dev.hearth.model.Scene
 import dev.hearth.model.Schedule
@@ -130,6 +132,8 @@ private fun stepIcon(s: Step, cfg: HearthConfig) = when (s) {
     is Step.PcPower -> when (s.action) { PcPowerAction.SLEEP -> "moon"; PcPowerAction.LOCK -> "lock"; PcPowerAction.SCREEN_OFF -> "monitor-off"; else -> "power" }
     is Step.DeviceSet -> cfg.device(s.deviceId)?.type?.icon() ?: "circle-alert"
     is Step.OpenOnPc -> cfg.launch.firstOrNull { it.id == s.launchId }?.icon ?: "app-window"
+    is Step.OpenApp -> "app-window"
+    is Step.CloseApp -> "x"
     is Step.RunAction -> cfg.action(s.actionId)?.icon ?: "zap"
     is Step.Delay -> "timer"
     is Step.PcVolume -> "volume-2"
@@ -221,12 +225,14 @@ private fun SceneSteps(scene: Scene, m: Modifier) {
 
 private enum class StepKind(val icon: String, val vi: String, val en: String) {
     DEVICE("lightbulb", "Thiết bị", "Device"), PC("power", "Nguồn PC", "PC power"), OPEN("app-window", "Mở trên PC", "Open on PC"),
+    CLOSE("x", "Đóng trên PC", "Close on PC"),
     VOLUME("volume-2", "Âm lượng PC", "PC volume"), ACTION("zap", "Nút bấm", "Button"), DELAY("timer", "Chờ", "Wait"), BRIGHTNESS("sun-medium", "Độ sáng tablet", "Tablet brightness"),
 }
 
 private fun kindOf(s: Step?) = when (s) {
     is Step.PcPower -> StepKind.PC
-    is Step.OpenOnPc -> StepKind.OPEN
+    is Step.OpenOnPc, is Step.OpenApp -> StepKind.OPEN
+    is Step.CloseApp -> StepKind.CLOSE
     is Step.PcVolume -> StepKind.VOLUME
     is Step.RunAction -> StepKind.ACTION
     is Step.Delay -> StepKind.DELAY
@@ -267,8 +273,19 @@ private fun ColumnScope.StepEditor(initial: Step?, close: () -> Unit, onSave: (S
                 )
                 ChipFlow { names.forEach { (a, n) -> Chip(n, (step as? Step.PcPower)?.action == a, { step = Step.PcPower(a) }) } }
             }
-            StepKind.OPEN -> if (cfg.launch.isEmpty()) Text(tr("Ghép nối PC để chọn ứng dụng.", "Pair the PC to choose apps."), style = HearthType.Small)
-                else ChipFlow { cfg.launch.forEach { l -> Chip(l.name, (step as? Step.OpenOnPc)?.launchId == l.id, { step = Step.OpenOnPc(l.id) }, icon = l.icon) } }
+            StepKind.OPEN -> {
+                if (cfg.launch.isNotEmpty()) {
+                    Text(tr("Trong Mở nhanh", "Quick launch"), style = HearthType.Small); Spacer(Modifier.height(8.dp))
+                    ChipFlow { cfg.launch.forEach { l -> Chip(l.name, (step as? Step.OpenOnPc)?.launchId == l.id, { step = Step.OpenOnPc(l.id) }, icon = l.icon) } }
+                    Spacer(Modifier.height(18.dp))
+                }
+                PcAppPicker(tr("Mọi app trên PC", "Every app on the PC"), (step as? Step.OpenApp)?.let { PcApp(it.appId, it.name) }) { step = Step.OpenApp(it.id, it.name) }
+            }
+            StepKind.CLOSE -> {
+                Text(tr("Đóng như khi bấm nút X. App đang có việc chưa lưu sẽ hỏi trên PC, không bị tắt ngang.", "Closes it the way its X button does. An app with unsaved work asks on the PC first."), style = HearthType.Small)
+                Spacer(Modifier.height(12.dp))
+                PcAppPicker(tr("Tìm app", "Find an app"), (step as? Step.CloseApp)?.let { PcApp(it.appId, it.name) }) { step = Step.CloseApp(it.id, it.name) }
+            }
             StepKind.ACTION -> if (cfg.actions.isEmpty()) Text(tr("Chưa có nút nào. Tạo ở mục Nút bấm.", "No buttons yet. Create one in Actions."), style = HearthType.Small)
                 else ChipFlow { cfg.actions.forEach { a -> Chip(a.name, (step as? Step.RunAction)?.actionId == a.id, { step = Step.RunAction(a.id) }, icon = a.icon) } }
             StepKind.DELAY -> Pick(listOf(1, 2, 3, 5, 10, 30, 60, 120), (step as? Step.Delay)?.seconds, { lang.t("$it giây", "$it s") }) { step = Step.Delay(it) }
@@ -281,6 +298,55 @@ private fun ColumnScope.StepEditor(initial: Step?, close: () -> Unit, onSave: (S
     SaveBar(dirty, step != null, if (initial == null) tr("Thêm vào cảnh", "Add to scene") else tr("Lưu bước", "Save step"), { step?.let { onSave(it) }; close() }, close, isNew = initial == null, problem = tr("Chọn một việc để làm", "Pick something to do"))
     Spacer(Modifier.height(8.dp))
 }
+
+/** The apps of the PC, read from it right now: the open ones first, the rest by typing a few letters. */
+@Composable
+private fun PcAppPicker(label: String, selected: PcApp?, onPick: (PcApp) -> Unit) {
+    val g = LocalGraph.current
+    val lang = LocalLang.current
+    val pc by g.pc.state.state()
+    var apps by remember { mutableStateOf<List<PcApp>?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val blocked = pc.blocked(lang)
+    LaunchedEffect(blocked == null) {
+        if (blocked != null) return@LaunchedEffect
+        problem = null
+        g.pc.apps().onSuccess { apps = it }.onFailure { problem = it.message ?: lang.t("Không đọc được danh sách app", "Couldn't read the app list") }
+    }
+    fun same(a: PcApp) = selected != null && (a.id == selected.id || a.name.equals(selected.name, ignoreCase = true))
+    val list = apps
+    if (list == null) {
+        // The app picked before still shows while the PC is off.
+        if (selected != null) { ChipFlow { Chip(selected.name, true, {}, icon = "app-window") }; Spacer(Modifier.height(10.dp)) }
+        Text(blocked?.let { tr("$it. Danh sách app hiện ra khi PC đã nối.", "$it. The apps show once it is connected.") } ?: problem ?: tr("Đang đọc app trên PC…", "Reading the PC's apps…"), style = HearthType.Small)
+        return
+    }
+    SearchChips(
+        label, tr("Gõ vài chữ, ví dụ: chrome", "Type a few letters, such as: chrome"), list.sortedByDescending { if (same(it)) 2 else if (it.running) 1 else 0 },
+        { it.name }, ::same, { if (it.running) "circle-dot" else null }, tr("Dấu tròn: đang mở.", "A dot means open."), onPick,
+    )
+}
+
+/** A long list to pick one thing from: the first few as chips, the rest by typing part of a name. */
+@Composable
+private fun <T> SearchChips(label: String, hint: String, items: List<T>, name: (T) -> String, selected: (T) -> Boolean, icon: (T) -> String?, legend: String?, onPick: (T) -> Unit) {
+    var typed by remember { mutableStateOf("") }
+    Field(label, typed, { typed = it }, hint = hint)
+    Spacer(Modifier.height(12.dp))
+    val words = fold(typed.trim()).split(' ').filter { it.isNotEmpty() }
+    val found = items.filter { i -> val n = fold(name(i)); words.all { it in n } }
+    ChipFlow { found.take(CHIPS_SHOWN).forEach { i -> Chip(name(i), selected(i), { onPick(i) }, icon = icon(i)) } }
+    Spacer(Modifier.height(10.dp))
+    val more = found.size - CHIPS_SHOWN
+    val rest = when {
+        found.isEmpty() -> tr("Không thấy mục nào tên “${typed.trim()}”.", "Nothing called “${typed.trim()}”.")
+        more > 0 -> tr("Còn $more mục nữa, gõ tên để tìm.", "$more more, type a name to find them.")
+        else -> null
+    }
+    Text(listOfNotNull(legend, rest).joinToString(" "), style = HearthType.Small)
+}
+
+private const val CHIPS_SHOWN = 24
 
 @Composable
 private fun ChipFlow(content: @Composable () -> Unit) =

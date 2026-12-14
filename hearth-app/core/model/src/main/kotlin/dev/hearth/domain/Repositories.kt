@@ -10,6 +10,7 @@ import dev.hearth.model.DeviceState
 import dev.hearth.model.HearthConfig
 import dev.hearth.model.Link
 import dev.hearth.model.NetState
+import dev.hearth.model.PcApp
 import dev.hearth.model.PcPowerAction
 import dev.hearth.model.PcState
 import dev.hearth.model.SpeedProgress
@@ -58,6 +59,11 @@ interface PcRepository {
     suspend fun setMuted(muted: Boolean): Result<Unit>
     suspend fun media(cmd: MediaCmd): Result<Unit>
     suspend fun launch(id: String): Result<Unit>
+    /** Every app in the PC's Start menu. */
+    suspend fun apps(): Result<List<PcApp>>
+    suspend fun openApp(id: String, name: String): Result<Unit>
+    /** Fails when the app is still there a few seconds later, usually because it asks to save. */
+    suspend fun closeApp(id: String, name: String): Result<Unit>
     suspend fun sendText(text: String): Result<Unit>
     suspend fun sendKeys(combo: String): Result<Unit>
     fun mouseMove(dx: Float, dy: Float)

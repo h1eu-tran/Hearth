@@ -128,6 +128,8 @@ class ViStepLabeler(private val cfg: () -> HearthConfig) : StepLabeler {
         }
         is Step.DeviceSet -> "${cfg().device(step.deviceId)?.name ?: step.deviceId}: ${describe(step.command)}"
         is Step.OpenOnPc -> "Mở ${cfg().launch.firstOrNull { it.id == step.launchId }?.name ?: step.launchId}"
+        is Step.OpenApp -> "Mở ${step.name}"
+        is Step.CloseApp -> "Đóng ${step.name}"
         is Step.RunAction -> cfg().action(step.actionId)?.name ?: step.actionId
         is Step.Delay -> "Chờ ${step.seconds} giây"
         is Step.PcVolume -> "Âm lượng PC ${step.level}%"

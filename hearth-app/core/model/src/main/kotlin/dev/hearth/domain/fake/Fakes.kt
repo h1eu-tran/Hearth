@@ -37,6 +37,7 @@ import dev.hearth.model.Link
 import dev.hearth.model.MediaState
 import dev.hearth.model.MonitorStatus
 import dev.hearth.model.NetState
+import dev.hearth.model.PcApp
 import dev.hearth.model.PcPower
 import dev.hearth.model.PcState
 import dev.hearth.model.PcStats
@@ -118,6 +119,7 @@ class FakePcRepository(
             audio = AudioState(38, false, "Loa"),
             media = MediaState(tracks[0].first, tracks[0].second, "Spotify", true, 41, 214),
             foreground = "VS Code",
+            openApps = listOf(PcApp("app_vs_code", "VS Code", true), PcApp("app_spotify", "Spotify", true)),
             cpuHistory = List(40) { Random.nextFloat() * 16 + 10 },
             gpuHistory = List(40) { Random.nextFloat() * 6 + 4 },
             lastSeenMs = System.currentTimeMillis(),
@@ -199,6 +201,10 @@ class FakePcRepository(
     }
 
     override suspend fun shutdownIn(seconds: Int) = requireOn() ?: Result.success(_state.update { it.copy(shutdownAtMs = System.currentTimeMillis() + seconds * 1000L) })
+    private val installed = listOf("Calculator", "Claude", "Discord", "Excel", "File Explorer", "Google Chrome", "Notepad", "Photoshop", "Spotify", "Steam", "Telegram", "Terminal", "VS Code", "Word", "Zalo").map { PcApp("app_" + it.lowercase().replace(' ', '_'), it) }
+    override suspend fun apps() = requireOn()?.let { Result.failure(it.exceptionOrNull()!!) } ?: Result.success(installed.map { a -> a.copy(running = _state.value.openApps.orEmpty().any { it.id == a.id }) })
+    override suspend fun openApp(id: String, name: String) = requireOn() ?: Result.success(_state.update { s -> s.copy(foreground = name, openApps = s.openApps.orEmpty().filter { it.id != id } + PcApp(id, name, true)) })
+    override suspend fun closeApp(id: String, name: String) = requireOn() ?: Result.success(_state.update { s -> s.copy(openApps = s.openApps.orEmpty().filter { it.id != id }) })
     override suspend fun cancelShutdown() = requireOn() ?: Result.success(_state.update { it.copy(shutdownAtMs = null) })
 
     private fun requireOn(): Result<Unit>? = if (_state.value.isOn) null else Result.failure(IllegalStateException("PC đang tắt"))

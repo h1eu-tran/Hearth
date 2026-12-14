@@ -5,6 +5,7 @@ import dev.hearth.model.Condition
 import dev.hearth.model.Health
 import dev.hearth.model.HearthConfig
 import dev.hearth.model.NetState
+import dev.hearth.model.PcPower
 import dev.hearth.model.PcPowerAction
 import dev.hearth.model.PcState
 import dev.hearth.model.Requirement
@@ -228,6 +229,9 @@ class SceneEngine(
         }
         is Step.DeviceSet -> home.send(step.deviceId, step.command).fold({ StepOutcome.Done() }, { StepOutcome.Failed(it.message ?: "Failed") })
         is Step.OpenOnPc -> needAgent(step) ?: pc.launch(step.launchId).fold({ StepOutcome.Done() }, { StepOutcome.Failed(it.message ?: "Failed") })
+        is Step.OpenApp -> needAgent(step) ?: pc.openApp(step.appId, step.name).fold({ StepOutcome.Done() }, { StepOutcome.Failed(it.message ?: "Failed") })
+        // A PC that is off has nothing open, and waiting for it would only hold up the rest of a "good night" scene.
+        is Step.CloseApp -> if (pc.state.value.power in setOf(PcPower.OFF, PcPower.SLEEPING, PcPower.SHUTTING_DOWN)) StepOutcome.Done() else needAgent(step) ?: pc.closeApp(step.appId, step.name).fold({ StepOutcome.Done() }, { StepOutcome.Failed(it.message ?: "Failed") })
         is Step.PcVolume -> needAgent(step) ?: pc.setVolume(step.level).fold({ StepOutcome.Done() }, { StepOutcome.Failed(it.message ?: "Failed") })
         is Step.TabletBrightness -> { tablet.setBrightness(step.percent); StepOutcome.Done() }
         is Step.RunAction -> {
@@ -257,6 +261,8 @@ class DefaultStepLabeler(private val cfg: () -> HearthConfig) : StepLabeler {
         is Step.PcPower -> "PC: ${step.action.name.lowercase()}"
         is Step.DeviceSet -> "${cfg().device(step.deviceId)?.name ?: step.deviceId}: ${describe(step.command)}"
         is Step.OpenOnPc -> "Open ${cfg().launch.firstOrNull { it.id == step.launchId }?.name ?: step.launchId}"
+        is Step.OpenApp -> "Open ${step.name}"
+        is Step.CloseApp -> "Close ${step.name}"
         is Step.RunAction -> cfg().action(step.actionId)?.name ?: step.actionId
         is Step.Delay -> "Wait ${step.seconds}s"
         is Step.PcVolume -> "PC volume ${step.level}%"

@@ -122,6 +122,14 @@ sealed interface Step {
     @Serializable @SerialName("open_on_pc")
     data class OpenOnPc(val launchId: String, override val timeoutSec: Int = 15) : Step
 
+    /** Opens an app of the PC's Start menu. [name] is for showing, and finds the app again when an update changed its id. */
+    @Serializable @SerialName("open_app")
+    data class OpenApp(val appId: String, val name: String, override val timeoutSec: Int = 15) : Step
+
+    /** Closes the app's windows the way their X button does, so unsaved work is asked about, never lost. */
+    @Serializable @SerialName("close_app")
+    data class CloseApp(val appId: String, val name: String, override val timeoutSec: Int = 15) : Step
+
     @Serializable @SerialName("run_action")
     data class RunAction(val actionId: String, override val timeoutSec: Int = 20) : Step
 
@@ -138,9 +146,9 @@ sealed interface Step {
 /** Steps that can safely run twice. Used to resume a scene run after the app restarts. */
 val Step.idempotent: Boolean
     get() = when (this) {
-        is Step.DeviceSet, is Step.PcVolume, is Step.TabletBrightness, is Step.Delay -> true
+        is Step.DeviceSet, is Step.PcVolume, is Step.TabletBrightness, is Step.Delay, is Step.CloseApp -> true
         is Step.PcPower -> action == PcPowerAction.ON || action == PcPowerAction.LOCK || action == PcPowerAction.SCREEN_OFF
-        is Step.OpenOnPc, is Step.RunAction -> false
+        is Step.OpenOnPc, is Step.OpenApp, is Step.RunAction -> false
     }
 
 @Serializable

@@ -13,6 +13,7 @@ import dev.hearth.model.BlynkPowerMethod
 import dev.hearth.model.BootStep
 import dev.hearth.model.Link
 import dev.hearth.model.MediaState
+import dev.hearth.model.PcApp
 import dev.hearth.model.PcPower
 import dev.hearth.model.PcState
 import dev.hearth.model.PcStats
@@ -117,7 +118,7 @@ class RealPcRepository(
                 if (connected) break
             }
             if (_state.value.agent == Link.CONNECTED || _state.value.agent == Link.CONNECTING) {
-                _state.update { it.copy(agent = Link.OFFLINE, stats = null, route = Route.NONE, shutdownAtMs = null) }
+                _state.update { it.copy(agent = Link.OFFLINE, stats = null, route = Route.NONE, shutdownAtMs = null, openApps = null) }
             }
             delay(if (booting) 2_000 else b.next())
         }
@@ -152,6 +153,7 @@ class RealPcRepository(
             is AgentEvent.Media -> _state.update { it.copy(media = e.media?.let { m -> MediaState(m.title, m.artist, m.app, m.playing, m.positionSec, m.durationSec) }) }
             is AgentEvent.Power -> if (e.state == "shutting_down") _state.update { it.copy(power = PcPower.SHUTTING_DOWN) } else if (e.state == "sleeping") _state.update { it.copy(power = PcPower.SLEEPING) }
             is AgentEvent.Timer -> _state.update { it.copy(shutdownAtMs = e.inSec?.let { s -> t + s * 1000L }) }
+            is AgentEvent.Apps -> _state.update { it.copy(openApps = e.open.map { a -> PcApp(a.id, a.name, true) }) }
             is AgentEvent.Screen -> frames.tryEmit(e.jpeg)
         }
     }
@@ -286,6 +288,12 @@ class RealPcRepository(
 
     override suspend fun media(cmd: MediaCmd) = withAgent { it.media(cmd.name.lowercase()) }
     override suspend fun launch(id: String) = withAgent { it.launch(id) }
+    override suspend fun apps(): Result<List<PcApp>> {
+        var list = emptyList<PcApp>()
+        return withAgent { c -> list = c.apps().map { PcApp(it.id, it.name, it.running) } }.map { list }
+    }
+    override suspend fun openApp(id: String, name: String) = withAgent { it.openApp(id, name) }
+    override suspend fun closeApp(id: String, name: String) = withAgent { if (it.closeApp(id, name).stillOpen > 0) error("$name vẫn còn mở, có thể đang hỏi lưu trên PC") }
     override suspend fun sendText(text: String) = withAgent { it.text(text.take(2000)) }
     override suspend fun sendKeys(combo: String) = withAgent { it.keys(combo) }
 

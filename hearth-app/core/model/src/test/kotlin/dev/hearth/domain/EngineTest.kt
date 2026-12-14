@@ -95,6 +95,25 @@ class EngineTest {
         bg.coroutineContext.cancelChildren()
     }
 
+    @Test
+    fun appStepsOpenAndCloseOnThePcAndDontWaitForOneThatIsOff() = runTest {
+        val bg = TestScope(StandardTestDispatcher(testScheduler))
+        val cfg = InMemoryConfigRepository(DemoConfig.config)
+        val home = FakeHomeRepository { cfg.config.value }
+        val net = FakeNetworkRepository(bg) { cfg.config.value }
+        fun engine(pc: PcRepository) = SceneEngine(bg, cfg, pc, home, net, FakeActionRunner(), NoTabletControl, InMemoryAlertCenter(), InMemorySceneRunStore(), DefaultStepLabeler { cfg.config.value })
+        val on = FakePcRepository(bg)
+        engine(on).runSteps("Apps", listOf(Step.OpenApp("app_zalo", "Zalo"), Step.CloseApp("app_spotify", "Spotify")))
+        testScheduler.advanceTimeBy(2_000)
+        assertEquals(listOf("VS Code", "Zalo"), on.state.value.openApps!!.map { it.name })
+
+        val off = engine(FakePcRepository(bg, startOn = false))
+        off.runSteps("Off", listOf(Step.CloseApp("app_spotify", "Spotify")))
+        testScheduler.advanceTimeBy(1_000)
+        assertEquals(listOf(StepStatus.DONE), off.current.value!!.steps.map { it.status })
+        bg.coroutineContext.cancelChildren()
+    }
+
     /** Ticks the engine on Monday 15 June 2026 at 08:30 and says which scene ran. */
     private fun sceneAt0830(change: (Scene) -> Scene): String? {
         var ran: String? = null

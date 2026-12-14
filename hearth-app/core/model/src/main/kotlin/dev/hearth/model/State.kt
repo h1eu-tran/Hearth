@@ -38,6 +38,9 @@ data class MediaState(
     val durationSec: Int? = null,
 )
 
+/** An app of the PC's Start menu. */
+data class PcApp(val id: String, val name: String, val running: Boolean = false)
+
 data class PcState(
     val power: PcPower = PcPower.UNKNOWN,
     val agent: Link = Link.NOT_SET_UP,
@@ -55,6 +58,8 @@ data class PcState(
     val screenPreviewAllowed: Boolean = false,
     /** When the PC turns itself off, while a timer is set on it. */
     val shutdownAtMs: Long? = null,
+    /** The apps with a window open. Null while the agent isn't connected or doesn't say. */
+    val openApps: List<PcApp>? = null,
 ) {
     val isOn get() = power == PcPower.ON
 }

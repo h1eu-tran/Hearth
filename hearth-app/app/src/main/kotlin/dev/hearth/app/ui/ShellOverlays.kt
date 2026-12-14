@@ -124,7 +124,8 @@ internal fun BoxScope.AlertsDrawer(open: Boolean, onClose: () -> Unit) {
 
 private data class Command(val icon: String, val title: String, val group: String, val run: () -> Unit)
 
-private fun fold(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").replace('đ', 'd')
+/** Lower case without accents, so "den" finds "Đèn". */
+internal fun fold(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").replace('đ', 'd')
 
 @Composable
 internal fun BoxScope.CommandPalette(open: Boolean, onClose: () -> Unit) {

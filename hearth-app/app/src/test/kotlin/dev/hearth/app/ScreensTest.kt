@@ -140,6 +140,9 @@ class ScreensTest {
 
     @Test fun customize() = shot("edit_home", tap = "Tùy chỉnh") { open(Section.HOME, 0) }
     @Test fun stepEditor() = shot("edit_step", tap = "Đèn bàn: sáng 100%") { open(Section.SCENES, 0) }
+    private fun step(name: String, step: dev.hearth.model.Step, label: String) = shot(name, graph = { g -> runBlocking { g.config.update { c -> c.copy(scenes = c.scenes.map { s -> if (s.id == "work") s.copy(steps = listOf(step) + s.steps) else s }) } } }, tap = label) { open(Section.SCENES, 0) }
+    @Test fun openAppStep() = step("edit_step_open", dev.hearth.model.Step.OpenApp("app_zalo", "Zalo"), "Mở Zalo")
+    @Test fun closeAppStep() = step("edit_step_close", dev.hearth.model.Step.CloseApp("app_spotify", "Spotify"), "Đóng Spotify")
     @Test fun automationEditor() = shot("edit_automation", tap = "Bật đèn cổng khi hoàng hôn") { open(Section.SCENES, 2) }
 
     @Test fun deviceSettings() = shot("edit_device") { g -> openRoomEditor(); sheet = dev.hearth.app.ui.SheetRequest(640.dp) { close -> dev.hearth.app.ui.DeviceSettings(g.config.config.value.devices.first { it.type == DeviceType.FAN }.id, close) } }
