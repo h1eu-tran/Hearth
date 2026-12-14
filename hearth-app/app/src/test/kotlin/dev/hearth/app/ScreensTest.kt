@@ -15,6 +15,8 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -125,6 +127,9 @@ class ScreensTest {
     @Test fun pcOff() = shot("state_pc_off", graph = off) { open(Section.PC, 0) }
     @Test fun remotePcOff() = shot("state_remote_pc_off", graph = off) { open(Section.PC, 1) }
     @Test fun pcBooting() = shot("state_pc_booting", graph = { g -> off(g); g.pcUntil(PcPower.BOOTING) { powerOn() } }) { open(Section.PC, 0) }
+    @Test fun pcTimer() = shot("pc_timer", tap = "Hẹn giờ tắt máy") { open(Section.PC, 0) }
+    @Test fun pcTimerSet() = shot("pc_timer_set", graph = { g -> runBlocking { g.pc.shutdownIn(5_430) } }) { open(Section.PC, 0) }
+    @Test fun homeTimerSet() = shot("home_timer_set", graph = { g -> runBlocking { g.pc.shutdownIn(5_430) } }) { open(Section.HOME, 0) }
     @Test fun alerts() = shot("overlay_alerts") { alertsOpen = true }
     @Test fun palette() = shot("overlay_palette") { paletteOpen = true }
     @Test fun screensaver() = shot("overlay_rest") { resting = true }
@@ -137,6 +142,24 @@ class ScreensTest {
 
     @Test fun customize() = shot("edit_home", tap = "Tùy chỉnh") { open(Section.HOME, 0) }
     @Test fun stepEditor() = shot("edit_step", tap = "Đèn bàn: sáng 100%") { open(Section.SCENES, 0) }
+    private fun step(name: String, step: dev.hearth.model.Step, label: String) = shot(name, graph = { g -> runBlocking { g.config.update { c -> c.copy(scenes = c.scenes.map { s -> if (s.id == "work") s.copy(steps = listOf(step) + s.steps) else s }) } } }, tap = label) { open(Section.SCENES, 0) }
+    @Test fun openAppStep() = step("edit_step_open", dev.hearth.model.Step.OpenApp("app_zalo", "Zalo"), "Mở Zalo")
+    @Test fun closeAppStep() = step("edit_step_close", dev.hearth.model.Step.CloseApp("app_spotify", "Spotify"), "Đóng Spotify")
+    @Test fun customLinkStep() = step("edit_step_link", dev.hearth.model.Step.OpenLink("https://www.youtube.com/"), "Mở link youtube.com")
+    @Test fun customKeysStep() = step("edit_step_keys", dev.hearth.model.Step.PcKeys("Ctrl+Shift+S"), "Nhấn Ctrl+Shift+S trên PC")
+    @Test fun customHaStep() = step("edit_step_ha", dev.hearth.model.Step.HaRun("notify.iphone", "iPhone", "Nhà đã tắt hết đèn"), "Nhắn iPhone: Nhà đã tắt hết đèn")
+    private fun rule(name: String, t: dev.hearth.model.Trigger, tap: String? = "Thử") = shot(name, graph = { g -> runBlocking { g.config.update { c -> c.copy(automations = listOf(dev.hearth.model.Automation("x", "Thử", trigger = t, action = dev.hearth.model.AutomationAction.Alert("Xong")))) } } }, tap = tap) { open(Section.SCENES, 2) }
+    @Test fun personTrigger() = rule("edit_trigger_person", dev.hearth.model.Trigger.HaState("person.hieu", "Hiếu", value = "home"))
+    @Test fun readingTrigger() = rule("edit_trigger_reading", dev.hearth.model.Trigger.HaState("sensor.bedroom_pm25", "PM2.5 phòng ngủ", dev.hearth.model.StateOp.ABOVE, "35"))
+    @Test fun appTrigger() = rule("edit_trigger_app", dev.hearth.model.Trigger.PcAppChanged("app_spotify", "Spotify"))
+    @Test fun batteryTrigger() = rule("edit_trigger_battery", dev.hearth.model.Trigger.TabletBattery())
+    @Test fun newAutomation() = shot("edit_trigger_new", tap = "Tự động mới") { open(Section.SCENES, 2) }
+    @Test fun webAddresses() {
+        fun ok(s: String) = dev.hearth.app.ui.webAddress(s)
+        assertEquals("https://youtube.com", ok(" youtube.com "))
+        assertEquals("http://nas.lan:80/a?b=1", ok("http://nas.lan:80/a?b=1"))
+        listOf("", "xin chào", "file:///C:/a.exe", "C:\\a.exe", "ms-settings:", "javascript:alert(1)", "youtube").forEach { assertNull(it, ok(it)) }
+    }
     @Test fun automationEditor() = shot("edit_automation", tap = "Bật đèn cổng khi hoàng hôn") { open(Section.SCENES, 2) }
 
     @Test fun deviceSettings() = shot("edit_device") { g -> openRoomEditor(); sheet = dev.hearth.app.ui.SheetRequest(640.dp) { close -> dev.hearth.app.ui.DeviceSettings(g.config.config.value.devices.first { it.type == DeviceType.FAN }.id, close) } }
@@ -153,6 +176,9 @@ class ScreensTest {
     @Test fun fanPanel() = panel("device_fan", "bedroom_fan")
     @Test fun remotePanel() = panel("device_ac", "bedroom_ac")
     @Test fun climatePanel() = panel("device_climate", "living_ac")
+    @Test fun climateSettings() = panel("device_climate_settings", "living_ac", "Cài đặt máy")
+    @Test fun phonePanel() = panel("device_phone", "phone")
+    @Test fun homeClimate() = shot("home_climate", graph = { g -> runBlocking { g.config.update { c -> c.copy(devices = c.devices.map { it.copy(favourite = it.id in setOf("living_ac", "bedroom_fan", "desk_lamp")) }) }; g.home.send("living_ac", dev.hearth.model.DeviceCommand.Power(true)) } }) { open(Section.HOME, 0) }
     @Test fun wallSwitchPanel() = panel("device_switch", "middle_light")
 
     /** A new tablet has no rooms, scenes or buttons yet. */
@@ -327,6 +353,23 @@ class ScreensTest {
         compose.onAllNodesWithText("Lưu").onFirst().performClick()
         until("saved") { g.config.config.value.device("bedroom_fan")!!.speedLevels == 6 && g.saves.state.value is dev.hearth.domain.SaveState.Saved }
         assertNull(live.sheet)
+    }
+
+    /** "Ctrl+Shift+S" passes through "Ctrl+S", which is also a ready-made choice. */
+    @Test fun typingAKeyCombinationKeepsEveryLetter() {
+        val g = liveHome()
+        runBlocking { g.config.update { c -> c.copy(scenes = c.scenes.take(1).map { it.copy(steps = listOf(dev.hearth.model.Step.PcKeys("Alt+F9"))) }) } }
+        live.open(Section.SCENES, 0)
+        until("step listed") { sees("Nhấn Alt+F9 trên PC") }
+        compose.onAllNodesWithText("Nhấn Alt+F9 trên PC").onFirst().performClick()
+        until("editor open") { sees("Hoặc tổ hợp khác") }
+        compose.onAllNodesWithText("Alt+F9").onLast().performTextClearance()
+        "Ctrl+Shift+S".forEach { ch -> compose.onNode(androidx.compose.ui.test.isFocused()).performTextInput(ch.toString()) }
+        until("typed") { sees("Ctrl+Shift+S") }
+        compose.onAllNodesWithText("Lưu bước").onFirst().performClick()
+        until("saved") { g.config.config.value.scenes[0].steps.single() == dev.hearth.model.Step.PcKeys("Ctrl+Shift+S") }
+        assertEquals("Ctlr", dev.hearth.app.ui.unknownKey("Ctlr+S"))
+        assertNull(dev.hearth.app.ui.unknownKey("Win+F12"))
     }
 
     @Test fun undoKeepsLaterEdits() {

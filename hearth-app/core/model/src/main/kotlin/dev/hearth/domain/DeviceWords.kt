@@ -37,6 +37,18 @@ object DeviceWords {
         listOf("temperature display", "temperature unit") to Word("Đơn vị nhiệt độ", "Temperature unit", "thermometer"),
     )
 
+    /** An AC's modes, presets and fan speeds keep the English names that its remote and Home Assistant use. */
+    private val acIcons = mapOf(
+        "auto" to "refresh-cw", "heat_cool" to "refresh-cw", "cool" to "snowflake", "heat" to "flame", "dry" to "droplets", "fan_only" to "fan", "off" to "power",
+        "none" to "circle-dot", "home" to "house", "sleep" to "bed", "eco" to "leaf", "comfort" to "sofa", "away" to "log-out", "boost" to "rocket", "activity" to "activity",
+    )
+    private val acModes = setOf("auto", "heat_cool", "cool", "heat", "dry", "fan_only")
+
+    fun ac(raw: String): String = raw.trim().replace('_', ' ').replaceFirstChar { it.uppercase() }
+    fun acIcon(raw: String): String? = acIcons[key(raw).replace(' ', '_')]
+    /** Whether [raw] is the name of an AC mode, as in "Cool", the number that holds the temperature of that mode. */
+    fun isAcMode(raw: String): Boolean = key(raw).replace(' ', '_') in acModes
+
     private val airQuality = mapOf(
         "excellent" to Word("Rất tốt", "Excellent"), "good" to Word("Tốt", "Good"), "moderate" to Word("Trung bình", "Moderate"), "fair" to Word("Trung bình", "Fair"),
         "poor" to Word("Kém", "Poor"), "bad" to Word("Kém", "Bad"), "unhealthy" to Word("Có hại", "Unhealthy"), "serious" to Word("Rất kém", "Serious"), "severe" to Word("Rất kém", "Severe"), "heavy pollution" to Word("Rất kém", "Very poor"), "hazardous" to Word("Nguy hại", "Hazardous"),

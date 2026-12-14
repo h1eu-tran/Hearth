@@ -377,7 +377,11 @@ private fun SecurityPage(onRestart: () -> Unit, activity: Activity?, askPin: (Pi
             if (pv != null) {
                 Spacer(Modifier.height(14.dp))
                 pv.error?.let { StatusPill(it, Tone.BAD, icon = "circle-x") }
-                pv.config?.let { x -> Text(tr("${x.rooms.size} phòng, ${x.devices.size} thiết bị, ${x.scenes.size} cảnh, ${x.actions.size} nút", "${x.rooms.size} rooms, ${x.devices.size} devices, ${x.scenes.size} scenes, ${x.actions.size} buttons"), style = HearthType.Body) }
+                pv.config?.let { x -> Text(tr("${x.rooms.size} phòng, ${x.devices.size} thiết bị, ${x.scenes.size} cảnh, ${x.automations.size} tự động, ${x.actions.size} nút", "${x.rooms.size} rooms, ${x.devices.size} devices, ${x.scenes.size} scenes, ${x.automations.size} automations, ${x.actions.size} buttons"), style = HearthType.Body) }
+                if (pv.paused.isNotEmpty()) Text(
+                    tr("Sẽ tắt sẵn để bạn xem lại trước khi bật: ${pv.paused.joinToString(", ")}. Chúng tự gõ phím, mở app, mở link trên PC, chạy script hoặc chạy nút.", "Comes in switched off, for you to check first: ${pv.paused.joinToString(", ")}. They press keys, open apps or links on the PC, or run scripts or buttons by themselves."),
+                    style = HearthType.Small, color = HearthColors.Amber,
+                )
                 pv.issues.take(5).forEach { i -> Text(i.message, style = HearthType.Small, color = if (i.error) HearthColors.Rose else HearthColors.Amber) }
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

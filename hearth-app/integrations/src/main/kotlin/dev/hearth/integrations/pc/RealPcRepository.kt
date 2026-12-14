@@ -13,6 +13,7 @@ import dev.hearth.model.BlynkPowerMethod
 import dev.hearth.model.BootStep
 import dev.hearth.model.Link
 import dev.hearth.model.MediaState
+import dev.hearth.model.PcApp
 import dev.hearth.model.PcPower
 import dev.hearth.model.PcState
 import dev.hearth.model.PcStats
@@ -117,7 +118,7 @@ class RealPcRepository(
                 if (connected) break
             }
             if (_state.value.agent == Link.CONNECTED || _state.value.agent == Link.CONNECTING) {
-                _state.update { it.copy(agent = Link.OFFLINE, stats = null, route = Route.NONE) }
+                _state.update { it.copy(agent = Link.OFFLINE, stats = null, route = Route.NONE, shutdownAtMs = null, openApps = null) }
             }
             delay(if (booting) 2_000 else b.next())
         }
@@ -151,6 +152,8 @@ class RealPcRepository(
             is AgentEvent.Audio -> _state.update { it.copy(audio = AudioState(e.audio.volume, e.audio.muted, e.audio.device)) }
             is AgentEvent.Media -> _state.update { it.copy(media = e.media?.let { m -> MediaState(m.title, m.artist, m.app, m.playing, m.positionSec, m.durationSec) }) }
             is AgentEvent.Power -> if (e.state == "shutting_down") _state.update { it.copy(power = PcPower.SHUTTING_DOWN) } else if (e.state == "sleeping") _state.update { it.copy(power = PcPower.SLEEPING) }
+            is AgentEvent.Timer -> _state.update { it.copy(shutdownAtMs = e.inSec?.let { s -> t + s * 1000L }) }
+            is AgentEvent.Apps -> _state.update { it.copy(openApps = e.open.map { a -> PcApp(a.id, a.name, true) }) }
             is AgentEvent.Screen -> frames.tryEmit(e.jpeg)
         }
     }
@@ -158,10 +161,11 @@ class RealPcRepository(
     /** When the agent is silent, works out whether the PC is on from Blynk, the plug and the LAN. */
     private suspend fun fallbackLoop() {
         var lastBlynk = 0L
+        var goneSince: Long? = null
         while (scope.isActive) {
             delay(if (booting) 5_000 else 15_000)
             val s = _state.value
-            if (s.agent == Link.CONNECTED) continue
+            if (s.agent == Link.CONNECTED) { goneSince = null; continue }
             val sources = pcCfg.powerSources
             var on: Boolean? = null
             // Free sources first. Blynk Free allows 30k messages a month, so it is asked only when nothing else can tell.
@@ -174,9 +178,13 @@ class RealPcRepository(
                     on = runCatching { blynk.read(pcCfg.blynkPowerPin) }.getOrNull()?.let { it == "1" }
                 }
             }
+            if (on == true) goneSince = null else if (on == false && goneSince == null) goneSince = now()
+            // A restart is also off for a moment, so shutting down only becomes off once it lasts.
+            val stayedOff = on == false && goneSince?.let { now() - it >= OFF_AFTER_MS } == true
             val w = plugWatts()?.toInt()
             _state.update { cur ->
                 val power = when {
+                    cur.power == PcPower.SHUTTING_DOWN && stayedOff -> PcPower.OFF
                     cur.power == PcPower.BOOTING || cur.power == PcPower.SHUTTING_DOWN -> cur.power
                     on == true -> PcPower.ON
                     on == false -> if (cur.power == PcPower.SLEEPING) PcPower.SLEEPING else PcPower.OFF
@@ -271,6 +279,12 @@ class RealPcRepository(
         return runCatching { block(c) }
     }
 
+    override suspend fun shutdownIn(seconds: Int) = withAgent { it.shutdownIn(seconds) }
+        .onSuccess { _state.update { s -> s.copy(shutdownAtMs = now() + seconds * 1000L) } }
+
+    override suspend fun cancelShutdown() = withAgent { it.cancelShutdown() }
+        .onSuccess { _state.update { s -> s.copy(shutdownAtMs = null) } }
+
     override suspend fun setVolume(level: Int) = withAgent { it.audio(AgentAudioSet(volume = level.coerceIn(0, 100))) }
         .onSuccess { _state.update { s -> s.copy(audio = s.audio.copy(volume = level, muted = false)) } }
 
@@ -279,6 +293,13 @@ class RealPcRepository(
 
     override suspend fun media(cmd: MediaCmd) = withAgent { it.media(cmd.name.lowercase()) }
     override suspend fun launch(id: String) = withAgent { it.launch(id) }
+    override suspend fun apps(): Result<List<PcApp>> {
+        var list = emptyList<PcApp>()
+        return withAgent { c -> list = c.apps().map { PcApp(it.id, it.name, it.running) } }.map { list }
+    }
+    override suspend fun openApp(id: String, name: String) = withAgent { it.openApp(id, name) }
+    override suspend fun closeApp(id: String, name: String) = withAgent { if (it.closeApp(id, name).stillOpen > 0) error("$name vẫn còn mở, có thể đang hỏi lưu trên PC") }
+    override suspend fun openLink(url: String) = withAgent { it.openLink(url) }
     override suspend fun sendText(text: String) = withAgent { it.text(text.take(2000)) }
     override suspend fun sendKeys(combo: String) = withAgent { it.keys(combo) }
 
@@ -327,4 +348,6 @@ class RealPcRepository(
     suspend fun tailscalePeers(): AgentTailscale? = if (_state.value.agent == Link.CONNECTED) runCatching { client?.tailscale() }.getOrNull() else null
 
     private fun now() = System.currentTimeMillis()
+
+    private companion object { const val OFF_AFTER_MS = 60_000L }
 }

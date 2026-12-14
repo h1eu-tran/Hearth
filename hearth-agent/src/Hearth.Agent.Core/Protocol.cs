@@ -18,8 +18,18 @@ public sealed record AudioDto(int Volume, bool Muted, string? Device);
 public sealed record AudioSetDto(int? Volume, bool? Muted);
 public sealed record MediaDto(string Title, string? Artist, string? App, bool Playing, int? PositionSec, int? DurationSec);
 public sealed record PowerDto(string Action, int DelaySec = 0);
+public sealed record TimerSetDto(int InSec);
+/** [InSec] counts from now, so the clocks of the PC and the tablet need not agree. Null when no timer is set. */
+public sealed record TimerDto(int? InSec);
 public sealed record CmdDto(string Cmd);
 public sealed record LaunchDto(string Id);
+/** [Name] finds the app again after an update gave it another id. */
+public sealed record AppRefDto(string Id, string? Name = null);
+public sealed record AppDto(string Id, string Name, bool Running);
+public sealed record RunningAppsDto(IReadOnlyList<AppRefDto> Running);
+/** How many windows were asked to close, and how many are still there a few seconds later. */
+public sealed record CloseResultDto(int Asked, int StillOpen);
+public sealed record LinkDto(string? Url);
 public sealed record TextDto(string Text);
 public sealed record KeysDto(string Combo);
 public sealed record PeerDto(string Name, string Ip, string? Os, bool Online, bool Self = false, string? LastSeen = null);

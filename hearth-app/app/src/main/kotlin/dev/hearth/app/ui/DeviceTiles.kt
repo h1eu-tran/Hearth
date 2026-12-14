@@ -98,6 +98,7 @@ internal fun RichTile(d: Device, modifier: Modifier = Modifier) {
                     when {
                         !s.available -> tr("Không phản hồi", "Unavailable")
                         !on -> tr("Đang tắt", "Off")
+                        d.type == DeviceType.CLIMATE -> listOfNotNull(s.mode, s.preset?.takeIf { it != "none" }).joinToString(", ") { DeviceWords.ac(it) }
                         else -> s.mode?.let { DeviceWords.mode(it, lang) } ?: tr("Đang bật", "On")
                     },
                     style = HearthType.Small, maxLines = 1,
@@ -118,7 +119,8 @@ internal fun RichTile(d: Device, modifier: Modifier = Modifier) {
         }
         Spacer(Modifier.weight(1f))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (s.modes.isNotEmpty()) ModeBar(s, ::send, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
+            if (d.type == DeviceType.CLIMATE && s.modes.isNotEmpty()) Segmented(s.modes.map { it to DeviceWords.ac(it) }, if (s.on) s.mode.orEmpty() else "", { send(DeviceCommand.Mode(it)) }, Modifier.weight(1f), fill = true, icon = { DeviceWords.acIcon(it) })
+            else if (s.modes.isNotEmpty()) ModeBar(s, ::send, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
             if (d.type == DeviceType.FAN) {
                 s.oscillating?.let { sw -> RoundToggle("move-horizontal", sw, tr("Đảo gió", "Swing"), HearthColors.Sky, s.available) { send(DeviceCommand.Oscillate(it)) } }
                 s.controls.firstOrNull { it.kind == ControlKind.LIGHT }?.let { c ->
@@ -185,12 +187,12 @@ internal fun AirSummary(s: DeviceState, dial: Dp) {
         val pm = s.pm25
         // The dial runs to 75 µg/m³, where air is bad enough that the exact number stops mattering.
         Dial((pm ?: 0) / 75f, pm?.toString() ?: "–", "µg/m³", airTint(s), size = dial)
-        Spacer(Modifier.width(22.dp))
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(s.reading(ReadingKind.AIR_QUALITY)?.let { DeviceWords.air(it.value, lang) } ?: pm?.let { DeviceWords.pm25(it, lang) } ?: tr("Chưa có số đo", "No reading"), style = HearthType.Display, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(if (s.reading(ReadingKind.AIR_QUALITY) != null) tr("Bụi mịn PM2.5, theo máy", "PM2.5 dust, says the purifier") else tr("Bụi mịn PM2.5", "PM2.5 dust"), style = HearthType.Small, maxLines = 1)
             Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 s.currentTempC?.let { Fact("thermometer", "${num(it, lang)}°") }
                 s.humidity?.let { Fact("droplets", "$it%") }
                 s.reading(ReadingKind.FILTER_LIFE)?.number?.let { Fact("layers", tr("Lõi ${num(it, lang)}%", "Filter ${num(it, lang)}%"), filterColor(it)) }

@@ -57,6 +57,17 @@ class IntegrationsTest {
     }
 
     @Test
+    fun anAgentThatDoesntKnowAppsAsksToBeUpdated() = runTest {
+        fun agent(status: HttpStatusCode, body: String) = dev.hearth.integrations.pc.AgentClient(HttpClient(MockEngine { respond(body, status, headersOf("Content-Type", "application/json")) }), "https://pc:7710") { "t" }
+        val old = runCatching { agent(HttpStatusCode.NotFound, "").apps() }.exceptionOrNull()!!.message!!
+        assertTrue(old, "bản cũ" in old)
+        val gone = runCatching { agent(HttpStatusCode.NotFound, """{"error":{"code":"not_found","message":"Không còn thấy Zalo trên PC."}}""").openApp("x", "Zalo") }.exceptionOrNull()!!.message
+        assertEquals("Không còn thấy Zalo trên PC.", gone)
+        assertEquals(1, agent(HttpStatusCode.OK, """{"asked":1,"stillOpen":1}""").closeApp("x", "Zalo").stillOpen)
+        assertEquals(listOf("Zalo"), agent(HttpStatusCode.OK, """[{"id":"a","name":"Zalo","running":true}]""").apps().map { it.name })
+    }
+
+    @Test
     fun blynkWritesV0WithToken() = runTest {
         var seen = ""
         val http = HttpClient(MockEngine { req -> seen = req.url.toString(); respond("") })

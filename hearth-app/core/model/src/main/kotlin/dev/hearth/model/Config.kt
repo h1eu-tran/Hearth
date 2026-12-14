@@ -1,5 +1,6 @@
 package dev.hearth.model
 
+import dev.hearth.domain.MediaCmd
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -48,7 +49,7 @@ data class Room(
 )
 
 @Serializable
-enum class DeviceType { LIGHT, STRIP, PLUG, FAN, PURIFIER, CLIMATE, CAMERA, SENSOR, SCENE_BUTTON }
+enum class DeviceType { LIGHT, STRIP, PLUG, FAN, PURIFIER, CLIMATE, CAMERA, SENSOR, SCENE_BUTTON, PHONE }
 
 @Serializable
 sealed interface DeviceSource {
@@ -77,13 +78,21 @@ data class Device(
     val type: DeviceType,
     val source: DeviceSource = DeviceSource.Demo,
     val favourite: Boolean = false,
-    /** For SCENE_BUTTON devices, the label of each button (for example an IR AC: "Cool 24", "Off"). */
+    /** For SCENE_BUTTON devices, the label of each button (for example an IR AC: "Cool 24", "Off"). An AC keeps those of its old remote here, for the timers. */
     val buttons: List<SceneButton> = emptyList(),
     /** How many speeds the fan really has, when Home Assistant doesn't say or gets it wrong. */
     val speedLevels: Int? = null,
     /** A wall switch with several lamps on it: each lamp. The tile's own power switches all of them. */
     val channels: List<DeviceChannel> = emptyList(),
-)
+) {
+    /** The buttons an AC shows: its remote's timers. On and off are the AC's own. */
+    val timers: List<SceneButton> get() = if (type == DeviceType.CLIMATE) buttons.filter { it.label != ON && it.label != OFF } else emptyList()
+
+    companion object {
+        const val ON = "Bật"
+        const val OFF = "Tắt"
+    }
+}
 
 @Serializable
 data class SceneButton(val label: String, val entityId: String)
@@ -122,6 +131,36 @@ sealed interface Step {
     @Serializable @SerialName("open_on_pc")
     data class OpenOnPc(val launchId: String, override val timeoutSec: Int = 15) : Step
 
+    /** Opens an app of the PC's Start menu. [name] is for showing, and finds the app again when an update changed its id. */
+    @Serializable @SerialName("open_app")
+    data class OpenApp(val appId: String, val name: String, override val timeoutSec: Int = 15) : Step
+
+    /** Closes the app's windows the way their X button does, so unsaved work is asked about, never lost. */
+    @Serializable @SerialName("close_app")
+    data class CloseApp(val appId: String, val name: String, override val timeoutSec: Int = 15) : Step
+
+    /** Opens a web address in the PC's browser. */
+    @Serializable @SerialName("open_link")
+    data class OpenLink(val url: String, override val timeoutSec: Int = 15) : Step
+
+    /** Presses keys on the PC, such as "Ctrl+Shift+S". They go to whichever window is in front. */
+    @Serializable @SerialName("pc_keys")
+    data class PcKeys(val combo: String, override val timeoutSec: Int = 10) : Step
+
+    @Serializable @SerialName("pc_text")
+    data class PcText(val text: String, override val timeoutSec: Int = 10) : Step
+
+    @Serializable @SerialName("pc_media")
+    data class PcMedia(val cmd: MediaCmd, override val timeoutSec: Int = 10) : Step
+
+    /** Runs a script, scene, button or notification of Home Assistant, see [HomeThing.runnable]. [message] is only for notifications. */
+    @Serializable @SerialName("ha_run")
+    data class HaRun(val entityId: String, val name: String, val message: String? = null, override val timeoutSec: Int = 20) : Step
+
+    /** A line in the tablet's own notifications. */
+    @Serializable @SerialName("notice")
+    data class Notice(val text: String, override val timeoutSec: Int = 2) : Step
+
     @Serializable @SerialName("run_action")
     data class RunAction(val actionId: String, override val timeoutSec: Int = 20) : Step
 
@@ -138,13 +177,13 @@ sealed interface Step {
 /** Steps that can safely run twice. Used to resume a scene run after the app restarts. */
 val Step.idempotent: Boolean
     get() = when (this) {
-        is Step.DeviceSet, is Step.PcVolume, is Step.TabletBrightness, is Step.Delay -> true
-        is Step.PcPower -> action == PcPowerAction.ON || action == PcPowerAction.LOCK
-        is Step.OpenOnPc, is Step.RunAction -> false
+        is Step.DeviceSet, is Step.PcVolume, is Step.TabletBrightness, is Step.Delay, is Step.CloseApp -> true
+        is Step.PcPower -> action == PcPowerAction.ON || action == PcPowerAction.LOCK || action == PcPowerAction.SCREEN_OFF
+        is Step.OpenOnPc, is Step.OpenApp, is Step.RunAction, is Step.OpenLink, is Step.PcKeys, is Step.PcText, is Step.PcMedia, is Step.HaRun, is Step.Notice -> false
     }
 
 @Serializable
-enum class PcPowerAction { ON, SHUTDOWN, RESTART, SLEEP, LOCK }
+enum class PcPowerAction { ON, SHUTDOWN, RESTART, SLEEP, LOCK, SCREEN_OFF }
 
 @Serializable
 sealed interface DeviceCommand {
@@ -160,6 +199,8 @@ sealed interface DeviceCommand {
         val level: Int? = null,
     ) : DeviceCommand
     @Serializable @SerialName("mode") data class Mode(val name: String) : DeviceCommand
+    @Serializable @SerialName("preset") data class Preset(val name: String) : DeviceCommand
+    @Serializable @SerialName("fan_mode") data class FanMode(val name: String) : DeviceCommand
     @Serializable @SerialName("temperature") data class Temperature(val celsius: Double) : DeviceCommand
     @Serializable @SerialName("press") data class Press(val buttonLabel: String) : DeviceCommand
     @Serializable @SerialName("oscillate") data class Oscillate(val on: Boolean) : DeviceCommand
@@ -219,7 +260,19 @@ sealed interface Trigger {
     @Serializable @SerialName("person") data class PersonDetected(val cameraDeviceId: String) : Trigger
     @Serializable @SerialName("idle") data class TabletIdle(val minutes: Int) : Trigger
     @Serializable @SerialName("internet_down") data class InternetDown(val forMin: Int = 1) : Trigger
+
+    // The ones below go off when something becomes true, never because it already was when the tablet started or reconnected.
+    @Serializable @SerialName("internet_back") data object InternetBack : Trigger
+    @Serializable @SerialName("pc_app") data class PcAppChanged(val appId: String, val name: String, val opened: Boolean = true) : Trigger
+    @Serializable @SerialName("device_power") data class DeviceSwitched(val deviceId: String, val on: Boolean = true) : Trigger
+    @Serializable @SerialName("tablet_battery") data class TabletBattery(val percent: Int = 20, val below: Boolean = true) : Trigger
+    @Serializable @SerialName("tablet_charging") data class TabletCharging(val charging: Boolean = true) : Trigger
+    /** Anything Home Assistant knows: a person, a door, a temperature. [value] is a state, or a number for above and below. */
+    @Serializable @SerialName("ha_state") data class HaState(val entityId: String, val name: String, val op: StateOp = StateOp.IS, val value: String) : Trigger
 }
+
+@Serializable
+enum class StateOp { IS, IS_NOT, ABOVE, BELOW }
 
 @Serializable
 sealed interface AutomationAction {

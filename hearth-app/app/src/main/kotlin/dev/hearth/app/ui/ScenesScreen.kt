@@ -13,8 +13,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,6 +44,11 @@ import dev.hearth.model.DeviceState
 import dev.hearth.model.DeviceType
 import dev.hearth.model.HearthConfig
 import dev.hearth.model.Language
+import dev.hearth.domain.MediaCmd
+import dev.hearth.model.HomeThing
+import dev.hearth.model.Link
+import dev.hearth.model.PcApp
+import dev.hearth.model.StateOp
 import dev.hearth.model.PcPowerAction
 import dev.hearth.model.Scene
 import dev.hearth.model.Schedule
@@ -127,9 +135,16 @@ private fun SceneList(selected: String?, m: Modifier) {
 // ---------- Steps ----------
 
 private fun stepIcon(s: Step, cfg: HearthConfig) = when (s) {
-    is Step.PcPower -> if (s.action == PcPowerAction.SLEEP) "moon" else if (s.action == PcPowerAction.LOCK) "lock" else "power"
+    is Step.PcPower -> when (s.action) { PcPowerAction.SLEEP -> "moon"; PcPowerAction.LOCK -> "lock"; PcPowerAction.SCREEN_OFF -> "monitor-off"; else -> "power" }
     is Step.DeviceSet -> cfg.device(s.deviceId)?.type?.icon() ?: "circle-alert"
     is Step.OpenOnPc -> cfg.launch.firstOrNull { it.id == s.launchId }?.icon ?: "app-window"
+    is Step.OpenApp -> "app-window"
+    is Step.CloseApp -> "x"
+    is Step.OpenLink -> "link"
+    is Step.PcKeys, is Step.PcText -> "keyboard"
+    is Step.PcMedia -> "music"
+    is Step.HaRun -> thingIcon(s.entityId)
+    is Step.Notice -> "bell-ring"
     is Step.RunAction -> cfg.action(s.actionId)?.icon ?: "zap"
     is Step.Delay -> "timer"
     is Step.PcVolume -> "volume-2"
@@ -221,16 +236,20 @@ private fun SceneSteps(scene: Scene, m: Modifier) {
 
 private enum class StepKind(val icon: String, val vi: String, val en: String) {
     DEVICE("lightbulb", "Thiết bị", "Device"), PC("power", "Nguồn PC", "PC power"), OPEN("app-window", "Mở trên PC", "Open on PC"),
+    CLOSE("x", "Đóng trên PC", "Close on PC"),
     VOLUME("volume-2", "Âm lượng PC", "PC volume"), ACTION("zap", "Nút bấm", "Button"), DELAY("timer", "Chờ", "Wait"), BRIGHTNESS("sun-medium", "Độ sáng tablet", "Tablet brightness"),
+    CUSTOM("sparkles", "Tùy chỉnh", "Custom"),
 }
 
 private fun kindOf(s: Step?) = when (s) {
     is Step.PcPower -> StepKind.PC
-    is Step.OpenOnPc -> StepKind.OPEN
+    is Step.OpenOnPc, is Step.OpenApp -> StepKind.OPEN
+    is Step.CloseApp -> StepKind.CLOSE
     is Step.PcVolume -> StepKind.VOLUME
     is Step.RunAction -> StepKind.ACTION
     is Step.Delay -> StepKind.DELAY
     is Step.TabletBrightness -> StepKind.BRIGHTNESS
+    is Step.OpenLink, is Step.PcKeys, is Step.PcText, is Step.PcMedia, is Step.HaRun, is Step.Notice -> StepKind.CUSTOM
     is Step.DeviceSet, null -> StepKind.DEVICE
 }
 
@@ -252,7 +271,7 @@ private fun ColumnScope.StepEditor(initial: Step?, close: () -> Unit, onSave: (S
         when (kind) {
             StepKind.DEVICE -> {
                 val cur = step as? Step.DeviceSet
-                val usable = cfg.devices.filter { it.type != DeviceType.SENSOR && it.type != DeviceType.CAMERA }
+                val usable = cfg.devices.filter { it.type != DeviceType.SENSOR && it.type != DeviceType.CAMERA && it.type != DeviceType.PHONE }
                 if (usable.isEmpty()) Text(tr("Chưa có thiết bị nào. Thêm ở Tablet, trang Phòng và thiết bị.", "No devices yet. Add them in Tablet, on the Rooms and devices page."), style = HearthType.Small)
                 ChipFlow { usable.forEach { d -> Chip(d.name, cur?.deviceId == d.id, { step = Step.DeviceSet(d.id, defaultCommand(d)) }, icon = d.icon()) } }
                 cur?.let { c -> cfg.device(c.deviceId)?.let { d ->
@@ -262,18 +281,30 @@ private fun ColumnScope.StepEditor(initial: Step?, close: () -> Unit, onSave: (S
             }
             StepKind.PC -> {
                 val names = mapOf(
-                    PcPowerAction.ON to lang.t("Bật", "Turn on"), PcPowerAction.SLEEP to lang.t("Ngủ", "Sleep"), PcPowerAction.LOCK to lang.t("Khóa", "Lock"),
+                    PcPowerAction.ON to lang.t("Bật", "Turn on"), PcPowerAction.SLEEP to lang.t("Ngủ", "Sleep"), PcPowerAction.LOCK to lang.t("Khóa", "Lock"), PcPowerAction.SCREEN_OFF to lang.t("Tắt màn hình", "Screen off"),
                     PcPowerAction.SHUTDOWN to lang.t("Tắt máy", "Shut down"), PcPowerAction.RESTART to lang.t("Khởi động lại", "Restart"),
                 )
                 ChipFlow { names.forEach { (a, n) -> Chip(n, (step as? Step.PcPower)?.action == a, { step = Step.PcPower(a) }) } }
             }
-            StepKind.OPEN -> if (cfg.launch.isEmpty()) Text(tr("Ghép nối PC để chọn ứng dụng.", "Pair the PC to choose apps."), style = HearthType.Small)
-                else ChipFlow { cfg.launch.forEach { l -> Chip(l.name, (step as? Step.OpenOnPc)?.launchId == l.id, { step = Step.OpenOnPc(l.id) }, icon = l.icon) } }
+            StepKind.OPEN -> {
+                if (cfg.launch.isNotEmpty()) {
+                    Text(tr("Trong Mở nhanh", "Quick launch"), style = HearthType.Small); Spacer(Modifier.height(8.dp))
+                    ChipFlow { cfg.launch.forEach { l -> Chip(l.name, (step as? Step.OpenOnPc)?.launchId == l.id, { step = Step.OpenOnPc(l.id) }, icon = l.icon) } }
+                    Spacer(Modifier.height(18.dp))
+                }
+                PcAppPicker(tr("Mọi app trên PC", "Every app on the PC"), (step as? Step.OpenApp)?.let { PcApp(it.appId, it.name) }) { step = Step.OpenApp(it.id, it.name) }
+            }
+            StepKind.CLOSE -> {
+                Text(tr("Đóng như khi bấm nút X. App đang có việc chưa lưu sẽ hỏi trên PC, không bị tắt ngang.", "Closes it the way its X button does. An app with unsaved work asks on the PC first."), style = HearthType.Small)
+                Spacer(Modifier.height(12.dp))
+                PcAppPicker(tr("Tìm app", "Find an app"), (step as? Step.CloseApp)?.let { PcApp(it.appId, it.name) }) { step = Step.CloseApp(it.id, it.name) }
+            }
             StepKind.ACTION -> if (cfg.actions.isEmpty()) Text(tr("Chưa có nút nào. Tạo ở mục Nút bấm.", "No buttons yet. Create one in Actions."), style = HearthType.Small)
                 else ChipFlow { cfg.actions.forEach { a -> Chip(a.name, (step as? Step.RunAction)?.actionId == a.id, { step = Step.RunAction(a.id) }, icon = a.icon) } }
             StepKind.DELAY -> Pick(listOf(1, 2, 3, 5, 10, 30, 60, 120), (step as? Step.Delay)?.seconds, { lang.t("$it giây", "$it s") }) { step = Step.Delay(it) }
             StepKind.VOLUME -> Amount((step as? Step.PcVolume)?.level, tr("Âm lượng", "Volume")) { step = Step.PcVolume(it) }
             StepKind.BRIGHTNESS -> Amount((step as? Step.TabletBrightness)?.percent, tr("Độ sáng", "Brightness")) { step = Step.TabletBrightness(it) }
+            StepKind.CUSTOM -> CustomStep(step) { step = it }
         }
     }
     Spacer(Modifier.height(18.dp))
@@ -281,6 +312,174 @@ private fun ColumnScope.StepEditor(initial: Step?, close: () -> Unit, onSave: (S
     SaveBar(dirty, step != null, if (initial == null) tr("Thêm vào cảnh", "Add to scene") else tr("Lưu bước", "Save step"), { step?.let { onSave(it) }; close() }, close, isNew = initial == null, problem = tr("Chọn một việc để làm", "Pick something to do"))
     Spacer(Modifier.height(8.dp))
 }
+
+private enum class CustomKind(val icon: String, val vi: String, val en: String) {
+    LINK("link", "Mở link trên PC", "Open a link on the PC"), KEYS("keyboard", "Nhấn phím trên PC", "Press keys on the PC"), TEXT("file-text", "Gõ chữ trên PC", "Type on the PC"),
+    MEDIA("music", "Điều khiển nhạc", "Control music"), HA("house", "Home Assistant", "Home Assistant"), NOTICE("bell-ring", "Báo trên tablet", "Notify on the tablet"),
+}
+
+private fun customOf(s: Step?) = when (s) {
+    is Step.PcKeys -> CustomKind.KEYS
+    is Step.PcText -> CustomKind.TEXT
+    is Step.PcMedia -> CustomKind.MEDIA
+    is Step.HaRun -> CustomKind.HA
+    is Step.Notice -> CustomKind.NOTICE
+    else -> CustomKind.LINK
+}
+
+private val keyCombos = listOf("Win+D", "Alt+Tab", "Alt+F4", "Ctrl+S", "Ctrl+W", "Ctrl+Shift+Esc", "F5", "F11", "Esc", "Enter", "Space")
+
+/** The steps that take something written or picked by hand. [set] gets null while there is nothing to save yet. */
+@Composable
+private fun CustomStep(step: Step?, set: (Step?) -> Unit) {
+    val lang = LocalLang.current
+    var kind by remember { mutableStateOf(customOf(step)) }
+    ChipFlow { CustomKind.entries.forEach { k -> Chip(lang.t(k.vi, k.en), kind == k, { if (kind != k) { kind = k; set(null) } }, icon = k.icon) } }
+    Spacer(Modifier.height(16.dp)); Divider(); Spacer(Modifier.height(16.dp))
+    when (kind) {
+        CustomKind.LINK -> Field(tr("Địa chỉ web", "Web address"), (step as? Step.OpenLink)?.url.orEmpty(), { set(webAddress(it)?.let { u -> Step.OpenLink(u) }) }, hint = "youtube.com", key = kind, autosave = false,
+            error = { if (it.isBlank() || webAddress(it) != null) null else lang.t("Không phải địa chỉ web", "Not a web address") })
+        CustomKind.KEYS -> {
+            val combo = (step as? Step.PcKeys)?.combo
+            var picks by remember { mutableIntStateOf(0) }
+            Pick(keyCombos, combo, { it }) { picks++; set(Step.PcKeys(it)) }
+            Spacer(Modifier.height(14.dp))
+            // The box keeps its own text while it's typed in, and starts empty again when a chip is picked instead.
+            Field(tr("Hoặc tổ hợp khác", "Or another combination"), combo?.takeIf { it !in keyCombos }.orEmpty(), { set(it.trim().takeIf { c -> unknownKey(c) == null && c.isNotEmpty() }?.let { c -> Step.PcKeys(c) }) }, hint = "Ctrl+Shift+S", key = picks, autosave = false,
+                error = { t -> unknownKey(t.trim())?.let { lang.t("Không biết phím “$it”", "Unknown key “$it”") } })
+            Spacer(Modifier.height(10.dp))
+            Text(tr("Phím đi tới cửa sổ đang ở trước trên PC.", "The keys go to the window in front on the PC."), style = HearthType.Small)
+        }
+        CustomKind.TEXT -> {
+            Field(tr("Nội dung", "Text"), (step as? Step.PcText)?.text.orEmpty(), { set(it.takeIf { t -> t.isNotBlank() }?.let { t -> Step.PcText(t) }) }, key = kind, autosave = false, lines = 3)
+            Spacer(Modifier.height(10.dp))
+            Text(tr("Gõ vào cửa sổ đang ở trước trên PC. Đừng để mật khẩu ở đây: nội dung này nằm trong file sao lưu.", "Typed into the window in front on the PC. Keep passwords out: this text is part of the backup file."), style = HearthType.Small)
+        }
+        CustomKind.MEDIA -> {
+            val names = mapOf(MediaCmd.PLAY_PAUSE to lang.t("Phát hoặc dừng", "Play or pause"), MediaCmd.NEXT to lang.t("Bài tiếp theo", "Next track"), MediaCmd.PREV to lang.t("Bài trước", "Previous track"), MediaCmd.STOP to lang.t("Dừng hẳn", "Stop"))
+            Pick(names.keys.toList(), (step as? Step.PcMedia)?.cmd, { names.getValue(it) }) { set(Step.PcMedia(it)) }
+        }
+        CustomKind.HA -> {
+            val cur = step as? Step.HaRun
+            // A notification without text can't be saved, so the one that was picked is kept here.
+            var picked by remember { mutableStateOf(cur?.let { HomeThing(it.entityId, it.name, "") }) }
+            var message by remember { mutableStateOf(cur?.message.orEmpty()) }
+            fun give() = set(picked?.let { p -> if (p.domain != "notify") Step.HaRun(p.id, p.name) else message.takeIf { it.isNotBlank() }?.let { Step.HaRun(p.id, p.name, it) } })
+            picked?.takeIf { it.domain == "notify" }?.let { p ->
+                Field(tr("Nội dung nhắn tới ${p.name}", "Message to ${p.name}"), message, { message = it; give() })
+                Spacer(Modifier.height(14.dp))
+            }
+            ThingPicker(tr("Script, cảnh, nút hoặc nơi nhận thông báo", "Script, scene, button or notification target"), picked, { it.runnable }) { picked = it; give() }
+        }
+        CustomKind.NOTICE -> Field(tr("Nội dung báo", "Notification text"), (step as? Step.Notice)?.text.orEmpty(), { set(it.takeIf { t -> t.isNotBlank() }?.let { t -> Step.Notice(t) }) }, key = kind, autosave = false)
+    }
+}
+
+private val keyNames = setOf(
+    "ctrl", "control", "shift", "alt", "win", "esc", "escape", "enter", "tab", "space", "backspace", "delete", "del", "up", "down", "left", "right",
+    "home", "end", "pageup", "pagedown", "printscreen", "volumeup", "volumedown", "mute",
+)
+
+/** The first part of a combination that the agent doesn't know, or null when it knows them all. */
+internal fun unknownKey(combo: String): String? = combo.split('+').map { it.trim() }.filter { it.isNotEmpty() }.firstOrNull { k ->
+    val low = k.lowercase()
+    !(low in keyNames || (k.length == 1 && (low[0] in 'a'..'z' || k[0] in '0'..'9')) || (low[0] == 'f' && low.drop(1).toIntOrNull() in 1..24))
+}
+
+/** What was typed as a web address, with https added when it was left out. Null when it can't be one. */
+internal fun webAddress(typed: String): String? {
+    val t = typed.trim()
+    val full = if ("://" in t) t else "https://$t"
+    val uri = runCatching { java.net.URI(full) }.getOrNull() ?: return null
+    val host = uri.host ?: return null
+    return full.takeIf { (uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) && ('.' in host || host == "localhost") }
+}
+
+private fun thingIcon(id: String) = when (id.substringBefore('.')) {
+    "person", "device_tracker" -> "scan-face"
+    "notify" -> "bell-ring"
+    "script", "automation" -> "workflow"
+    "scene" -> "sparkles"
+    "button", "input_button" -> "zap"
+    "binary_sensor", "input_boolean", "switch" -> "power"
+    "light" -> "lightbulb"
+    "fan" -> "fan"
+    "climate" -> "snowflake"
+    "sensor" -> "activity"
+    else -> "house"
+}
+
+/** Something from Home Assistant, read from it right now. */
+@Composable
+private fun ThingPicker(label: String, selected: HomeThing?, keep: (HomeThing) -> Boolean, onPick: (HomeThing) -> Unit) {
+    val g = LocalGraph.current
+    val lang = LocalLang.current
+    val link by g.home.link.state()
+    var things by remember { mutableStateOf<List<HomeThing>?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val up = link == Link.CONNECTED
+    LaunchedEffect(up) {
+        if (!up) return@LaunchedEffect
+        problem = null
+        g.home.things().onSuccess { l -> things = l.filter(keep) }.onFailure { problem = it.message ?: lang.t("Không đọc được Home Assistant", "Couldn't read Home Assistant") }
+    }
+    val list = things
+    if (list == null) {
+        if (selected != null) { ChipFlow { Chip(selected.name, true, {}, icon = thingIcon(selected.id)) }; Spacer(Modifier.height(10.dp)) }
+        Text(if (!up) tr("Home Assistant chưa kết nối. Danh sách hiện ra khi nối lại.", "Home Assistant isn't connected. The list shows once it is.") else problem ?: tr("Đang đọc Home Assistant…", "Reading Home Assistant…"), style = HearthType.Small)
+        return
+    }
+    SearchChips(label, tr("Gõ vài chữ để tìm", "Type a few letters to search"), list.sortedByDescending { it.id == selected?.id }, { it.name }, { it.id == selected?.id }, { thingIcon(it.id) }, null, onPick)
+}
+
+/** The apps of the PC, read from it right now: the open ones first, the rest by typing a few letters. */
+@Composable
+private fun PcAppPicker(label: String, selected: PcApp?, onPick: (PcApp) -> Unit) {
+    val g = LocalGraph.current
+    val lang = LocalLang.current
+    val pc by g.pc.state.state()
+    var apps by remember { mutableStateOf<List<PcApp>?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val blocked = pc.blocked(lang)
+    LaunchedEffect(blocked == null) {
+        if (blocked != null) return@LaunchedEffect
+        problem = null
+        g.pc.apps().onSuccess { apps = it }.onFailure { problem = it.message ?: lang.t("Không đọc được danh sách app", "Couldn't read the app list") }
+    }
+    fun same(a: PcApp) = selected != null && (a.id == selected.id || a.name.equals(selected.name, ignoreCase = true))
+    val list = apps
+    if (list == null) {
+        // The app picked before still shows while the PC is off.
+        if (selected != null) { ChipFlow { Chip(selected.name, true, {}, icon = "app-window") }; Spacer(Modifier.height(10.dp)) }
+        Text(blocked?.let { tr("$it. Danh sách app hiện ra khi PC đã nối.", "$it. The apps show once it is connected.") } ?: problem ?: tr("Đang đọc app trên PC…", "Reading the PC's apps…"), style = HearthType.Small)
+        return
+    }
+    SearchChips(
+        label, tr("Gõ vài chữ, ví dụ: chrome", "Type a few letters, such as: chrome"), list.sortedByDescending { if (same(it)) 2 else if (it.running) 1 else 0 },
+        { it.name }, ::same, { if (it.running) "circle-dot" else null }, tr("Dấu tròn: đang mở.", "A dot means open."), onPick,
+    )
+}
+
+/** A long list to pick one thing from: the first few as chips, the rest by typing part of a name. */
+@Composable
+private fun <T> SearchChips(label: String, hint: String, items: List<T>, name: (T) -> String, selected: (T) -> Boolean, icon: (T) -> String?, legend: String?, onPick: (T) -> Unit) {
+    var typed by remember { mutableStateOf("") }
+    Field(label, typed, { typed = it }, hint = hint)
+    Spacer(Modifier.height(12.dp))
+    val words = fold(typed.trim()).split(' ').filter { it.isNotEmpty() }
+    val found = items.filter { i -> val n = fold(name(i)); words.all { it in n } }
+    ChipFlow { found.take(CHIPS_SHOWN).forEach { i -> Chip(name(i), selected(i), { onPick(i) }, icon = icon(i)) } }
+    Spacer(Modifier.height(10.dp))
+    val more = found.size - CHIPS_SHOWN
+    val rest = when {
+        found.isEmpty() -> tr("Không thấy mục nào tên “${typed.trim()}”.", "Nothing called “${typed.trim()}”.")
+        more > 0 -> tr("Còn $more mục nữa, gõ tên để tìm.", "$more more, type a name to find them.")
+        else -> null
+    }
+    Text(listOfNotNull(legend, rest).joinToString(" "), style = HearthType.Small)
+}
+
+private const val CHIPS_SHOWN = 24
 
 @Composable
 private fun ChipFlow(content: @Composable () -> Unit) =
@@ -319,7 +518,11 @@ private fun CommandEditor(d: Device, s: DeviceState?, cmd: DeviceCommand, set: (
         if (d.type == DeviceType.FAN || d.type == DeviceType.PURIFIER) Chip(tr("Đặt tốc độ", "Set speed"), cmd is DeviceCommand.Speed, { set(s?.speedLevels?.let { FanLevels.speed((it + 1) / 2, it) } ?: DeviceCommand.Speed(50)) })
         if (d.type == DeviceType.CLIMATE) Chip(tr("Đặt nhiệt độ", "Set temperature"), cmd is DeviceCommand.Temperature, { set(DeviceCommand.Temperature(26.0)) })
         if (light) s?.effects.orEmpty().forEach { e -> Chip(e, cmd == DeviceCommand.Effect(e), { set(DeviceCommand.Effect(e)) }, icon = "sparkles") }
-        s?.modes.orEmpty().forEach { m -> Chip(DeviceWords.mode(m, lang), cmd == DeviceCommand.Mode(m), { set(DeviceCommand.Mode(m)) }) }
+        val ac = d.type == DeviceType.CLIMATE
+        s?.modes.orEmpty().forEach { m -> Chip(if (ac) DeviceWords.ac(m) else DeviceWords.mode(m, lang), cmd == DeviceCommand.Mode(m), { set(DeviceCommand.Mode(m)) }, icon = if (ac) DeviceWords.acIcon(m) else null) }
+        s?.presets.orEmpty().forEach { m -> Chip("Preset ${DeviceWords.ac(m)}", cmd == DeviceCommand.Preset(m), { set(DeviceCommand.Preset(m)) }, icon = DeviceWords.acIcon(m)) }
+        s?.fanModes.orEmpty().forEach { m -> Chip("Fan ${DeviceWords.ac(m)}", cmd == DeviceCommand.FanMode(m), { set(DeviceCommand.FanMode(m)) }, icon = "wind") }
+        d.timers.forEach { b -> Chip(b.label, cmd == DeviceCommand.Press(b.label), { set(DeviceCommand.Press(b.label)) }, icon = "timer") }
         if (s?.oscillating != null) listOf(true, false).forEach { on -> Chip(if (on) tr("Bật đảo gió", "Swing on") else tr("Tắt đảo gió", "Swing off"), cmd == DeviceCommand.Oscillate(on), { set(DeviceCommand.Oscillate(on)) }) }
         s?.controls.orEmpty().forEach { c ->
             val light = c.kind == ControlKind.LIGHT
@@ -343,11 +546,12 @@ private fun CommandEditor(d: Device, s: DeviceState?, cmd: DeviceCommand, set: (
 
 /** A value with minus and plus, for times and temperatures. */
 @Composable
-fun Stepper(value: String, onMinus: () -> Unit, onPlus: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+fun Stepper(value: String, onMinus: () -> Unit, onPlus: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, label: String? = null) {
+    val of = label?.let { " $it" }.orEmpty()
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (value.length > 3) 12.dp else 2.dp)) {
-        IconButtonH("minus", onMinus, enabled = enabled, contentDescription = tr("Giảm", "Less"))
+        IconButtonH("minus", onMinus, enabled = enabled, contentDescription = tr("Giảm", "Less") + of)
         Text(value, style = HearthType.Big.copy(color = if (enabled) HearthColors.Text else HearthColors.Muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center), modifier = Modifier.widthIn(min = 48.dp), maxLines = 1)
-        IconButtonH("plus", onPlus, enabled = enabled, contentDescription = tr("Tăng", "More"))
+        IconButtonH("plus", onPlus, enabled = enabled, contentDescription = tr("Tăng", "More") + of)
     }
 }
 
@@ -484,7 +688,24 @@ private fun triggerIcon(t: Trigger) = when (t) {
     is Trigger.PcPowerChanged -> "monitor"
     is Trigger.PersonDetected -> "scan-face"
     is Trigger.TabletIdle -> "tablet-smartphone"
-    is Trigger.InternetDown -> "globe"
+    is Trigger.InternetDown, is Trigger.InternetBack -> "globe"
+    is Trigger.PcAppChanged -> if (t.opened) "app-window" else "x"
+    is Trigger.DeviceSwitched -> "power"
+    is Trigger.TabletBattery -> if (t.below) "battery-low" else "battery-full"
+    is Trigger.TabletCharging -> "battery-charging"
+    is Trigger.HaState -> thingIcon(t.entityId)
+}
+
+/** Home Assistant's raw states in plain words. Unknown ones stay as they are. */
+private fun stateWord(entityId: String, state: String, lang: Language): String {
+    val who = entityId.substringBefore('.') in setOf("person", "device_tracker")
+    return when (state.lowercase()) {
+        "home" -> if (who) lang.t("ở nhà", "home") else state
+        "not_home" -> if (who) lang.t("đi vắng", "away") else state
+        "on" -> lang.t("bật", "on")
+        "off" -> lang.t("tắt", "off")
+        else -> state
+    }
 }
 
 private fun triggerText(t: Trigger, lang: Language, cfg: HearthConfig): String {
@@ -498,6 +719,18 @@ private fun triggerText(t: Trigger, lang: Language, cfg: HearthConfig): String {
         is Trigger.PersonDetected -> lang.t("${name(t.cameraDeviceId)} thấy người", "${name(t.cameraDeviceId)} sees a person")
         is Trigger.TabletIdle -> lang.t("Không ai chạm tablet ${t.minutes} phút", "Nobody touches the tablet for ${t.minutes} min")
         is Trigger.InternetDown -> lang.t("Mất Internet ${t.forMin} phút", "Internet down for ${t.forMin} min")
+        is Trigger.InternetBack -> lang.t("Có Internet trở lại", "The internet is back")
+        is Trigger.PcAppChanged -> if (t.opened) lang.t("PC vừa mở ${t.name}", "${t.name} opens on the PC") else lang.t("PC vừa đóng ${t.name}", "${t.name} closes on the PC")
+        is Trigger.DeviceSwitched -> if (t.on) lang.t("${name(t.deviceId)} vừa bật", "${name(t.deviceId)} turns on") else lang.t("${name(t.deviceId)} vừa tắt", "${name(t.deviceId)} turns off")
+        is Trigger.TabletBattery -> if (t.below) lang.t("Pin tablet xuống ${t.percent}%", "Tablet battery falls to ${t.percent}%") else lang.t("Pin tablet lên ${t.percent}%", "Tablet battery reaches ${t.percent}%")
+        is Trigger.TabletCharging -> if (t.charging) lang.t("Tablet vừa cắm sạc", "The tablet starts charging") else lang.t("Tablet ngừng sạc", "The tablet stops charging")
+        is Trigger.HaState -> when {
+            t.entityId.startsWith("person.") && t.value == "home" && t.op == StateOp.IS -> lang.t("${t.name} về nhà", "${t.name} gets home")
+            t.entityId.startsWith("person.") && t.value == "home" && t.op == StateOp.IS_NOT -> lang.t("${t.name} rời nhà", "${t.name} leaves home")
+            t.op == StateOp.ABOVE -> lang.t("${t.name} trên ${t.value}", "${t.name} above ${t.value}")
+            t.op == StateOp.BELOW -> lang.t("${t.name} dưới ${t.value}", "${t.name} below ${t.value}")
+            else -> "${t.name} ${if (t.op == StateOp.IS) lang.t("chuyển thành", "becomes") else lang.t("không còn", "is no longer")} ${stateWord(t.entityId, t.value, lang)}"
+        }
     }
 }
 
@@ -546,7 +779,91 @@ private fun RuleLine(word: String, icon: String, text: String, tint: Color?) {
 }
 
 private fun ShellState.editAutomation(g: AppGraph, lang: Language, a: Automation?) {
-    sheet = SheetRequest(760.dp) { close -> AutomationEditor(a ?: Automation("auto_" + System.currentTimeMillis(), lang.t("Tự động mới", "New automation"), trigger = Trigger.Sun(SunEvent.SUNSET), action = AutomationAction.Alert(lang.t("Trời tối rồi", "It's getting dark"), AlertLevel.INFO)), a == null, close) }
+    sheet = SheetRequest(760.dp) { close -> AutomationEditor(a ?: Automation("auto_" + System.currentTimeMillis(), lang.t("Tự động mới", "New automation"), trigger = Trigger.Sun(SunEvent.SUNSET), action = AutomationAction.Alert("", AlertLevel.INFO)), a == null, close) }
+}
+
+/** What can set an automation off, in the order people look for it. */
+@Composable
+private fun TriggerChips(cfg: HearthConfig, t: Trigger, set: (Trigger) -> Unit) {
+    val lang = LocalLang.current
+    val g = LocalGraph.current
+    val link by g.home.link.state()
+    val people by produceState(emptyList<HomeThing>(), link) { if (link == Link.CONNECTED) g.home.things().onSuccess { l -> value = l.filter { it.domain == "person" && it.state != "unknown" } } }
+    val ha = t as? Trigger.HaState
+    ChipGroup(tr("Thời gian", "Time")) {
+        Chip(tr("Đến giờ", "At a time"), t is Trigger.Time, { set(Trigger.Time(18 * 60)) }, icon = "clock")
+        Chip(tr("Hoàng hôn", "Sunset"), (t as? Trigger.Sun)?.event == SunEvent.SUNSET, { set(Trigger.Sun(SunEvent.SUNSET)) }, icon = "sunset")
+        Chip(tr("Bình minh", "Sunrise"), (t as? Trigger.Sun)?.event == SunEvent.SUNRISE, { set(Trigger.Sun(SunEvent.SUNRISE)) }, icon = "sunrise")
+    }
+    ChipGroup(tr("Người và nhà", "People and home")) {
+        people.forEach { p ->
+            listOf(StateOp.IS, StateOp.IS_NOT).forEach { op ->
+                val x = Trigger.HaState(p.id, p.name, op, "home")
+                Chip(triggerText(x, lang, cfg), ha?.entityId == p.id && ha.op == op && ha.value == "home", { set(x) }, icon = if (op == StateOp.IS) "house" else "log-out")
+            }
+        }
+        cfg.devices.firstOrNull { isToggleable(it.type) }?.let { d -> Chip(tr("Thiết bị bật, tắt", "Device turns on or off"), t is Trigger.DeviceSwitched, { set(Trigger.DeviceSwitched(d.id)) }, icon = "power") }
+        if (cfg.devices.isNotEmpty()) Chip(tr("Thiết bị mất kết nối", "Device offline"), t is Trigger.DeviceOffline, { set(Trigger.DeviceOffline(cfg.devices.first().id)) }, icon = "wifi-off")
+        cfg.devices.firstOrNull { it.type == DeviceType.CAMERA }?.let { c -> Chip(tr("Camera thấy người", "Camera sees a person"), t is Trigger.PersonDetected, { set(Trigger.PersonDetected(c.id)) }, icon = "scan-face") }
+        Chip(tr("Cảm biến hoặc trạng thái khác", "Another sensor or state"), ha != null && !(ha.value == "home" && people.any { it.id == ha.entityId }), { set(Trigger.HaState("", "", StateOp.IS, "")) }, icon = "activity")
+    }
+    ChipGroup("PC") {
+        Chip(tr("PC bật", "PC turns on"), t == Trigger.PcPowerChanged(true), { set(Trigger.PcPowerChanged(true)) }, icon = "monitor")
+        Chip(tr("PC tắt", "PC turns off"), t == Trigger.PcPowerChanged(false), { set(Trigger.PcPowerChanged(false)) }, icon = "monitor-off")
+        Chip(tr("Mở, đóng app", "App opens or closes"), t is Trigger.PcAppChanged, { set(Trigger.PcAppChanged("", "")) }, icon = "app-window")
+    }
+    ChipGroup(tr("Tablet và mạng", "Tablet and network")) {
+        Chip(tr("Pin tablet", "Tablet battery"), t is Trigger.TabletBattery, { set(Trigger.TabletBattery()) }, icon = "battery-medium")
+        Chip(tr("Cắm, rút sạc", "Charger"), t is Trigger.TabletCharging, { set(Trigger.TabletCharging()) }, icon = "battery-charging")
+        Chip(tr("Không ai chạm tablet", "Tablet untouched"), t is Trigger.TabletIdle, { set(Trigger.TabletIdle(30)) }, icon = "tablet-smartphone")
+        Chip(tr("Mất Internet", "Internet down"), t is Trigger.InternetDown, { set(Trigger.InternetDown(2)) }, icon = "globe")
+        Chip(tr("Có Internet lại", "Internet back"), t is Trigger.InternetBack, { set(Trigger.InternetBack) }, icon = "globe")
+        if (cfg.services.isNotEmpty()) Chip(tr("Dịch vụ ngừng", "Service down"), t is Trigger.ServiceDown, { set(Trigger.ServiceDown(cfg.services.first().id)) }, icon = "server")
+    }
+}
+
+@Composable
+private fun ChipGroup(title: String, chips: @Composable () -> Unit) {
+    Text(title, style = HearthType.Tiny, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
+    ChipFlow(chips)
+}
+
+/** Which entity, and what it has to become. Numbers get above and below, everything else its usual states. */
+@Composable
+private fun HaTriggerEditor(t: Trigger.HaState, set: (Trigger) -> Unit) {
+    val lang = LocalLang.current
+    val domain = t.entityId.substringBefore('.')
+    if (t.entityId.isNotEmpty()) {
+        if (t.op == StateOp.ABOVE || t.op == StateOp.BELOW) {
+            Pick(listOf(StateOp.ABOVE, StateOp.BELOW), t.op, { if (it == StateOp.ABOVE) lang.t("Lên trên", "Rises above") else lang.t("Xuống dưới", "Falls below") }) { set(t.copy(op = it)) }
+            Spacer(Modifier.height(12.dp))
+            Field(tr("Mức của ${t.name}", "Level of ${t.name}"), t.value, { set(t.copy(value = it)) }, number = true, key = t.entityId, autosave = false)
+        } else {
+            Pick(listOf(StateOp.IS, StateOp.IS_NOT), t.op, { if (it == StateOp.IS) lang.t("Chuyển thành", "Becomes") else lang.t("Không còn là", "Is no longer") }) { set(t.copy(op = it)) }
+            Spacer(Modifier.height(12.dp))
+            val usual = if (domain == "person" || domain == "device_tracker") listOf("home", "not_home") else if (domain in onOff) listOf("on", "off") else emptyList()
+            if (usual.isNotEmpty()) Pick(usual, t.value, { stateWord(t.entityId, it, lang).replaceFirstChar { c -> c.uppercase() } }) { set(t.copy(value = it)) }
+            else Field(tr("Trạng thái của ${t.name}", "State of ${t.name}"), t.value, { set(t.copy(value = it)) }, key = t.entityId, autosave = false)
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+    ThingPicker(tr("Chọn từ Home Assistant", "Pick from Home Assistant"), HomeThing(t.entityId, t.name, "").takeIf { t.entityId.isNotEmpty() }, { it.domain !in pointless }) { x ->
+        // Tapping the one already picked must not put its level back to the start.
+        if (x.id == t.entityId) return@ThingPicker
+        val start = when (x.domain) { "person", "device_tracker" -> "home"; in onOff -> "on"; else -> x.state.takeUnless { it == "unknown" || it == "unavailable" }.orEmpty() }
+        set(Trigger.HaState(x.id, x.name, if (x.number != null || x.unit != null) StateOp.ABOVE else StateOp.IS, start))
+    }
+}
+
+private val onOff = setOf("binary_sensor", "switch", "light", "fan", "input_boolean", "automation", "script", "humidifier", "siren")
+/** Their state is only the time they were last used, or nothing at all. */
+private val pointless = setOf("scene", "button", "input_button", "notify", "update", "event", "stt", "tts", "conversation", "image", "ai_task")
+
+/** A trigger that still needs an app, an entity or a value can't be saved. */
+private fun ready(t: Trigger) = when (t) {
+    is Trigger.PcAppChanged -> t.appId.isNotEmpty()
+    is Trigger.HaState -> t.entityId.isNotEmpty() && t.value.isNotBlank() && (t.op == StateOp.IS || t.op == StateOp.IS_NOT || t.value.trim().replace(',', '.').toDoubleOrNull() != null)
+    else -> true
 }
 
 @Composable
@@ -557,6 +874,9 @@ private fun ColumnScope.AutomationEditor(initial: Automation, isNew: Boolean, cl
     val cfg by g.config.config.state()
     var a by remember { mutableStateOf(initial) }
     val t = a.trigger
+    val act = a.action
+    // The whole list is long, so it folds away once something is picked and its settings get the room.
+    var choosing by remember { mutableStateOf(isNew) }
     fun trig(x: Trigger) { a = a.copy(trigger = x) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(if (isNew) tr("Tự động mới", "New automation") else tr("Sửa tự động", "Edit automation"), style = HearthType.Title, modifier = Modifier.weight(1f))
@@ -567,17 +887,17 @@ private fun ColumnScope.AutomationEditor(initial: Automation, isNew: Boolean, cl
     Column(Modifier.fillMaxWidth().heightIn(max = 500.dp).fadeEnd(scroll).verticalScroll(scroll)) {
         Field(tr("Tên", "Name"), a.name, { a = a.copy(name = it) }, key = a.id, autosave = false)
         Heading(tr("Khi", "When"))
-        ChipFlow {
-            Chip(tr("Đến giờ", "At a time"), t is Trigger.Time, { trig(Trigger.Time(18 * 60)) }, icon = "clock")
-            Chip(tr("Hoàng hôn", "Sunset"), (t as? Trigger.Sun)?.event == SunEvent.SUNSET, { trig(Trigger.Sun(SunEvent.SUNSET)) }, icon = "sunset")
-            Chip(tr("Bình minh", "Sunrise"), (t as? Trigger.Sun)?.event == SunEvent.SUNRISE, { trig(Trigger.Sun(SunEvent.SUNRISE)) }, icon = "sunrise")
-            Chip(tr("PC bật", "PC turns on"), t == Trigger.PcPowerChanged(true), { trig(Trigger.PcPowerChanged(true)) }, icon = "monitor")
-            Chip(tr("PC tắt", "PC turns off"), t == Trigger.PcPowerChanged(false), { trig(Trigger.PcPowerChanged(false)) }, icon = "monitor-off")
-            Chip(tr("Mất Internet", "Internet down"), t is Trigger.InternetDown, { trig(Trigger.InternetDown(2)) }, icon = "globe")
-            Chip(tr("Không ai chạm tablet", "Tablet untouched"), t is Trigger.TabletIdle, { trig(Trigger.TabletIdle(30)) }, icon = "tablet-smartphone")
-            if (cfg.devices.isNotEmpty()) Chip(tr("Thiết bị mất kết nối", "Device offline"), t is Trigger.DeviceOffline, { trig(Trigger.DeviceOffline(cfg.devices.first().id)) }, icon = "wifi-off")
-            cfg.devices.firstOrNull { it.type == DeviceType.CAMERA }?.let { c -> Chip(tr("Camera thấy người", "Camera sees a person"), t is Trigger.PersonDetected, { trig(Trigger.PersonDetected(c.id)) }, icon = "scan-face") }
-            if (cfg.services.isNotEmpty()) Chip(tr("Dịch vụ ngừng", "Service down"), t is Trigger.ServiceDown, { trig(Trigger.ServiceDown(cfg.services.first().id)) }, icon = "server")
+        if (choosing) TriggerChips(cfg, t) { trig(it); choosing = false }
+        else Row(verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(triggerIcon(t), HearthColors.Sky, 44.dp)
+            Spacer(Modifier.width(14.dp))
+            Text(when {
+                ready(t) -> triggerText(t, lang, cfg)
+                t is Trigger.PcAppChanged -> tr("Mở, đóng app trên PC", "App opens or closes on the PC")
+                else -> tr("Cảm biến hoặc trạng thái khác", "Another sensor or state")
+            }, style = HearthType.Label, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(14.dp))
+            HButton(tr("Đổi", "Change"), { choosing = true }, icon = "list-checks", compact = true)
         }
         Spacer(Modifier.height(12.dp))
         when (t) {
@@ -597,10 +917,26 @@ private fun ColumnScope.AutomationEditor(initial: Automation, isNew: Boolean, cl
             is Trigger.DeviceOffline -> Pick(cfg.devices, cfg.device(t.deviceId), { it.name }) { trig(t.copy(deviceId = it.id)) }
             is Trigger.PersonDetected -> Pick(cfg.devices.filter { it.type == DeviceType.CAMERA }, cfg.device(t.cameraDeviceId), { it.name }) { trig(t.copy(cameraDeviceId = it.id)) }
             is Trigger.ServiceDown -> Pick(cfg.services, cfg.services.firstOrNull { it.id == t.serviceId }, { it.name }) { trig(t.copy(serviceId = it.id)) }
-            is Trigger.PcPowerChanged -> Unit
+            is Trigger.PcAppChanged -> {
+                Pick(listOf(true, false), t.opened, { if (it) lang.t("Vừa mở", "Opens") else lang.t("Vừa đóng", "Closes") }) { trig(t.copy(opened = it)) }
+                Spacer(Modifier.height(14.dp))
+                PcAppPicker(tr("App trên PC", "App on the PC"), PcApp(t.appId, t.name).takeIf { t.appId.isNotEmpty() }) { trig(t.copy(appId = it.id, name = it.name)) }
+            }
+            is Trigger.DeviceSwitched -> {
+                Pick(listOf(true, false), t.on, { if (it) lang.t("Vừa bật", "Turns on") else lang.t("Vừa tắt", "Turns off") }) { trig(t.copy(on = it)) }
+                Spacer(Modifier.height(12.dp))
+                Pick(cfg.devices.filter { isToggleable(it.type) }, cfg.device(t.deviceId), { it.name }) { trig(t.copy(deviceId = it.id)) }
+            }
+            is Trigger.TabletBattery -> {
+                Pick(listOf(true, false), t.below, { if (it) lang.t("Xuống tới", "Falls to") else lang.t("Lên tới", "Reaches") }) { trig(Trigger.TabletBattery(if (it) 20 else 80, it)) }
+                Spacer(Modifier.height(12.dp))
+                Pick(if (t.below) listOf(10, 15, 20, 30, 40, 50) else listOf(60, 70, 80, 90, 95, 100), t.percent, { "$it%" }) { trig(t.copy(percent = it)) }
+            }
+            is Trigger.TabletCharging -> Pick(listOf(true, false), t.charging, { if (it) lang.t("Vừa cắm sạc", "Starts charging") else lang.t("Ngừng sạc", "Stops charging") }) { trig(Trigger.TabletCharging(it)) }
+            is Trigger.HaState -> HaTriggerEditor(t) { trig(it) }
+            is Trigger.PcPowerChanged, is Trigger.InternetBack -> Unit
         }
         Heading(tr("Thì", "Then"))
-        val act = a.action
         ChipFlow {
             (initial.action as? AutomationAction.RunSteps)?.let { steps -> Chip(tr("Không đổi ${steps.steps.size} bước", "Keep its ${steps.steps.size} steps"), act is AutomationAction.RunSteps, { a = a.copy(action = steps) }, icon = "list-checks") }
             Chip(tr("Báo cho tôi", "Alert me"), act is AutomationAction.Alert, { if (act !is AutomationAction.Alert) a = a.copy(action = AutomationAction.Alert(a.name)) }, icon = "bell-ring")
@@ -611,9 +947,16 @@ private fun ColumnScope.AutomationEditor(initial: Automation, isNew: Boolean, cl
         ConditionChips(cfg, a.conditions) { a = a.copy(conditions = it) }
     }
     Spacer(Modifier.height(16.dp))
-    SaveBar(a != initial, a.name.isNotBlank(), if (isNew) tr("Tạo tự động", "Create automation") else tr("Lưu", "Save"), {
+    val problem = when {
+        a.name.isBlank() -> tr("Đặt tên trước khi lưu", "Give it a name first")
+        isNew && choosing -> tr("Chọn khi nào thì chạy", "Pick when it runs")
+        !ready(t) -> tr("Chọn cho xong phần Khi", "Finish the When part first")
+        (act as? AutomationAction.Alert)?.title?.isBlank() == true -> tr("Điền nội dung báo ở phần Thì", "Write the alert text under Then")
+        else -> null
+    }
+    SaveBar(a != initial, problem == null, if (isNew) tr("Tạo tự động", "Create automation") else tr("Lưu", "Save"), {
         ui.save(g, lang.t("Đã lưu “${a.name}”", "“${a.name}” saved")) { c -> c.copy(automations = if (c.automations.any { it.id == a.id }) c.automations.map { if (it.id == a.id) a else it } else c.automations + a) }
         close()
-    }, close, isNew = isNew, problem = tr("Đặt tên trước khi lưu", "Give it a name first"))
+    }, close, isNew = isNew, problem = problem.orEmpty())
     Spacer(Modifier.height(8.dp))
 }

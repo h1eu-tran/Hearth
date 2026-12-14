@@ -12,7 +12,11 @@ import dev.hearth.model.DeviceSource
 import dev.hearth.model.DeviceState
 import dev.hearth.model.DeviceType
 import dev.hearth.model.FanLevels
+import dev.hearth.model.HomeThing
 import dev.hearth.model.Link
+import dev.hearth.model.Trigger
+import dev.hearth.model.PhoneState
+import dev.hearth.model.Pressed
 import dev.hearth.model.ReadingKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -51,10 +55,12 @@ class HaHomeRepository(
     private val raw = ConcurrentHashMap<String, HaState>()
     @Volatile private var registry = HaRegistry()
     /** The last infrared command sent to each remote. The machine never answers, so this is all there is to show. */
-    private val lastPress = ConcurrentHashMap<String, String>()
+    private val lastPress = ConcurrentHashMap<String, Pressed>()
     /** Entities the tiles read. A change to any other one doesn't redraw anything. */
     @Volatile private var watched: Set<String> = emptySet()
     private val looked = mutableSetOf<String>()
+    private val _followed = MutableStateFlow<Map<String, String>>(emptyMap())
+    override val followed: StateFlow<Map<String, String>> = _followed.asStateFlow()
     private var job: Job? = null
     /** False from the moment the connection drops. Old states are kept for later, but must not look current. */
     @Volatile private var live = false
@@ -64,6 +70,7 @@ class HaHomeRepository(
         job = scope.launch {
             // A device added on the tablet shows its state at once, without waiting for it to change.
             launch { config.config.map { it.devices }.distinctUntilChanged().collect { if (raw.isNotEmpty()) rebuild(); if (live) tidy() } }
+            launch { config.config.map { it.automations }.distinctUntilChanged().collect { follow() } }
             val b = backoff()
             while (isActive) {
                 if (secrets.get(config.config.value.connections.haToken.name).isNullOrBlank()) {
@@ -77,7 +84,7 @@ class HaHomeRepository(
                     client.streamStates(
                         onConnected = { _link.value = Link.CONNECTED; b.reset() },
                         onRegistry = { registry = it; rebuild(); tidy() },
-                        onState = { s -> raw[s.entity_id] = s; if (s.entity_id in watched) rebuild() },
+                        onState = { s -> raw[s.entity_id] = s; if (s.entity_id in watched) rebuild() else if (s.entity_id in _followed.value) follow() },
                     )
                 } catch (e: CancellationException) {
                     throw e
@@ -106,7 +113,15 @@ class HaHomeRepository(
 
     fun stop() { job?.cancel(); job = null }
 
-    private fun markAllUnavailable() = _devices.update { m -> m.mapValues { it.value.copy(available = false) } }
+    private fun markAllUnavailable() { _devices.update { m -> m.mapValues { it.value.copy(available = false) } }; follow() }
+
+    /** Keeps [followed] to what automations wait for, so the rest of Home Assistant's chatter costs nothing. */
+    @Synchronized
+    private fun follow() {
+        val ids = if (live) config.config.value.automations.mapNotNull { (it.trigger as? Trigger.HaState)?.entityId } else emptyList()
+        // Missing ones stay in as "unknown", so they are picked up when they appear.
+        _followed.value = ids.associateWith { raw[it]?.state ?: "unknown" }
+    }
 
     @Synchronized
     private fun rebuild() {
@@ -117,13 +132,14 @@ class HaHomeRepository(
             d.id to withDetails(d, src.entityId, if (d.channels.isEmpty()) map(d, look(src.entityId)) else lamps(d)).let { if (live) it else it.copy(available = false) }
         }.toMap()
         watched = looked.toSet()
+        follow()
     }
 
     private fun look(entity: String): HaState? { looked += entity; return raw[entity] }
 
     /** Adds what the device's other entities say: readings, the child lock, the screen, a built-in lamp. */
     private fun withDetails(d: Device, entity: String, s: DeviceState): DeviceState {
-        if (d.type == DeviceType.SCENE_BUTTON || d.type == DeviceType.CAMERA || d.channels.isNotEmpty()) return s
+        if (d.type == DeviceType.SCENE_BUTTON || d.type == DeviceType.CAMERA || d.type == DeviceType.PHONE || d.channels.isNotEmpty()) return s
         val tiles = config.config.value.devices.mapNotNull { (it.source as? DeviceSource.Ha)?.entityId }.toSet()
         // A strip of sockets is one device with many switches. Only a fan or an AC owns everything beside it.
         val owner = d.type == DeviceType.FAN || d.type == DeviceType.PURIFIER || d.type == DeviceType.CLIMATE
@@ -139,13 +155,17 @@ class HaHomeRepository(
         val readings = HaDetails.readings(near, registry)
         fun num(k: ReadingKind) = readings.firstOrNull { it.kind == k }?.number
         return s.copy(
-            readings = readings, controls = HaDetails.controls(near, registry),
+            readings = readings, controls = HaDetails.controls(near, registry).filter { !repeats(it, s) },
             pm25 = s.pm25 ?: num(ReadingKind.PM25)?.roundToInt(),
             humidity = s.humidity ?: num(ReadingKind.HUMIDITY)?.roundToInt(),
             currentTempC = s.currentTempC ?: num(ReadingKind.TEMPERATURE),
             powerW = s.powerW ?: num(ReadingKind.POWER),
         )
     }
+
+    /** Some ACs file their mode and fan speed a second time, as choices beside the AC. */
+    private fun repeats(c: DeviceControl, s: DeviceState) = c.kind == ControlKind.SELECT && c.options.isNotEmpty() &&
+        listOf(s.modes, s.fanModes, s.presets).any { l -> l.isNotEmpty() && (c.options - "off").toSet() == (l - "off").toSet() }
 
     /** A wall switch with several lamps: on while any lamp is. */
     private fun lamps(d: Device): DeviceState {
@@ -154,7 +174,7 @@ class HaHomeRepository(
             DeviceControl(c.entityId, c.label, ControlKind.CHANNEL, s?.state, available = s != null && s.state != "unavailable")
         }
         return DeviceState(
-            d.id, available = controls.any { it.available }, on = controls.any { it.on }, dimmable = false, hasWhite = false, hasColor = false,
+            d.id, available = controls.any { it.available }, on = controls.any { it.on }, unsure = controls.none { it.on } && controls.any { it.value == null || it.value == "unknown" || it.value == "unavailable" }, dimmable = false, hasWhite = false, hasColor = false,
             lastChangedMs = d.channels.maxOf { changedAt(raw[it.entityId]) }, controls = controls,
         )
     }
@@ -165,7 +185,7 @@ class HaHomeRepository(
         if (s == null) return DeviceState(d.id, available = false)
         val available = s.state != "unavailable"
         val changed = changedAt(s)
-        val base = DeviceState(d.id, available = available, on = s.state == "on", lastChangedMs = changed)
+        val base = DeviceState(d.id, available = available, on = s.state == "on", unsure = s.state == "unknown", lastChangedMs = changed)
         return when (d.type) {
             DeviceType.LIGHT, DeviceType.STRIP -> base.copy(
                 dimmable = s.entity_id.startsWith("light.") && s.list("supported_color_modes").let { it.isEmpty() || it.any { m -> m != "onoff" } },
@@ -188,6 +208,7 @@ class HaHomeRepository(
                 on = s.state != "off" && available,
                 targetTempC = s.double("temperature"), currentTempC = s.double("current_temperature"),
                 humidity = s.int("current_humidity"), mode = s.state, modes = s.list("hvac_modes").filter { it != "off" },
+                preset = s.string("preset_mode"), presets = s.list("preset_modes"), fanMode = s.string("fan_mode"), fanModes = s.list("fan_modes"), lastPress = lastPress[d.id],
             )
             DeviceType.PLUG -> base.copy(powerW = s.double("current_power_w") ?: look(powerEntity(s.entity_id))?.state?.toDoubleOrNull())
             DeviceType.SENSOR -> base.copy(mode = s.state.takeUnless { it == "unknown" || it == "unavailable" }?.let { v -> when (v) { "on" -> "Có"; "off" -> "Không"; else -> listOfNotNull(v, s.string("unit_of_measurement")).joinToString(" ") } }, currentTempC = s.state.toDoubleOrNull()?.takeIf { s.string("device_class") == "temperature" || s.string("unit_of_measurement") == "°C" }, humidity = look(humidityEntity(s.entity_id))?.state?.toDoubleOrNull()?.toInt())
@@ -196,8 +217,25 @@ class HaHomeRepository(
                 base.copy(on = available, personDetected = person?.state == "on",
                     lastChangedMs = person?.last_changed?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() } ?: changed)
             }
-            DeviceType.SCENE_BUTTON -> base.copy(on = false, mode = lastPress[d.id])
+            DeviceType.PHONE -> phone(s).let { p -> base.copy(on = false, phone = p, lastChangedMs = p.heardAtMs) }
+            DeviceType.SCENE_BUTTON -> base.copy(on = false, mode = lastPress[d.id]?.label)
         }
+    }
+
+    /** The app names every sensor after the phone, so they are found by name. */
+    private fun phone(s: HaState): PhoneState {
+        fun part(name: String, domain: String = "sensor") = look("$domain.${objName(s.entity_id)}_$name")
+        fun HaState?.value() = this?.state?.takeUnless { it == "unknown" || it == "unavailable" || it.isBlank() }
+        val level = part("battery_level"); val power = part("battery_state"); val steps = part("steps"); val distance = part("distance"); val focus = part("focus", "binary_sensor")
+        return PhoneState(
+            place = s.value(), battery = level.value()?.toDoubleOrNull()?.roundToInt(),
+            // iPhones say "Charging", "Not Charging" or "Full"; Android says "charging", "discharging" or "full".
+            charging = power.value()?.lowercase() in setOf("charging", "full"),
+            focus = focus.value()?.let { it == "on" },
+            steps = steps.value()?.toDoubleOrNull()?.roundToInt(), distanceM = distance.value()?.toDoubleOrNull()?.roundToInt(), walkedAtMs = changedAt(steps),
+            storageFreePercent = part("storage").value()?.toDoubleOrNull()?.roundToInt(),
+            heardAtMs = listOf(s, level, power, steps, distance, focus).maxOf { changedAt(it) },
+        )
     }
 
     private fun objName(entity: String) = entity.substringAfter('.')
@@ -214,7 +252,7 @@ class HaHomeRepository(
         val shown = if (command == DeviceCommand.Toggle) DeviceCommand.Power(_devices.value[deviceId]?.on != true) else command
         val (service, data) = serviceFor(d, domain, entity, if (d.channels.isEmpty()) command else shown)
         client.callService(service.substringBefore('.'), service.substringAfter('.'), data)
-        if (command is DeviceCommand.Press) lastPress[deviceId] = command.buttonLabel
+        if (command is DeviceCommand.Press) lastPress[deviceId] = Pressed(command.buttonLabel, System.currentTimeMillis())
         optimistic(deviceId, shown)
     }
 
@@ -231,11 +269,15 @@ class HaHomeRepository(
             is DeviceCommand.Speed -> s.copy(on = c.percent > 0, speed = c.percent)
             is DeviceCommand.Mode -> s.copy(on = true, mode = c.name)
             is DeviceCommand.Temperature -> s.copy(targetTempC = c.celsius)
-            is DeviceCommand.Press -> s.copy(mode = c.buttonLabel)
+            is DeviceCommand.Preset -> s.copy(preset = c.name)
+            is DeviceCommand.FanMode -> s.copy(fanMode = c.name)
+            // A remote only knows what it sent last. An AC has a real mode, and a timer doesn't change it.
+            is DeviceCommand.Press -> if (s.modes.isEmpty()) s.copy(mode = c.buttonLabel) else s.copy(lastPress = lastPress[id])
             is DeviceCommand.Oscillate -> s.copy(oscillating = c.on)
             is DeviceCommand.Control -> s.withControl(c.entityId, c.value)
         }
-        m + (id to n)
+        // Until the device says so itself, an automation mustn't take this for a change, nor the old state coming back for another.
+        m + (id to n.copy(unsure = s.unsure || n.on != s.on))
     }
 
     private fun obj(entity: String, extra: JsonObject.() -> Map<String, kotlinx.serialization.json.JsonElement> = { emptyMap() }) =
@@ -266,6 +308,8 @@ class HaHomeRepository(
             is DeviceCommand.Effect -> "light.turn_on" to with("effect" to c.name)
             is DeviceCommand.Speed -> if (c.percent <= 0) "fan.turn_off" to id else "fan.set_percentage" to with("percentage" to c.percent)
             is DeviceCommand.Mode -> if (domain == "climate") "climate.set_hvac_mode" to with("hvac_mode" to c.name) else "fan.set_preset_mode" to with("preset_mode" to c.name)
+            is DeviceCommand.Preset -> "climate.set_preset_mode" to with("preset_mode" to c.name)
+            is DeviceCommand.FanMode -> "climate.set_fan_mode" to with("fan_mode" to c.name)
             is DeviceCommand.Oscillate -> "fan.oscillate" to buildJsonObject { put("entity_id", entity); put("oscillating", c.on) }
             is DeviceCommand.Control -> {
                 val dom = c.entityId.substringBefore('.')
@@ -289,19 +333,45 @@ class HaHomeRepository(
     /** Puts states in place without a connection, for tests. */
     internal fun load(states: List<HaState>, reg: HaRegistry) { states.forEach { raw[it.entity_id] = it }; registry = reg; live = true; rebuild() }
 
+    /** Something may have changed while the list was on its way, and that is newer. */
+    private fun keep(list: List<HaState>) = list.forEach { s -> if (changedAt(raw[s.entity_id]) <= changedAt(s)) raw[s.entity_id] = s }
+
     override suspend fun refresh() {
-        runCatching { client.states().forEach { raw[it.entity_id] = it }; live = true; rebuild() }
+        runCatching { keep(client.states()); live = true; rebuild() }
     }
 
     /** Every entity Home Assistant knows, for adding devices to rooms. Fetched fresh so new devices show up. */
     suspend fun entities(): Pair<List<HaState>, HaRegistry> {
         val list = client.states()
-        list.forEach { raw[it.entity_id] = it }
+        keep(list)
         // Without the registry the picker still lists every entity, only not grouped by device.
         runCatching { client.registry() }.onSuccess { registry = it }.onFailure { if (it is CancellationException) throw it }
         live = true
         rebuild()
         return list to registry
+    }
+
+    override suspend fun things(): Result<List<HomeThing>> = runCatching {
+        val (list, reg) = entities()
+        list.filter { reg.entities[it.entity_id]?.hidden != true }.map { HomeThing(it.entity_id, HaImport.tidyName(it.string("friendly_name") ?: HaImport.prettify(it.entity_id)), it.state, it.string("unit_of_measurement")) }
+            .filterNot { HaDetails.isDebug(it.name) }.sortedBy { it.name.lowercase() }
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun runThing(entityId: String, message: String?): Result<Unit> = runCatching {
+        val (service, data) = runCall(entityId, message)
+        client.callService(service.substringBefore('.'), service.substringAfter('.'), data)
+    }.onFailure { if (it is CancellationException) throw it }
+
+    internal fun runCall(entityId: String, message: String?): Pair<String, JsonObject> {
+        val service = when (val domain = entityId.substringBefore('.')) {
+            "script", "scene" -> "$domain.turn_on"
+            "automation" -> "automation.trigger"
+            "button", "input_button" -> "$domain.press"
+            "input_boolean" -> "input_boolean.toggle"
+            "notify" -> "notify.send_message"
+            else -> error("Không chạy được $entityId")
+        }
+        return service to buildJsonObject { put("entity_id", entityId); if (service == "notify.send_message") put("message", message?.takeIf { it.isNotBlank() } ?: error("Thông báo chưa có nội dung")) }
     }
 
     suspend fun snapshot(deviceId: String): ByteArray? {

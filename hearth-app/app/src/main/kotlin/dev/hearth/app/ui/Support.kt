@@ -139,6 +139,7 @@ fun duration(sec: Long, lang: Language): String {
     val d = sec / 86400; val h = (sec % 86400) / 3600; val m = (sec % 3600) / 60
     return when {
         d > 0 -> lang.t("${d} ngày ${h} giờ", "${d}d ${h}h")
+        h > 0 && m == 0L -> lang.t("${h} giờ", "${h}h")
         h > 0 -> lang.t("${h} giờ ${m} phút", "${h}h ${m}m")
         else -> lang.t("${m} phút", "${m} min")
     }
@@ -186,6 +187,7 @@ fun DeviceType.icon() = when (this) {
     DeviceType.CAMERA -> "cctv"
     DeviceType.SENSOR -> "thermometer"
     DeviceType.SCENE_BUTTON -> "radio"
+    DeviceType.PHONE -> "smartphone"
 }
 
 /** A short state line for a device tile. */
@@ -201,12 +203,21 @@ fun deviceSub(type: DeviceType, s: DeviceState?, lang: Language): String {
         // What it's set to comes first; the room's own temperature is named, so the two can't be confused.
         DeviceType.CLIMATE -> listOfNotNull(
             if (!s.on) lang.t("Tắt", "Off") else s.targetTempC?.let { "%.0f°".format(it) } ?: lang.t("Bật", "On"),
-            s.currentTempC?.let { lang.t("phòng %.0f°", "room %.0f°").format(it) },
+            s.currentTempC?.let { lang.t("phòng ${num(it, lang)}°", "room ${num(it, lang)}°") },
         ).joinToString(", ")
         DeviceType.CAMERA -> if (s.personDetected) lang.t("Có người", "Person") else lang.t("Trực tuyến", "Live")
         DeviceType.SENSOR -> listOfNotNull(s.currentTempC?.let { "${num(it, lang)}°" }, s.humidity?.let { "$it%" }).joinToString(", ").ifEmpty { s.pm25?.let { "PM2.5 $it" } ?: s.mode ?: "—" }
         DeviceType.SCENE_BUTTON -> s.mode?.let { lang.t("Vừa gửi: $it", "Last sent: $it") } ?: lang.t("Điều khiển từ xa", "Remote")
+        DeviceType.PHONE -> s.phone?.let { p -> listOfNotNull(placeText(p.place, lang), p.battery?.let { b -> if (p.charging) lang.t("$b%, đang sạc", "$b%, charging") else "$b%" }).joinToString(", ") }.orEmpty().ifEmpty { "—" }
     }
+}
+
+/** Where a phone is, in words. A zone goes by the name it has in Home Assistant. */
+fun placeText(place: String?, lang: Language): String? = when (place) {
+    null -> null
+    "home" -> lang.t("Ở nhà", "Home")
+    "not_home" -> lang.t("Đi vắng", "Away")
+    else -> place
 }
 
 /** The fan's own speed number when it has one, percent when it is smooth. */
@@ -239,7 +250,7 @@ fun deviceTint(type: DeviceType, s: DeviceState?): Color? = when (type) {
     DeviceType.LIGHT, DeviceType.STRIP -> s?.colorRgb?.let { Color(0xFF000000.toInt() or it) } ?: if ((s?.colorTempK ?: 0) >= 4800) Color(0xFFF4F1E8) else HearthColors.Amber
     DeviceType.CLIMATE, DeviceType.FAN, DeviceType.SCENE_BUTTON -> HearthColors.Sky
     DeviceType.PLUG, DeviceType.PURIFIER -> HearthColors.Mint
-    DeviceType.CAMERA, DeviceType.SENSOR -> null
+    DeviceType.CAMERA, DeviceType.SENSOR, DeviceType.PHONE -> null
 }
 
 /** The lamp built into a fan, while it is lit. It burns on its own, also when the fan is off. */
@@ -248,7 +259,7 @@ fun fanLamps(d: Device, s: DeviceState?): List<DeviceControl> = if (d.type == De
 /** Whether anything on this device is on, for counting. */
 fun isActive(d: Device, s: DeviceState?): Boolean = isToggleable(d.type) && (s?.on == true || fanLamps(d, s).any { it.on })
 
-fun isToggleable(t: DeviceType) = t != DeviceType.SENSOR && t != DeviceType.CAMERA && t != DeviceType.SCENE_BUTTON
+fun isToggleable(t: DeviceType) = t != DeviceType.SENSOR && t != DeviceType.CAMERA && t != DeviceType.SCENE_BUTTON && t != DeviceType.PHONE
 
 // ---------- The PC, described one way everywhere ----------
 

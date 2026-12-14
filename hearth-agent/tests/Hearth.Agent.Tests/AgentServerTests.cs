@@ -106,6 +106,13 @@ public sealed class AgentServerTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NoContent, ok.StatusCode);
         Assert.Contains("power shutdown 30", _os.Calls);
 
+        _server.Timer.Set(60);
+        _server.Timer.Tick();
+        await _http.PostAsJsonAsync("/v1/power", new { action = "restart" });
+        Assert.Equal(["cancel shutdown", "power restart 0"], _os.Calls[^2..]);
+        Assert.Null(_server.Timer.At);
+        _os.Calls.Clear();
+
         var bad = await _http.PostAsJsonAsync("/v1/power", new { action = "format_c" });
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
 
@@ -113,6 +120,51 @@ public sealed class AgentServerTests : IAsyncLifetime
         var off = await _http.PostAsJsonAsync("/v1/power", new { action = "restart" });
         Assert.Equal(HttpStatusCode.Forbidden, off.StatusCode);
         Assert.DoesNotContain("power restart 0", _os.Calls);
+    }
+
+    [Fact]
+    public async Task Shutdown_timer_is_set_read_and_cancelled()
+    {
+        _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await PairAsync());
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsJsonAsync("/v1/power/timer", new { inSec = 5 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsJsonAsync("/v1/power/timer", new { inSec = 90_000 })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _http.PostAsJsonAsync("/v1/power/timer", new { inSec = 5400 })).StatusCode);
+        var t = await _http.GetFromJsonAsync<JsonElement>("/v1/power/timer");
+        Assert.InRange(t.GetProperty("inSec").GetInt32(), 5390, 5400);
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.DeleteAsync("/v1/power/timer")).StatusCode);
+        Assert.Null(_server.Timer.At);
+        Assert.Empty(_os.Calls);
+
+        _settings.AllowPower = false;
+        Assert.Equal(HttpStatusCode.Forbidden, (await _http.PostAsJsonAsync("/v1/power/timer", new { inSec = 5400 })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Apps_are_listed_opened_and_closed()
+    {
+        _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await PairAsync());
+        var list = await _http.GetFromJsonAsync<JsonElement>("/v1/apps");
+        Assert.Equal(["Notepad False", "Zalo True"], list.EnumerateArray().Select(a => $"{a.GetProperty("name").GetString()} {a.GetProperty("running").GetBoolean()}"));
+        Assert.False(list[1].TryGetProperty("path", out _));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.PostAsJsonAsync("/v1/apps/open", new { id = "a1" })).StatusCode);
+        // The id changed with an update, the name is still there.
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.PostAsJsonAsync("/v1/apps/open", new { id = "old", name = "Notepad" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.PostAsJsonAsync("/v1/apps/open", new { id = @"C:\evil.exe" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.PostAsJsonAsync("/v1/apps/close", new { id = "gone", name = "Gone" })).StatusCode);
+
+        async Task<int> Left() => (await (await _http.PostAsJsonAsync("/v1/apps/close", new { id = "a2" })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("stillOpen").GetInt32();
+        _os.Stubborn = true;
+        Assert.Equal(1, await Left());
+        _os.Stubborn = false;
+        Assert.Equal(0, await Left());
+        Assert.Equal(["open Notepad", "open Notepad", "close Zalo", "close Zalo"], _os.Calls);
+
+        _settings.AllowApps = false;
+        Assert.Equal(HttpStatusCode.Forbidden, (await _http.GetAsync("/v1/apps")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _http.PostAsJsonAsync("/v1/apps/open", new { id = "a1" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _http.PostAsJsonAsync("/v1/launch", new { id = "explorer" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _http.PostAsJsonAsync("/v1/apps/close", new { id = "a1" })).StatusCode);
     }
 
     [Fact]
@@ -128,6 +180,21 @@ public sealed class AgentServerTests : IAsyncLifetime
         Assert.Contains("media next", _os.Calls);
         Assert.Contains("keys Win+D", _os.Calls);
         Assert.Contains("launch explorer", _os.Calls);
+    }
+
+    [Fact]
+    public async Task Links_open_only_when_they_are_web_addresses()
+    {
+        async Task<HttpStatusCode> Open(string? url) => (await _http.PostAsJsonAsync("/v1/open", new { url })).StatusCode;
+        Assert.Equal(HttpStatusCode.Unauthorized, await Open("https://example.com"));
+        _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await PairAsync());
+        Assert.Equal(HttpStatusCode.NoContent, await Open(" https://example.com/a?b=1 "));
+        Assert.Contains("link https://example.com/a?b=1", _os.Calls);
+        foreach (var bad in new[] { null, "", "example.com", @"C:\Windows\System32\calc.exe", "file:///C:/Windows/System32/calc.exe", @"\\server\share\x.exe", "ms-settings:", "javascript:alert(1)", "https://" })
+            Assert.Equal(HttpStatusCode.BadRequest, await Open(bad));
+        Assert.Single(_os.Calls, c => c.StartsWith("link"));
+        _settings.AllowApps = false;
+        Assert.Equal(HttpStatusCode.Forbidden, await Open("https://example.com"));
     }
 
     [Fact]

@@ -9,6 +9,8 @@ public sealed class AgentSettings
     public bool AllowScreenPreview { get; set; }
     public bool AllowPower { get; set; } = true;
     public bool AllowInput { get; set; } = true;
+    /** Lets the tablet see the Start menu's apps, and open and close them. */
+    public bool AllowApps { get; set; } = true;
 
     /** Answers the old ESP8266 sketch on UDP 49999 (PING_PC_STATUS / SHUTDOWN_PC_NOW). Off by default: that protocol has no password. */
     public bool LegacyEspListener { get; set; }

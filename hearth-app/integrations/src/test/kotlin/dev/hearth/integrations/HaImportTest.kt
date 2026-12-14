@@ -80,6 +80,29 @@ class HaImportTest {
         },
     )
 
+    @Test
+    fun a_phone_is_one_tile_and_keeps_private_things_private() = runTest {
+        val p = "iphone_15"
+        val phone = listOf(
+            state("device_tracker.$p", "iPhone 15", "home", "latitude" to 10.5), state("sensor.${p}_battery_level", "iPhone 15 Battery Level", "30", "unit_of_measurement" to "%", "device_class" to "battery"),
+            state("sensor.${p}_battery_state", "iPhone 15 Battery State", "Not Charging"), state("sensor.${p}_steps", "iPhone 15 Steps", "1344", "unit_of_measurement" to "steps"),
+            state("sensor.${p}_distance", "iPhone 15 Distance", "838", "unit_of_measurement" to "m"), state("sensor.${p}_storage", "iPhone 15 Storage", "48.90", "unit_of_measurement" to "% available"),
+            state("sensor.${p}_geocoded_location", "iPhone 15 Geocoded Location", "1 Secret Street"), state("sensor.${p}_heart_rate", "iPhone 15 Heart Rate", "70", "unit_of_measurement" to "bpm"),
+            state("binary_sensor.${p}_focus", "iPhone 15 Focus", "on"), state("device_tracker.router_tv", "TV", "home"),
+        )
+        val reg = HaRegistry(phone.filter { p in it.entity_id }.map { HaRegEntity(it.entity_id, "ph", null, null, null, false) }.associateBy { it.entityId }, mapOf("ph" to HaRegDevice("ph", "iPhone 15 Pro", null, "iPhone16,2")))
+        val found = HaImport.candidates(phone, emptyList(), reg).single()
+        assertEquals("device_tracker.$p" to DeviceType.PHONE, found.entityId to found.type)
+        assertEquals("iPhone 15 Pro", found.name)
+
+        val cfg = InMemoryConfigRepository(HearthConfig(devices = listOf(HaImport.toDevice(found, "bedroom", emptySet()))))
+        val repo = HaHomeRepository(backgroundScope, HaClient(HttpClient(MockEngine { respond("") }), { "http://x" }, { "t" }), cfg, InMemorySecretVault(), { Backoff(ReconnectPolicy.GENTLE) })
+        repo.load(phone, reg)
+        val s = repo.devices.value.values.single()
+        assertEquals(dev.hearth.model.PhoneState("home", 30, false, true, 1344, 838, 0, 49, 0), s.phone)
+        assertFalse(s.toString(), "Secret" in s.toString() || "10.5" in s.toString())
+    }
+
     /** A purifier, a fan and a four-gang switch, filed the way Xiaomi Home and Tuya file them. */
     private val states = listOf(
         state("fan.zhimi_vb4", "Air Purifier", "on", "percentage" to 33, "percentage_step" to 33.333, "preset_mode" to "Auto", "preset_modes" to listOf("Auto", "Sleep", "Manual", "Level")),

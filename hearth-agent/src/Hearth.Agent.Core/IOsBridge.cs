@@ -18,7 +18,24 @@ public interface IOsBridge
     /** Runs a power action. [delaySec] gives the user time to cancel on the PC. */
     void Power(string action, int delaySec);
 
+    /** Takes back a shutdown that Windows is still counting down to. */
+    void CancelShutdown();
+
     void Launch(LaunchItem item);
+
+    /** Every app in the Start menu. */
+    IReadOnlyList<PcApp> Apps();
+    /** The apps that have a window open. */
+    IReadOnlyList<PcApp> RunningApps();
+    /** An app by its id, or by name when its id changed with an update. Null when there is none. */
+    PcApp? FindApp(string? id, string? name);
+    void OpenApp(PcApp app);
+    /** Asks the app's windows to close and waits a moment. An app that asks to save stays open. */
+    Task<CloseResultDto> CloseAppAsync(PcApp app);
+
+    /** Opens a web address in the default browser. Always one that passed [WebLink.Parse]. */
+    void OpenLink(Uri link);
+
     void TypeText(string text);
     void SendKeys(string combo);
     void MouseMove(float dx, float dy);

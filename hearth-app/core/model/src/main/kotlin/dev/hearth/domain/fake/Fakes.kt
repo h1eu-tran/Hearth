@@ -37,6 +37,10 @@ import dev.hearth.model.Link
 import dev.hearth.model.MediaState
 import dev.hearth.model.MonitorStatus
 import dev.hearth.model.NetState
+import dev.hearth.model.HomeThing
+import dev.hearth.model.PcApp
+import dev.hearth.model.PhoneState
+import dev.hearth.model.Pressed
 import dev.hearth.model.PcPower
 import dev.hearth.model.PcState
 import dev.hearth.model.PcStats
@@ -118,6 +122,7 @@ class FakePcRepository(
             audio = AudioState(38, false, "Loa"),
             media = MediaState(tracks[0].first, tracks[0].second, "Spotify", true, 41, 214),
             foreground = "VS Code",
+            openApps = listOf(PcApp("app_vs_code", "VS Code", true), PcApp("app_spotify", "Spotify", true)),
             cpuHistory = List(40) { Random.nextFloat() * 16 + 10 },
             gpuHistory = List(40) { Random.nextFloat() * 6 + 4 },
             lastSeenMs = System.currentTimeMillis(),
@@ -198,6 +203,14 @@ class FakePcRepository(
         return Result.success(Unit)
     }
 
+    override suspend fun shutdownIn(seconds: Int) = requireOn() ?: Result.success(_state.update { it.copy(shutdownAtMs = System.currentTimeMillis() + seconds * 1000L) })
+    private val installed = listOf("Calculator", "Claude", "Discord", "Excel", "File Explorer", "Google Chrome", "Notepad", "Photoshop", "Spotify", "Steam", "Telegram", "Terminal", "VS Code", "Word", "Zalo").map { PcApp("app_" + it.lowercase().replace(' ', '_'), it) }
+    override suspend fun apps() = requireOn()?.let { Result.failure(it.exceptionOrNull()!!) } ?: Result.success(installed.map { a -> a.copy(running = _state.value.openApps.orEmpty().any { it.id == a.id }) })
+    override suspend fun openApp(id: String, name: String) = requireOn() ?: Result.success(_state.update { s -> s.copy(foreground = name, openApps = s.openApps.orEmpty().filter { it.id != id } + PcApp(id, name, true)) })
+    override suspend fun closeApp(id: String, name: String) = requireOn() ?: Result.success(_state.update { s -> s.copy(openApps = s.openApps.orEmpty().filter { it.id != id }) })
+    override suspend fun openLink(url: String) = requireOn() ?: Result.success(_state.update { it.copy(foreground = "Chrome") })
+    override suspend fun cancelShutdown() = requireOn() ?: Result.success(_state.update { it.copy(shutdownAtMs = null) })
+
     private fun requireOn(): Result<Unit>? = if (_state.value.isOn) null else Result.failure(IllegalStateException("PC đang tắt"))
 
     override suspend fun setVolume(level: Int) = requireOn() ?: Result.success(_state.update { it.copy(audio = it.audio.copy(volume = level.coerceIn(0, 100), muted = false)) })
@@ -245,6 +258,20 @@ class FakeHomeRepository(config: () -> HearthConfig) : HomeRepository {
     private val _devices = MutableStateFlow(seed(config()))
     override val devices = _devices.asStateFlow()
 
+    /** What a device reports, for tests. */
+    fun set(id: String, change: (DeviceState) -> DeviceState) = _devices.update { m -> m + (id to change(m.getValue(id))) }
+
+    private val list = listOf(
+        HomeThing("person.hieu", "Hiếu", "home"), HomeThing("sensor.phone_battery", "iPhone Battery Level", "64", "%"), HomeThing("binary_sensor.front_door", "Cửa chính", "off"),
+        HomeThing("sensor.bedroom_temperature", "Nhiệt độ phòng ngủ", "27.4", "°C"), HomeThing("sensor.bedroom_pm25", "PM2.5 phòng ngủ", "29", "µg/m³"), HomeThing("switch.porch", "Đèn cổng", "on"),
+        HomeThing("script.water_plants", "Tưới cây", "off"), HomeThing("scene.movie", "Rạp phim", "unknown"), HomeThing("input_boolean.guest_mode", "Có khách", "off"), HomeThing("notify.iphone", "iPhone", "unknown"),
+    )
+    override val followed = MutableStateFlow(list.associate { it.id to it.state })
+    /** What was run, for tests. */
+    val ran = mutableListOf<String>()
+    override suspend fun things() = Result.success(list.map { it.copy(state = followed.value[it.id] ?: it.state) })
+    override suspend fun runThing(entityId: String, message: String?): Result<Unit> { ran += listOfNotNull(entityId, message).joinToString(" "); return Result.success(Unit) }
+
     private fun seed(c: HearthConfig): Map<String, DeviceState> = c.devices.associate { d ->
         val s = when (d.type) {
             DeviceType.LIGHT -> DeviceState(d.id, on = d.id in setOf("desk_lamp", "porch", "middle_light"), dimmable = (d.source as? DeviceSource.Ha)?.entityId?.startsWith("switch.") != true, brightness = if ((d.source as? DeviceSource.Ha)?.entityId?.startsWith("switch.") == true) null else 80, colorTempK = if (d.id == "porch") 2700 else 4200,
@@ -273,9 +300,12 @@ class FakeHomeRepository(config: () -> HearthConfig) : HomeRepository {
                     DeviceControl("switch.vb4_child_lock", "Physical Control Locked Child lock", ControlKind.SWITCH, "off"),
                     DeviceControl("select.vb4_unit", "Temperature Display Unit", ControlKind.SELECT, "Celsius", options = listOf("Celsius", "Fahrenheit")),
                 ))
-            DeviceType.CLIMATE -> DeviceState(d.id, on = false, targetTempC = 26.0, currentTempC = 29.5, mode = "cool", modes = listOf("cool", "dry", "fan_only"))
+            DeviceType.CLIMATE -> DeviceState(d.id, on = false, targetTempC = 26.0, currentTempC = 29.5, humidity = 58, mode = "cool", modes = listOf("auto", "cool", "heat", "dry", "fan_only"),
+                preset = "eco", presets = listOf("none", "home", "sleep", "eco", "comfort", "away"), fanMode = "medium", fanModes = listOf("auto", "low", "medium", "high"),
+                controls = listOf("Auto", "Cool").map { DeviceControl("number.living_ac_${it.lowercase()}", it, ControlKind.NUMBER, "27", min = 16.0, max = 30.0, unit = "°C") })
             DeviceType.CAMERA -> DeviceState(d.id, available = d.id != "garage_cam", on = true, lastChangedMs = System.currentTimeMillis() - 4 * 60_000)
             DeviceType.SENSOR -> DeviceState(d.id, currentTempC = 27.4, humidity = 61)
+            DeviceType.PHONE -> System.currentTimeMillis().let { now -> DeviceState(d.id, phone = PhoneState("home", 64, charging = true, focus = false, steps = 5_230, distanceM = 3_840, walkedAtMs = now, storageFreePercent = 49, heardAtMs = now - 6 * 60_000)) }
             DeviceType.SCENE_BUTTON -> DeviceState(d.id, on = false, mode = null)
         }
         d.id to s.copy(lastChangedMs = if (s.lastChangedMs == 0L) System.currentTimeMillis() - 30 * 60_000 else s.lastChangedMs)
@@ -294,8 +324,10 @@ class FakeHomeRepository(config: () -> HearthConfig) : HomeRepository {
             is DeviceCommand.Effect -> cur.copy(on = true, effect = command.name)
             is DeviceCommand.Speed -> cur.copy(on = command.percent > 0, speed = command.percent)
             is DeviceCommand.Mode -> cur.copy(on = true, mode = command.name)
+            is DeviceCommand.Preset -> cur.copy(preset = command.name)
+            is DeviceCommand.FanMode -> cur.copy(fanMode = command.name)
             is DeviceCommand.Temperature -> cur.copy(on = true, targetTempC = command.celsius)
-            is DeviceCommand.Press -> cur.copy(on = !command.buttonLabel.contains("Tắt", true) && !command.buttonLabel.contains("off", true), mode = command.buttonLabel)
+            is DeviceCommand.Press -> if (cur.modes.isNotEmpty()) cur.copy(lastPress = Pressed(command.buttonLabel, System.currentTimeMillis())) else cur.copy(on = !command.buttonLabel.contains("Tắt", true) && !command.buttonLabel.contains("off", true), mode = command.buttonLabel)
             is DeviceCommand.Oscillate -> cur.copy(oscillating = command.on)
             is DeviceCommand.Control -> cur.withControl(command.entityId, command.value)
         }.let { if (it.powerW != null) it.copy(powerW = if (it.on) 14.0 + Random.nextInt(4) else 0.0) else it }

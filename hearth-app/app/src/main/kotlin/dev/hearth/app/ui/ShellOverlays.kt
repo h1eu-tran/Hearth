@@ -124,7 +124,8 @@ internal fun BoxScope.AlertsDrawer(open: Boolean, onClose: () -> Unit) {
 
 private data class Command(val icon: String, val title: String, val group: String, val run: () -> Unit)
 
-private fun fold(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").replace('đ', 'd')
+/** Lower case without accents, so "den" finds "Đèn". */
+internal fun fold(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").replace('đ', 'd')
 
 @Composable
 internal fun BoxScope.CommandPalette(open: Boolean, onClose: () -> Unit) {
@@ -154,6 +155,8 @@ private fun PaletteBody(onClose: () -> Unit) {
         if (!pc.isOn) add(Command("power", tr("Bật PC", "Turn PC on"), "PC") { shell.pcPower(ui, g, lang, PcPowerAction.ON) })
         else {
             add(Command("lock", tr("Khóa PC", "Lock PC"), "PC") { shell.pcPower(ui, g, lang, PcPowerAction.LOCK) })
+            add(Command("monitor-off", tr("Tắt màn hình PC", "Turn the PC screen off"), "PC") { shell.pcPower(ui, g, lang, PcPowerAction.SCREEN_OFF) })
+            add(Command("timer", tr("Hẹn giờ tắt PC", "Shut the PC down later"), "PC") { shell.pcTimer() })
             add(Command("moon", tr("Cho PC ngủ", "Sleep PC"), "PC") { shell.pcPower(ui, g, lang, PcPowerAction.SLEEP) })
             add(Command("power", tr("Tắt PC", "Shut down PC"), "PC") { shell.pcPower(ui, g, lang, PcPowerAction.SHUTDOWN) })
         }

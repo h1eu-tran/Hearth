@@ -38,6 +38,9 @@ data class MediaState(
     val durationSec: Int? = null,
 )
 
+/** An app of the PC's Start menu. */
+data class PcApp(val id: String, val name: String, val running: Boolean = false)
+
 data class PcState(
     val power: PcPower = PcPower.UNKNOWN,
     val agent: Link = Link.NOT_SET_UP,
@@ -53,14 +56,54 @@ data class PcState(
     val powerDrawW: Int? = null,
     val lastSeenMs: Long? = null,
     val screenPreviewAllowed: Boolean = false,
+    /** When the PC turns itself off, while a timer is set on it. */
+    val shutdownAtMs: Long? = null,
+    /** The apps with a window open. Null while the agent isn't connected or doesn't say. */
+    val openApps: List<PcApp>? = null,
 ) {
     val isOn get() = power == PcPower.ON
 }
+
+/** The tablet's own battery. */
+data class Battery(val percent: Int, val charging: Boolean)
+
+/**
+ * A phone with the Home Assistant app. Its address, Wi-Fi name, SIM and health figures are left out on purpose: the tablet hangs where guests can read it.
+ * [place] is "home", "not_home" or the name of a zone.
+ */
+data class PhoneState(
+    val place: String? = null,
+    val battery: Int? = null,
+    val charging: Boolean = false,
+    val focus: Boolean? = null,
+    /** Today's, as long as [walkedAtMs] is today: the phone starts over at midnight but only says so once it's carried around. */
+    val steps: Int? = null,
+    val distanceM: Int? = null,
+    val walkedAtMs: Long = 0,
+    val storageFreePercent: Int? = null,
+    val heardAtMs: Long = 0,
+)
+
+/** An entity of Home Assistant, for automations and steps that need no tile. */
+data class HomeThing(val id: String, val name: String, val state: String, val unit: String? = null) {
+    val domain get() = id.substringBefore('.')
+    /** Things that are run rather than read. Locks, alarms and the like are left out on purpose. */
+    val runnable get() = domain in RUNNABLE
+    val number get() = state.toDoubleOrNull()
+
+    companion object {
+        val RUNNABLE = setOf("script", "scene", "automation", "button", "input_button", "input_boolean", "notify")
+    }
+}
+
+data class Pressed(val label: String, val atMs: Long)
 
 data class DeviceState(
     val id: String,
     val available: Boolean = true,
     val on: Boolean = false,
+    /** [on] is a guess: the device hasn't said so yet, so nothing may run because of it. */
+    val unsure: Boolean = false,
     val brightness: Int? = null,
     /** What the light can do. A wall switch can only turn it on and off. */
     val dimmable: Boolean = true,
@@ -77,6 +120,13 @@ data class DeviceState(
     val oscillating: Boolean? = null,
     val mode: String? = null,
     val modes: List<String> = emptyList(),
+    /** An AC's presets (Eco, Sleep) and fan speeds, by the names Home Assistant uses. Both come on top of [mode]. */
+    val preset: String? = null,
+    val presets: List<String> = emptyList(),
+    val fanMode: String? = null,
+    val fanModes: List<String> = emptyList(),
+    /** The last button sent from an AC's old remote, such as a timer. The AC itself never reports it. */
+    val lastPress: Pressed? = null,
     val targetTempC: Double? = null,
     val currentTempC: Double? = null,
     val humidity: Int? = null,
@@ -87,6 +137,7 @@ data class DeviceState(
     val lastChangedMs: Long = 0,
     /** Everything else the device measures, from the other Home Assistant entities of the same device. */
     val readings: List<Reading> = emptyList(),
+    val phone: PhoneState? = null,
     /** Everything else that can be changed on it: a lock, a lamp, the screen. */
     val controls: List<DeviceControl> = emptyList(),
 ) {

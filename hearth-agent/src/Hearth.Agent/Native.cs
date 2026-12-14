@@ -32,7 +32,21 @@ internal static partial class Native
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
     [DllImport("user32.dll")] public static extern bool LockWorkStation();
-    [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+    public delegate bool WindowVisitor(nint hWnd, nint lParam);
+    [DllImport("user32.dll")] public static extern bool EnumWindows(WindowVisitor visit, nint lParam);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(nint hWnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextLength(nint hWnd);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern nint GetWindowLongPtr(nint hWnd, int index);
+    [DllImport("user32.dll")] public static extern nint GetWindow(nint hWnd, uint cmd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(nint hWnd, System.Text.StringBuilder name, int max);
+    [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(nint hWnd, int attribute, out int value, int size);
+    [DllImport("kernel32.dll", SetLastError = true)] public static extern nint OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll")] public static extern bool CloseHandle(nint handle);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "QueryFullProcessImageNameW")] public static extern bool QueryFullProcessImageName(nint process, uint flags, System.Text.StringBuilder path, ref int size);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern int GetApplicationUserModelId(nint process, ref int length, System.Text.StringBuilder id);
+    [DllImport("shell32.dll")] public static extern int SHGetPropertyStoreForWindow(nint hWnd, ref Guid iid, out IPropertyStore store);
+    [DllImport("ole32.dll")] public static extern int PropVariantClear(ref PROPVARIANT value);
     [DllImport("powrprof.dll", SetLastError = true)] public static extern bool SetSuspendState(bool hibernate, bool force, bool disableWakeEvent);
     [DllImport("user32.dll")] public static extern bool ExitWindowsEx(uint flags, uint reason);
 
@@ -92,7 +106,8 @@ internal interface IPropertyStore
 [StructLayout(LayoutKind.Sequential)]
 internal struct PROPERTYKEY { public Guid fmtid; public int pid; }
 
-[StructLayout(LayoutKind.Explicit)]
+/** Windows writes 24 bytes here on 64-bit, more than the fields that are read. */
+[StructLayout(LayoutKind.Explicit, Size = 24)]
 internal struct PROPVARIANT { [FieldOffset(0)] public short vt; [FieldOffset(8)] public IntPtr pointerValue; }
 
 [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

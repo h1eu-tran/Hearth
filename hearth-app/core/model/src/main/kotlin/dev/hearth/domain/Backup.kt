@@ -4,6 +4,7 @@ import dev.hearth.model.ActionAuth
 import dev.hearth.model.AutomationAction
 import dev.hearth.model.HearthConfig
 import dev.hearth.model.Step
+import dev.hearth.model.Trigger
 import kotlinx.serialization.json.Json
 
 val HearthJson: Json = Json {
@@ -52,11 +53,13 @@ object Backup {
                 is Step.DeviceSet -> if (s.deviceId !in deviceIds) warn("$owner uses a device that does not exist.")
                 is Step.RunAction -> if (s.actionId !in actionIds) warn("$owner uses an action that does not exist.")
                 is Step.OpenOnPc -> if (s.launchId !in launchIds) warn("$owner opens an app that is not in the launcher.")
+                is Step.OpenLink -> if (!s.url.startsWith("http://", true) && !s.url.startsWith("https://", true)) warn("$owner opens a link that isn't a web address.")
                 else -> Unit
             }
         }
         c.scenes.forEach { checkSteps("Scene \"${it.name}\"", it.steps) }
         c.automations.forEach { a ->
+            (a.trigger as? Trigger.DeviceSwitched)?.let { if (it.deviceId !in deviceIds) warn("Automation \"${a.name}\" waits for a device that does not exist.") }
             when (val act = a.action) {
                 is AutomationAction.RunScene -> if (act.sceneId !in sceneIds) warn("Automation \"${a.name}\" runs a scene that does not exist.")
                 is AutomationAction.RunSteps -> checkSteps("Automation \"${a.name}\"", act.steps)
@@ -70,6 +73,27 @@ object Backup {
             }
         }
         return issues
+    }
+
+    /** Steps that could do anything at all on the PC or in Home Assistant, because the file itself says what they do. A button can send any request, with a stored key. */
+    private val Step.openEnded get() = this is Step.PcKeys || this is Step.PcText || this is Step.OpenLink || this is Step.OpenApp || this is Step.HaRun || this is Step.RunAction
+
+    /**
+     * A file from someone else must not act by itself right after it's restored. Whatever would run open-ended steps on its own
+     * comes in switched off; the names of those are given, so their owner can look at them and switch them on.
+     */
+    fun paused(c: HearthConfig): Pair<HearthConfig, List<String>> {
+        val names = mutableListOf<String>()
+        val scenes = c.scenes.map { s -> if (s.schedule?.enabled == true && s.steps.any { it.openEnded }) { names += s.name; s.copy(schedule = s.schedule.copy(enabled = false)) } else s }
+        val automations = c.automations.map { a ->
+            val steps = when (val act = a.action) {
+                is AutomationAction.RunScene -> c.scene(act.sceneId)?.steps.orEmpty()
+                is AutomationAction.RunSteps -> act.steps
+                is AutomationAction.Alert -> emptyList()
+            }
+            if (a.enabled && steps.any { it.openEnded }) { names += a.name; a.copy(enabled = false) } else a
+        }
+        return c.copy(scenes = scenes, automations = automations) to names
     }
 
     /** Names of every vault secret the config refers to, so the restore screen can list what to re-enter. */

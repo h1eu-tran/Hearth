@@ -21,6 +21,8 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
 {
     public const string Version = "0.1.0";
     private WebApplication? _app;
+    /** Turns the PC off later, see [ShutdownTimer]. */
+    public ShutdownTimer Timer { get; } = new(settings, os, log);
     private int _clients;
 
     public int Port { get; private set; }
@@ -47,6 +49,8 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
             o.SerializerOptions.DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull;
         });
         var app = builder.Build();
+        Timer.Changed += () => _ = Broadcast(TimerEvent());
+        Timer.Due += () => _ = Broadcast(Wire.Event("power", new { state = "shutting_down" }));
         app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
         app.Use(Guard);
         Map(app);
@@ -58,6 +62,9 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
     }
 
     private static IResult Error(int status, string code, string message) => Results.Json(new ErrorDto(new ErrorBody(code, message)), Wire.Json, statusCode: status);
+
+    private static IResult AppsOff() => Error(403, "disabled", "Mở và đóng app đang tắt trong Hearth Agent.");
+    private static IResult NoApp(AppRefDto r) => Error(404, "not_found", $"Không còn thấy {r.Name ?? "app này"} trên PC.");
 
     private async Task Guard(HttpContext ctx, Func<Task> next)
     {
@@ -103,9 +110,21 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
             Log($"Power: {p.Action} in {p.DelaySec}s");
             var state = p.Action switch { "shutdown" or "restart" or "logoff" => "shutting_down", "sleep" or "hibernate" => "sleeping", _ => null };
             if (state != null) _ = Broadcast(Wire.Event("power", new { state }));
+            // Windows takes one shutdown at a time, so a timer in its last minute would turn a restart down.
+            if (p.Action is "shutdown" or "restart") Timer.Cancel();
             os.Power(p.Action, Math.Clamp(p.DelaySec, 0, 3600));
             return Results.NoContent();
         });
+
+        app.MapGet("/v1/power/timer", () => Results.Json(new TimerDto(Timer.RemainingSec), Wire.Json));
+        app.MapPost("/v1/power/timer", (TimerSetDto t) =>
+        {
+            if (!settings.AllowPower) return Error(403, "disabled", "Điều khiển nguồn đang tắt trong Hearth Agent.");
+            if (t.InSec is < ShutdownTimer.MinSec or > ShutdownTimer.MaxSec) return Error(400, "bad_time", "Hẹn giờ tắt máy từ 1 phút đến 24 giờ.");
+            Timer.Set(t.InSec);
+            return Results.Json(new TimerDto(Timer.RemainingSec), Wire.Json);
+        });
+        app.MapDelete("/v1/power/timer", () => { Timer.Cancel(); return Results.NoContent(); });
 
         app.MapGet("/v1/audio", () => Results.Json(os.ReadAudio(), Wire.Json));
         app.MapPost("/v1/audio", (AudioSetDto a) => { os.SetAudio(a.Volume, a.Muted); return Results.Json(os.ReadAudio(), Wire.Json); });
@@ -119,9 +138,44 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
 
         app.MapPost("/v1/launch", (LaunchDto l) =>
         {
+            if (!settings.AllowApps) return AppsOff();
             var item = settings.Launch.FirstOrDefault(x => x.Id == l.Id);
             if (item == null) return Error(404, "not_found", "Mục này không có trong danh sách của Hearth Agent.");
             os.Launch(item);
+            return Results.NoContent();
+        });
+
+        app.MapGet("/v1/apps", () =>
+        {
+            if (!settings.AllowApps) return AppsOff();
+            var running = os.RunningApps().Select(a => a.Id).ToHashSet();
+            return Results.Json(os.Apps().Select(a => new AppDto(a.Id, a.Name, running.Contains(a.Id))).ToList(), Wire.Json);
+        });
+
+        app.MapPost("/v1/apps/open", (AppRefDto r) =>
+        {
+            if (!settings.AllowApps) return AppsOff();
+            if (os.FindApp(r.Id, r.Name) is not { } found) return NoApp(r);
+            Log($"Open app: {found.Name}");
+            os.OpenApp(found);
+            return Results.NoContent();
+        });
+
+        app.MapPost("/v1/apps/close", async (AppRefDto r) =>
+        {
+            if (!settings.AllowApps) return AppsOff();
+            if (os.FindApp(r.Id, r.Name) is not { } found) return NoApp(r);
+            Log($"Close app: {found.Name}");
+            return Results.Json(await os.CloseAppAsync(found), Wire.Json);
+        });
+
+        app.MapPost("/v1/open", (LinkDto l) =>
+        {
+            if (!settings.AllowApps) return AppsOff();
+            if (WebLink.Parse(l.Url) is not { } link) return Error(400, "bad_url", "Chỉ mở được địa chỉ web bắt đầu bằng http:// hoặc https://.");
+            // Only the site: what comes after it can hold private things.
+            Log($"Open link: {link.Host}");
+            os.OpenLink(link);
             return Results.NoContent();
         });
 
@@ -135,7 +189,8 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
         app.MapPost("/v1/input/keys", (KeysDto k) =>
         {
             if (!settings.AllowInput) return Error(403, "disabled", "Điều khiển bàn phím đang tắt.");
-            os.SendKeys(k.Combo);
+            try { os.SendKeys(k.Combo); }
+            catch (ArgumentException e) { return Error(400, "bad_keys", e.Message); }
             return Results.NoContent();
         });
 
@@ -154,6 +209,8 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
             await RunSocket(ws, ctx.RequestAborted);
         });
     }
+
+    private string TimerEvent() => Wire.Event("timer", new TimerDto(Timer.RemainingSec));
 
     private InfoDto Info() => new(os.Hostname, os.OsName, Version, settings.AllowScreenPreview, settings.Launch.Select(l => new LaunchItemDto(l.Id, l.Name, l.Kind)).ToList());
 
@@ -196,6 +253,7 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
         try
         {
             await Send(c, Wire.Event("hello", new { hostname = os.Hostname, screenPreview = settings.AllowScreenPreview, version = Version }));
+            await Send(c, TimerEvent());
             var pump = Task.Run(() => Pump(c, cts.Token));
             var screen = Task.Run(() => ScreenLoop(c, cts.Token));
             await Receive(c, cts.Token);
@@ -210,10 +268,10 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
         }
     }
 
-    /** Pushes stats every 2 s and audio, media and the foreground app whenever they change. */
+    /** Pushes stats every 2 s and audio, media, the foreground app and the open apps whenever they change. */
     private async Task Pump(Client c, CancellationToken ct)
     {
-        string? lastAudio = null, lastMedia = null, lastFg = null;
+        string? lastAudio = null, lastMedia = null, lastFg = null, lastApps = null;
         var tick = 0;
         while (!ct.IsCancellationRequested && c.Ws.State == WebSocketState.Open)
         {
@@ -227,6 +285,11 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
                 if (media != lastMedia) { await Send(c, m == null ? media : Wire.Event("media", m)); lastMedia = media; }
                 var fg = Wire.Event("foreground", new { app = os.ForegroundApp() });
                 if (fg != lastFg) { await Send(c, fg); lastFg = fg; }
+                if (tick % 3 == 0 && settings.AllowApps)
+                {
+                    var apps = Wire.Event("apps", new RunningAppsDto([.. os.RunningApps().Select(a => new AppRefDto(a.Id, a.Name))]));
+                    if (apps != lastApps) { await Send(c, apps); lastApps = apps; }
+                }
             }
             catch (Exception e) when (e is not OperationCanceledException) { Log($"Pump: {e.Message}"); }
             tick++;
@@ -305,6 +368,7 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
 
     public async ValueTask DisposeAsync()
     {
+        Timer.Dispose();
         if (_app != null) { await _app.StopAsync(); await _app.DisposeAsync(); }
     }
 }

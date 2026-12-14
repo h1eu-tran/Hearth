@@ -32,6 +32,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import dev.hearth.domain.DeviceWords
+import java.time.Instant
+import java.time.ZoneId
 import dev.hearth.model.ControlKind
 import dev.hearth.model.ReadingKind
 import dev.hearth.model.Device
@@ -39,6 +41,8 @@ import dev.hearth.model.DeviceCommand
 import dev.hearth.model.DeviceControl
 import dev.hearth.model.DeviceState
 import dev.hearth.model.DeviceType
+import dev.hearth.model.Language
+import dev.hearth.model.PhoneState
 import dev.hearth.model.HearthConfig
 import dev.hearth.model.Link
 import dev.hearth.model.Room
@@ -214,7 +218,8 @@ fun ColumnScope.DevicePanel(d: Device, onClose: (() -> Unit)?) {
     Spacer(Modifier.height(22.dp))
     if (gone && d.type != DeviceType.CAMERA) {
         Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Unreachable(tr("Không liên lạc được", "Can't reach it"), tr("Kiểm tra nguồn điện, rồi mở app Smart Life hoặc Mi Home xem thiết bị còn online không.", "Check its power, then see whether it's online in the Smart Life or Mi Home app."), tr("Thử lại", "Retry"), { ui.run { g.home.refresh(); Result.success(Unit) } })
+            Unreachable(tr("Không liên lạc được", "Can't reach it"), if (d.type == DeviceType.PHONE) tr("Mở app Home Assistant trên điện thoại một lần để nó gửi lại thông tin.", "Open the Home Assistant app on the phone once, so it reports again.")
+                else tr("Kiểm tra nguồn điện, rồi mở app Smart Life hoặc Mi Home xem thiết bị còn online không.", "Check its power, then see whether it's online in the Smart Life or Mi Home app."), tr("Thử lại", "Retry"), { ui.run { g.home.refresh(); Result.success(Unit) } })
         }
         return
     }
@@ -229,9 +234,10 @@ fun ColumnScope.DevicePanel(d: Device, onClose: (() -> Unit)?) {
         }
         d.type == DeviceType.LIGHT || d.type == DeviceType.STRIP -> LightControls(d, s, ::send)
         (d.type == DeviceType.FAN || d.type == DeviceType.PURIFIER) && s != null -> FanControls(d, s, ::send)
-        d.type == DeviceType.CLIMATE -> ClimateControls(s, ::send)
+        d.type == DeviceType.CLIMATE -> ClimateControls(d, s, ::send)
         d.type == DeviceType.SCENE_BUTTON -> IrButtons(d, s, ::send)
         d.type == DeviceType.CAMERA -> CameraView(d, s)
+        d.type == DeviceType.PHONE -> PhoneView(s?.phone)
         else -> Row(horizontalArrangement = Arrangement.spacedBy(36.dp)) {
             s?.currentTempC?.let { Stat("${num(it, lang)}°", tr("Nhiệt độ", "Temperature"), style = HearthType.Hero) }
             s?.humidity?.let { Stat("$it", tr("Độ ẩm", "Humidity"), unit = "%", style = HearthType.Hero) }
@@ -253,6 +259,36 @@ fun ColumnScope.DevicePanel(d: Device, onClose: (() -> Unit)?) {
         }
         Toggle(d.favourite, { f -> flipped = true; g.scope.launchUpdate(g) { c -> c.copy(devices = c.devices.map { if (it.id == d.id) it.copy(favourite = f) else it }) } }, label = tr("Hiện ở trang chủ", "Show on Home"))
     }
+}
+
+/** What the phone told Home Assistant. Nothing here can be changed from the tablet. */
+@Composable
+private fun PhoneView(p: PhoneState?) {
+    val lang = LocalLang.current
+    if (p == null) { Text(tr("Điện thoại chưa gửi thông tin nào.", "The phone hasn't sent anything yet."), style = HearthType.Small); return }
+    val low = (p.battery ?: 100) <= 20 && !p.charging
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(36.dp)) {
+        p.battery?.let { Stat("$it", if (p.charging) tr("Pin, đang sạc", "Battery, charging") else tr("Pin", "Battery"), Modifier.weight(1f), color = if (low) HearthColors.Rose else HearthColors.Text, unit = "%", style = HearthType.Hero) }
+        placeText(p.place, lang)?.let { Stat(it, tr("Vị trí", "Where"), Modifier.weight(1f), style = HearthType.Hero) }
+    }
+    Spacer(Modifier.height(24.dp))
+    val walkedToday = java.time.Instant.ofEpochMilli(p.walkedAtMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate() == java.time.LocalDate.now()
+    val rows = listOfNotNull(
+        p.steps?.let { Triple("activity", tr("Bước chân hôm nay", "Steps today"), if (walkedToday) "%,d".format(if (lang == Language.VI) java.util.Locale("vi") else java.util.Locale.ENGLISH, it) else tr("Chưa có", "None yet")) },
+        p.distanceM?.takeIf { walkedToday }?.let { Triple("map-pin", tr("Quãng đường hôm nay", "Distance today"), if (it < 1000) "$it m" else "${num(it / 1000.0, lang)} km") },
+        p.focus?.let { Triple("moon", tr("Chế độ tập trung", "Focus"), if (it) tr("Đang bật", "On") else tr("Tắt", "Off")) },
+        p.storageFreePercent?.let { Triple("hard-drive", tr("Bộ nhớ còn trống", "Free storage"), "$it%") },
+    )
+    rows.forEach { (icon, label, value) ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(icon, null, 40.dp)
+            Spacer(Modifier.width(14.dp))
+            Text(label, style = HearthType.Body, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.width(12.dp))
+            Text(value, style = HearthType.Label, maxLines = 1)
+        }
+    }
+    if (p.heardAtMs > 0) { Spacer(Modifier.height(12.dp)); Text(tr("Điện thoại báo lần cuối ${ago(p.heardAtMs, lang)}", "Last heard from ${ago(p.heardAtMs, lang)}"), style = HearthType.Tiny) }
 }
 
 /** A big target for things that only turn on and off. */
@@ -389,7 +425,7 @@ private fun ExtraControls(s: DeviceState, send: (DeviceCommand) -> Unit) {
         LaunchedEffect(v, now) { if (v != now) { delay(5_000); v = now } }
         fun snap(x: Float): Double = (c.min + Math.round((x - c.min) / c.step) * c.step).coerceIn(c.min, c.max)
         Spacer(Modifier.height(14.dp))
-        HSlider(v, { v = it }, label = DeviceWords.control(c.name, lang), icon = DeviceWords.controlIcon(c.name), color = HearthColors.Sky, range = c.min.toFloat()..c.max.toFloat(), enabled = c.available,
+        HSlider(v, { v = it }, label = DeviceWords.control(c.name, lang), icon = DeviceWords.acIcon(c.name) ?: DeviceWords.controlIcon(c.name), color = HearthColors.Sky, range = c.min.toFloat()..c.max.toFloat(), enabled = c.available,
             format = { num(snap(it), lang) + (c.unit?.let { u -> " $u" } ?: " / ${num(c.max, lang)}") }, onDone = { x -> send(DeviceCommand.Control(c.entityId, snap(x).let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() }, c.name)) })
     }
 }
@@ -506,25 +542,73 @@ private fun ModeChips(s: DeviceState?, send: (DeviceCommand) -> Unit) {
 }
 
 @Composable
-private fun ClimateControls(s: DeviceState?, send: (DeviceCommand) -> Unit) {
+private fun ClimateControls(d: Device, s: DeviceState?, send: (DeviceCommand) -> Unit) {
+    // What is set once and then left alone gets a page of its own, as on a purifier.
+    var more by remember(d.id) { mutableStateOf(false) }
+    val extra = s != null && s.controls.isNotEmpty()
+    if (extra) {
+        Segmented(listOf(false to tr("Điều khiển", "Controls"), true to tr("Cài đặt máy", "Settings")), more, { more = it }, Modifier.fillMaxWidth(), fill = true)
+        Spacer(Modifier.height(12.dp))
+    }
+    if (extra && more) {
+        val (temps, rest) = s!!.controls.partition { it.kind == ControlKind.NUMBER && DeviceWords.isAcMode(it.name) }
+        if (temps.isNotEmpty()) {
+            Text(tr("Nhiệt độ mặc định của từng mode", "Default temperature for each mode"), style = HearthType.Label)
+            ExtraControls(s.copy(controls = temps), send)
+        }
+        if (rest.isNotEmpty()) { Spacer(Modifier.height(18.dp)); ExtraControls(s.copy(controls = rest), send) }
+        return
+    }
     val target = s?.targetTempC ?: 26.0
-    Row(Modifier.fillMaxWidth().clip(HearthShapeTile).background(HearthColors.Card2).padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clip(HearthShapeTile).background(HearthColors.Card2).padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButtonH("minus", { send(DeviceCommand.Temperature((target - 1).coerceAtLeast(16.0))) }, size = 60.dp, contentDescription = tr("Giảm 1 độ", "1 degree cooler"))
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("${num(target, LocalLang.current)}°", style = HearthType.Hero.copy(fontSize = HearthType.Hero.fontSize * 1.3f, lineHeight = HearthType.Hero.lineHeight * 1.3f))
-            Text(if (s?.on == true) tr("Đang làm mát tới", "Cooling to") else tr("Sẽ đặt khi bật", "Set when it turns on"), style = HearthType.Small)
+            Text(when {
+                s?.on != true -> tr("Sẽ đặt khi bật", "Set when it turns on")
+                s.mode == "cool" -> tr("Đang làm mát tới", "Cooling to")
+                s.mode == "heat" -> tr("Đang sưởi tới", "Heating to")
+                else -> tr("Nhiệt độ đặt", "Set to")
+            }, style = HearthType.Small)
+            val lang = LocalLang.current
+            val room = listOfNotNull(s?.currentTempC?.let { tr("phòng ${num(it, lang)}°", "room ${num(it, lang)}°") }, s?.humidity?.let { tr("độ ẩm $it%", "humidity $it%") })
+            if (room.isNotEmpty()) { Spacer(Modifier.height(4.dp)); Text(room.joinToString(", ").replaceFirstChar { it.uppercase() }, style = HearthType.Small) }
         }
         IconButtonH("plus", { send(DeviceCommand.Temperature((target + 1).coerceAtMost(30.0))) }, size = 60.dp, contentDescription = tr("Tăng 1 độ", "1 degree warmer"))
     }
-    Spacer(Modifier.height(18.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-        s?.currentTempC?.let { Stat("${num(it, LocalLang.current)}°", tr("Trong phòng", "In the room")) }
-        s?.humidity?.let { Stat("$it", tr("Độ ẩm", "Humidity"), unit = "%") }
+    Spacer(Modifier.height(4.dp))
+    if (s != null) {
+        AcChips("Mode", s.modes, s.mode.takeIf { s.on }) { send(DeviceCommand.Mode(it)) }
+        AcChips("Preset", s.presets, s.preset.takeIf { s.on }) { send(DeviceCommand.Preset(it)) }
+        if (s.fanModes.isNotEmpty()) {
+            Group("Fan speed")
+            if (s.fanModes.size <= 5) Segmented(s.fanModes.map { it to DeviceWords.ac(it) }, if (s.on) s.fanMode.orEmpty() else "", { send(DeviceCommand.FanMode(it)) }, Modifier.fillMaxWidth(), fill = true)
+            else AcChips(null, s.fanModes, s.fanMode) { send(DeviceCommand.FanMode(it)) }
+        }
     }
-    ModeChips(s, send)
-    if (s != null && s.controls.isNotEmpty()) {
-        Spacer(Modifier.height(18.dp))
-        ExtraControls(s, send)
+    if (d.timers.isNotEmpty()) {
+        Group(tr("Hẹn giờ", "Timer"))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            d.timers.forEach { b -> Chip(b.label.removePrefix("Hẹn ").replaceFirstChar { it.uppercase() }, false, { send(DeviceCommand.Press(b.label)) }, icon = if (b.label.startsWith("Hủy")) "x" else "timer") }
+        }
+        Spacer(Modifier.height(8.dp))
+        // The remote's timers go one way: nothing says how long is left, so only what was sent is shown.
+        val last = s?.lastPress
+        Text(
+            if (last == null) tr("Gửi qua remote hồng ngoại, máy không báo lại còn bao lâu.", "Sent by infrared. The AC doesn't report the time left.")
+            else Instant.ofEpochMilli(last.atMs).atZone(ZoneId.systemDefault()).let { tr("Đã gửi “${last.label}” lúc %02d:%02d.", "Sent “${last.label}” at %02d:%02d.").format(it.hour, it.minute) },
+            style = HearthType.Tiny,
+        )
+    }
+}
+
+/** The modes or presets of an AC, each with its icon. */
+@Composable
+private fun AcChips(title: String?, names: List<String>, now: String?, onPick: (String) -> Unit) {
+    if (names.isEmpty()) return
+    if (title != null) Group(title)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        names.forEach { m -> Chip(DeviceWords.ac(m), now == m, { onPick(m) }, icon = DeviceWords.acIcon(m)) }
     }
 }
 

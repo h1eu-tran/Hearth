@@ -232,7 +232,7 @@ fun HButton(
     }
 }
 
-/** An icon on its own. [filled] is for the one main control in a group, such as play. */
+/** An icon on its own. [filled] is for the one main control in a group, such as play. [solid] fills the icon itself, for something switched on. */
 @Composable
 fun IconButtonH(
     icon: String,
@@ -245,6 +245,7 @@ fun IconButtonH(
     enabled: Boolean = true,
     filled: Boolean = false,
     bare: Boolean = false,
+    solid: Boolean = false,
 ) {
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         Box(
@@ -252,7 +253,7 @@ fun IconButtonH(
                 .pressable(onClick, enabled = enabled, shape = CircleShape)
                 .then(if (filled) Modifier.clip(CircleShape).background(HearthColors.Mint) else if (bare) Modifier.clip(CircleShape) else Modifier.glass(CircleShape, HearthColors.Card3)),
             contentAlignment = Alignment.Center,
-        ) { HIcon(icon, tint = if (filled) HearthColors.OnMint else tint, size = if (size < 44.dp) 18.dp else 20.dp, contentDescription = contentDescription) }
+        ) { HIcon(icon, tint = if (filled) HearthColors.OnMint else tint, size = if (size < 44.dp) 18.dp else 20.dp, contentDescription = contentDescription, solid = solid) }
         if (badge > 0) {
             Box(
                 Modifier.align(Alignment.TopEnd).offset(x = 5.dp, y = (-5).dp).size(20.dp).clip(CircleShape).background(HearthColors.Rose),

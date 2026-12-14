@@ -131,7 +131,7 @@ class AppGraph(private val context: Context, val demo: Boolean) {
             scenes = SceneEngine(scope, config, pc, home, network, actions, env.tabletControl, alerts, FileSceneRunStore(context), ViStepLabeler { config.config.value })
             ha.start(); realPc.start(); net.start()
         }
-        automations = AutomationEngine(scope, config, pc, home, network, scenes, alerts, env.lastInteractionMs)
+        automations = AutomationEngine(scope, config, pc, home, network, scenes, alerts, env.lastInteractionMs, battery = env.battery)
         backup = BackupManager(config)
         saves = dev.hearth.domain.SaveTracker(config)
         env.start { config.config.value }

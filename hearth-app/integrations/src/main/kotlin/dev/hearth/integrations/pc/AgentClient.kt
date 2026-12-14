@@ -3,6 +3,7 @@ package dev.hearth.integrations.pc
 import dev.hearth.integrations.WireJson
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.webSocket
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
@@ -41,8 +42,15 @@ import kotlinx.serialization.json.jsonPrimitive
 @Serializable data class AgentAudioSet(val volume: Int? = null, val muted: Boolean? = null)
 @Serializable data class AgentMedia(val title: String, val artist: String? = null, val app: String? = null, val playing: Boolean, val positionSec: Int? = null, val durationSec: Int? = null)
 @Serializable data class AgentPower(val action: String, val delaySec: Int = 0)
+@Serializable data class AgentTimerSet(val inSec: Int)
+@Serializable data class AgentTimer(val inSec: Int? = null)
 @Serializable data class AgentCmd(val cmd: String)
 @Serializable data class AgentLaunch(val id: String)
+@Serializable data class AgentApp(val id: String, val name: String, val running: Boolean = false)
+@Serializable data class AgentAppRef(val id: String, val name: String)
+@Serializable data class AgentOpenApps(val running: List<AgentAppRef> = emptyList())
+@Serializable data class AgentClosed(val asked: Int = 0, val stillOpen: Int = 0)
+@Serializable data class AgentLink(val url: String)
 @Serializable data class AgentText(val text: String)
 @Serializable data class AgentKeys(val combo: String)
 @Serializable data class AgentPeer(val name: String, val ip: String, val os: String? = null, val online: Boolean, val self: Boolean = false, val lastSeen: String? = null)
@@ -59,6 +67,8 @@ sealed interface AgentEvent {
     data class Audio(val audio: AgentAudio) : AgentEvent
     data class Media(val media: AgentMedia?) : AgentEvent
     data class Power(val state: String) : AgentEvent
+    data class Timer(val inSec: Int?) : AgentEvent
+    data class Apps(val open: List<AgentAppRef>) : AgentEvent
     data class Screen(val jpeg: ByteArray) : AgentEvent
 }
 
@@ -68,7 +78,8 @@ class AgentClient(private val http: HttpClient, private val baseUrl: String, pri
     private suspend fun check(r: HttpResponse): HttpResponse {
         if (r.status.isSuccess()) return r
         val msg = runCatching { WireJson.decodeFromString(AgentError.serializer(), r.bodyAsText()).error.message }.getOrNull()
-        throw AgentException(msg ?: "Agent trả lỗi ${r.status.value}", r.status.value)
+        // The agent explains its own refusals. A bare 404 or 405 comes from one that doesn't know the request yet.
+        throw AgentException(msg ?: if (r.status.value == 404 || r.status.value == 405) OLD_AGENT else "Agent trả lỗi ${r.status.value}", r.status.value)
     }
 
     private fun io.ktor.client.request.HttpRequestBuilder.auth() {
@@ -83,14 +94,21 @@ class AgentClient(private val http: HttpClient, private val baseUrl: String, pri
 
     suspend fun info(): AgentInfo = WireJson.decodeFromString(check(http.get(url("/v1/info")) { auth() }).bodyAsText())
 
-    private suspend inline fun <reified T> postJson(path: String, body: T) {
+    private suspend inline fun <reified T> postJson(path: String, body: T) { post(path, body) }
+
+    private suspend inline fun <reified T> post(path: String, body: T): HttpResponse =
         check(http.post(url(path)) { auth(); contentType(ContentType.Application.Json); setBody(WireJson.encodeToString(body)) })
-    }
 
     suspend fun power(action: String, delaySec: Int) = postJson("/v1/power", AgentPower(action, delaySec))
+    suspend fun shutdownIn(seconds: Int) = postJson("/v1/power/timer", AgentTimerSet(seconds))
+    suspend fun cancelShutdown() { check(http.delete(url("/v1/power/timer")) { auth() }) }
     suspend fun audio(set: AgentAudioSet) = postJson("/v1/audio", set)
     suspend fun media(cmd: String) = postJson("/v1/media", AgentCmd(cmd))
     suspend fun launch(id: String) = postJson("/v1/launch", AgentLaunch(id))
+    suspend fun apps(): List<AgentApp> = WireJson.decodeFromString(check(http.get(url("/v1/apps")) { auth() }).bodyAsText())
+    suspend fun openApp(id: String, name: String) = postJson("/v1/apps/open", AgentAppRef(id, name))
+    suspend fun closeApp(id: String, name: String): AgentClosed = WireJson.decodeFromString(post("/v1/apps/close", AgentAppRef(id, name)).bodyAsText())
+    suspend fun openLink(url: String) = postJson("/v1/open", AgentLink(url))
     suspend fun text(t: String) = postJson("/v1/input/text", AgentText(t))
     suspend fun keys(combo: String) = postJson("/v1/input/keys", AgentKeys(combo))
 
@@ -129,9 +147,12 @@ class AgentClient(private val http: HttpClient, private val baseUrl: String, pri
             "foreground" -> AgentEvent.Foreground(o["app"]?.jsonPrimitive?.contentOrNull)
             "audio" -> AgentEvent.Audio(dec(AgentAudio.serializer()))
             "media" -> AgentEvent.Media(if (o.containsKey("title")) dec(AgentMedia.serializer()) else null)
+            "apps" -> AgentEvent.Apps(dec(AgentOpenApps.serializer()).running)
+            "timer" -> AgentEvent.Timer(dec(AgentTimer.serializer()).inSec)
             "power" -> AgentEvent.Power(o["state"]?.jsonPrimitive?.contentOrNull ?: "")
             else -> null
         }
     }
-}
 
+    private companion object { const val OLD_AGENT = "Hearth Agent trên PC là bản cũ. Cập nhật agent rồi thử lại." }
+}

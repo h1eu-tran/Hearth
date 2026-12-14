@@ -18,6 +18,7 @@ internal sealed class TrayApp : ApplicationContext
     private PairWindow? _pairWindow;
     private readonly ToolStripMenuItem _status = new("Đang khởi động…") { Enabled = false };
     private readonly ToolStripMenuItem _mqttStatus = new("Home Assistant: …") { Enabled = false };
+    private readonly ToolStripMenuItem _timer = new() { Visible = false };
     private readonly MqttLink _mqtt;
     private ToolStripMenuItem? _startItem;
     private volatile bool _quitting;
@@ -46,6 +47,7 @@ internal sealed class TrayApp : ApplicationContext
         };
         _icon.DoubleClick += (_, _) => ShowPairing();
         _pairing.Changed += () => _ui.BeginInvoke(RefreshDevices);
+        _server.Timer.Changed += () => _ui.BeginInvoke(RefreshTimer);
         _server.ClientsChanged += () => _ui.BeginInvoke(RefreshStatus);
 
         _mqtt.StatusChanged += () => _ui.BeginInvoke(RefreshMqtt);
@@ -131,6 +133,8 @@ internal sealed class TrayApp : ApplicationContext
         var m = new ContextMenuStrip();
         m.Items.Add(_status);
         m.Items.Add(_mqttStatus);
+        _timer.Click += (_, _) => _server.Timer.Cancel();
+        m.Items.Add(_timer);
         m.Items.Add(new ToolStripSeparator());
         m.Items.Add("Ghép tablet (mã QR)…", null, (_, _) => ShowPairing());
         m.Items.Add(_devices);
@@ -138,6 +142,7 @@ internal sealed class TrayApp : ApplicationContext
         m.Items.Add(Check("Cho xem trước màn hình", () => _settings.AllowScreenPreview, v => _settings.AllowScreenPreview = v));
         m.Items.Add(Check("Cho tắt máy / khởi động lại", () => _settings.AllowPower, v => _settings.AllowPower = v));
         m.Items.Add(Check("Cho điều khiển chuột và bàn phím", () => _settings.AllowInput, v => _settings.AllowInput = v));
+        m.Items.Add(Check("Cho mở và đóng app", () => _settings.AllowApps, v => _settings.AllowApps = v));
         m.Items.Add(Check("Trả lời ESP cũ (UDP 49999)", () => _settings.LegacyEspListener, v =>
         {
             _settings.LegacyEspListener = v;
@@ -183,6 +188,16 @@ internal sealed class TrayApp : ApplicationContext
         var n = _server.ConnectedClients;
         _status.Text = _server.Port == 0 ? "Chưa mở được cổng" : $"Đang chạy · cổng {_server.Port} · {n} tablet đang kết nối";
         _icon.Text = $"Hearth Agent · {n} tablet";
+    }
+
+    /** Whoever is at the PC sees the timer and can call it off. */
+    private void RefreshTimer()
+    {
+        var at = _server.Timer.At;
+        _timer.Visible = at != null;
+        if (at == null) return;
+        _timer.Text = $"Máy sẽ tắt lúc {at.Value.LocalDateTime:HH:mm} · bấm để hủy";
+        _icon.ShowBalloonTip(6000, "Hearth Agent", $"Máy sẽ tắt lúc {at.Value.LocalDateTime:HH:mm}. Muốn hủy thì bấm chuột phải vào biểu tượng Hearth.", ToolTipIcon.Info);
     }
 
     private void RefreshDevices()

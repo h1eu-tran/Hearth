@@ -24,7 +24,27 @@ public sealed class FakeOsBridge : IOsBridge
     public Task MediaAsync(string cmd) { if (cmd == "play_pause") _playing = !_playing; Calls.Add($"media {cmd}"); return Task.CompletedTask; }
     public string? ForegroundApp() => "Visual Studio Code";
     public void Power(string action, int delaySec) => Calls.Add($"power {action} {delaySec}");
+    public void CancelShutdown() => Calls.Add("cancel shutdown");
+    public void OpenLink(Uri link) => Calls.Add($"link {link.AbsoluteUri}");
     public void Launch(LaunchItem item) => Calls.Add($"launch {item.Id}");
+    public readonly List<PcApp> Installed = [new("a1", "Notepad", "Microsoft.Notepad!App"), new("a2", "Zalo", "com.vng.zalo", @"C:\Zalo\Zalo.exe")];
+    public readonly HashSet<string> Open = ["a2"];
+    /** Asks to save, so it stays. */
+    public bool Stubborn { get; set; }
+    public IReadOnlyList<PcApp> Apps() => Installed;
+    public IReadOnlyList<PcApp> RunningApps() { lock (Open) return [.. Installed.Where(a => Open.Contains(a.Id))]; }
+    public PcApp? FindApp(string? id, string? name) => PcApps.Find(Installed, id, name);
+    public void OpenApp(PcApp app) { lock (Open) Open.Add(app.Id); Calls.Add($"open {app.Name}"); }
+    public Task<CloseResultDto> CloseAppAsync(PcApp app)
+    {
+        Calls.Add($"close {app.Name}");
+        lock (Open)
+        {
+            if (!Open.Contains(app.Id)) return Task.FromResult(new CloseResultDto(0, 0));
+            if (!Stubborn) Open.Remove(app.Id);
+            return Task.FromResult(new CloseResultDto(1, Stubborn ? 1 : 0));
+        }
+    }
     public void TypeText(string text) => Calls.Add($"text {text}");
     public void SendKeys(string combo) => Calls.Add($"keys {combo}");
     public void MouseMove(float dx, float dy) => Calls.Add($"mouse {dx} {dy}");

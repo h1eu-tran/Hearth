@@ -63,6 +63,7 @@ fun DeviceType.label(): String = when (this) {
     DeviceType.CAMERA -> tr("Camera", "Camera")
     DeviceType.SENSOR -> tr("Cảm biến", "Sensor")
     DeviceType.SCENE_BUTTON -> tr("Nút / cảnh", "Button / scene")
+    DeviceType.PHONE -> tr("Điện thoại", "Phone")
 }
 
 /** What the room editor is doing: nothing, making a new room, or changing one. */
@@ -200,7 +201,7 @@ internal fun DevicesPage() {
                                 }
                                 IconButtonH("star", {
                                     g.scope.launchUpdate(g) { c -> c.copy(devices = c.devices.map { if (it.id == d.id) it.copy(favourite = !it.favourite) else it }) }
-                                }, bare = true, tint = if (d.favourite) HearthColors.Amber else HearthColors.Muted, contentDescription = lang.t("Hiện ở trang chủ", "Show on home"))
+                                }, bare = true, solid = d.favourite, tint = if (d.favourite) HearthColors.Amber else HearthColors.Muted, contentDescription = lang.t("Hiện ở trang chủ", "Show on home"))
                                 IconButtonH("sliders-horizontal", { shell.sheet = SheetRequest(640.dp) { close -> DeviceSettings(d.id, close) } }, bare = true, tint = HearthColors.Muted, contentDescription = lang.t("Sửa thiết bị", "Edit device"))
                             }
                         }

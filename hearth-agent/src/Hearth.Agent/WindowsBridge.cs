@@ -14,6 +14,7 @@ namespace Hearth.Agent;
 internal sealed class WindowsBridge : IOsBridge, IDisposable
 {
     private readonly Action<string> _log;
+    private readonly AppCatalog _apps;
     private readonly Lock _hwLock = new();
     private Computer? _computer;
     private ulong _lastIdle, _lastTotal;
@@ -24,6 +25,7 @@ internal sealed class WindowsBridge : IOsBridge, IDisposable
     public WindowsBridge(Action<string> log)
     {
         _log = log;
+        _apps = new AppCatalog(log);
         try
         {
             _computer = new Computer { IsCpuEnabled = true, IsGpuEnabled = true, IsStorageEnabled = false, IsMemoryEnabled = false };
@@ -215,8 +217,16 @@ internal sealed class WindowsBridge : IOsBridge, IDisposable
             case "lock": LockWorkStation(); break;
             case "sleep": After(delaySec, () => SetSuspendState(false, false, false)); break;
             case "hibernate": After(delaySec, () => SetSuspendState(true, false, false)); break;
-            case "monitor_off": SendMessage(new IntPtr(0xFFFF), 0x0112 /* WM_SYSCOMMAND */, new IntPtr(0xF170) /* SC_MONITORPOWER */, new IntPtr(2)); break;
+            // Posted, because waiting for an answer from every window would hang on one that is stuck.
+            case "monitor_off": PostMessage(new IntPtr(0xFFFF), 0x0112 /* WM_SYSCOMMAND */, new IntPtr(0xF170) /* SC_MONITORPOWER */, new IntPtr(2)); break;
         }
+    }
+
+    /** Waits for it, because a new shutdown is refused while the old one still stands. */
+    public void CancelShutdown()
+    {
+        using var p = Process.Start(new ProcessStartInfo("shutdown.exe", "/a") { CreateNoWindow = true, UseShellExecute = false });
+        p?.WaitForExit(3000);
     }
 
     private static void After(int sec, Action a) => _ = Task.Run(async () => { await Task.Delay(TimeSpan.FromSeconds(Math.Max(1, sec))); a(); });
@@ -229,6 +239,14 @@ internal sealed class WindowsBridge : IOsBridge, IDisposable
         if (!string.IsNullOrWhiteSpace(item.Args)) psi.Arguments = item.Args;
         Process.Start(psi);
     }
+
+    public void OpenLink(Uri link) => Process.Start(new ProcessStartInfo(link.AbsoluteUri) { UseShellExecute = true })?.Dispose();
+
+    public IReadOnlyList<PcApp> Apps() => _apps.Apps();
+    public IReadOnlyList<PcApp> RunningApps() => _apps.Running();
+    public PcApp? FindApp(string? id, string? name) => _apps.Find(id, name);
+    public void OpenApp(PcApp app) => AppCatalog.Open(app);
+    public Task<CloseResultDto> CloseAppAsync(PcApp app) => _apps.CloseAsync(app);
 
     public void TypeText(string text)
     {

@@ -17,6 +17,7 @@ import dev.hearth.domain.fake.InMemoryAlertCenter
 import dev.hearth.model.ActivityEntry
 import dev.hearth.model.Alert
 import dev.hearth.model.AlertLevel
+import dev.hearth.model.Battery
 import dev.hearth.model.HearthConfig
 import dev.hearth.model.Step
 import dev.hearth.model.DeviceCommand
@@ -48,7 +49,6 @@ class TabletEnv(private val context: Context, private val scope: CoroutineScope)
     private var manualUntil = 0L
 
     /** The tablet's own battery, for the rest screen. Null until Android first reports it. */
-    data class Battery(val percent: Int, val charging: Boolean)
     private val _battery = MutableStateFlow<Battery?>(null)
     val battery: StateFlow<Battery?> = _battery.asStateFlow()
 
@@ -124,16 +124,30 @@ class ViStepLabeler(private val cfg: () -> HearthConfig) : StepLabeler {
             dev.hearth.model.PcPowerAction.RESTART -> "Khởi động lại PC"
             dev.hearth.model.PcPowerAction.SLEEP -> "Cho PC ngủ"
             dev.hearth.model.PcPowerAction.LOCK -> "Khóa PC"
+            dev.hearth.model.PcPowerAction.SCREEN_OFF -> "Tắt màn hình PC"
         }
-        is Step.DeviceSet -> "${cfg().device(step.deviceId)?.name ?: step.deviceId}: ${describe(step.command)}"
+        is Step.DeviceSet -> "${cfg().device(step.deviceId)?.name ?: step.deviceId}: ${describe(step.command, cfg().device(step.deviceId)?.type == dev.hearth.model.DeviceType.CLIMATE)}"
         is Step.OpenOnPc -> "Mở ${cfg().launch.firstOrNull { it.id == step.launchId }?.name ?: step.launchId}"
+        is Step.OpenApp -> "Mở ${step.name}"
+        is Step.CloseApp -> "Đóng ${step.name}"
+        is Step.OpenLink -> "Mở link ${step.url.substringAfter("://").removePrefix("www.").trimEnd('/')}"
+        is Step.PcKeys -> "Nhấn ${step.combo} trên PC"
+        is Step.PcText -> "Gõ “${step.text}” trên PC"
+        is Step.PcMedia -> when (step.cmd) {
+            dev.hearth.domain.MediaCmd.PLAY_PAUSE -> "Phát hoặc dừng nhạc"
+            dev.hearth.domain.MediaCmd.NEXT -> "Bài tiếp theo"
+            dev.hearth.domain.MediaCmd.PREV -> "Bài trước"
+            dev.hearth.domain.MediaCmd.STOP -> "Dừng nhạc"
+        }
+        is Step.HaRun -> if (step.message != null) "Nhắn ${step.name}: ${step.message}" else "Chạy ${step.name}"
+        is Step.Notice -> "Báo “${step.text}”"
         is Step.RunAction -> cfg().action(step.actionId)?.name ?: step.actionId
         is Step.Delay -> "Chờ ${step.seconds} giây"
         is Step.PcVolume -> "Âm lượng PC ${step.level}%"
         is Step.TabletBrightness -> "Độ sáng tablet ${step.percent}%"
     }
 
-    private fun describe(c: DeviceCommand) = when (c) {
+    private fun describe(c: DeviceCommand, ac: Boolean) = when (c) {
         is DeviceCommand.Power -> if (c.on) "bật" else "tắt"
         DeviceCommand.Toggle -> "đảo trạng thái"
         is DeviceCommand.Brightness -> "sáng ${c.percent}%"
@@ -141,7 +155,9 @@ class ViStepLabeler(private val cfg: () -> HearthConfig) : StepLabeler {
         is DeviceCommand.Color -> "đổi màu"
         is DeviceCommand.Effect -> "hiệu ứng ${c.name}"
         is DeviceCommand.Speed -> c.level?.let { "tốc độ số $it" } ?: "tốc độ ${c.percent}%"
-        is DeviceCommand.Mode -> "chế độ ${dev.hearth.domain.DeviceWords.mode(c.name, dev.hearth.model.Language.VI).lowercase()}"
+        is DeviceCommand.Mode -> if (ac) dev.hearth.domain.DeviceWords.ac(c.name) else "chế độ ${dev.hearth.domain.DeviceWords.mode(c.name, dev.hearth.model.Language.VI).lowercase()}"
+        is DeviceCommand.Preset -> "preset ${dev.hearth.domain.DeviceWords.ac(c.name)}"
+        is DeviceCommand.FanMode -> "quạt ${dev.hearth.domain.DeviceWords.ac(c.name)}"
         is DeviceCommand.Temperature -> "${c.celsius}°C"
         is DeviceCommand.Press -> c.buttonLabel
         is DeviceCommand.Oscillate -> if (c.on) "bật đảo gió" else "tắt đảo gió"

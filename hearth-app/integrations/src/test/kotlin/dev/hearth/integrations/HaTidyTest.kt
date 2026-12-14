@@ -1,5 +1,10 @@
 package dev.hearth.integrations
 
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
+import dev.hearth.model.Trigger
+import dev.hearth.model.AutomationAction
+import dev.hearth.model.Automation
 import dev.hearth.domain.ConfigRepository
 import dev.hearth.domain.fake.InMemoryConfigRepository
 import dev.hearth.domain.fake.InMemorySecretVault
@@ -22,6 +27,7 @@ import dev.hearth.model.DeviceType
 import dev.hearth.model.HearthConfig
 import dev.hearth.model.ReconnectPolicy
 import dev.hearth.model.Scene
+import dev.hearth.model.SceneButton
 import dev.hearth.model.Step
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -114,6 +120,64 @@ class HaTidyTest {
         )
     }
 
+    private val ac = "climate.may_lanh"
+    private val acStates = states + listOf(
+        st(ac, "Máy lạnh", "cool", "hvac_modes" to listOf("off", "auto", "cool"), "fan_modes" to listOf("low", "high"), "preset_modes" to listOf("none", "eco")).let {
+            it.copy(attributes = JsonObject(it.attributes + mapOf("supported_features" to JsonPrimitive(409), "preset_mode" to JsonPrimitive("eco"), "fan_mode" to JsonPrimitive("low"))))
+        },
+        st("select.may_lanh_fan", "Máy lạnh Fan speed", "low", "options" to listOf("low", "high")), st("number.may_lanh_cool", "Máy lạnh Cool", "27.0"),
+        st("scene.ac_on", "AC On", "unknown"), st("scene.ac_off", "AC Off", "unknown"), st("scene.ac_1", "AC 1 hour timer", "unknown"),
+    ).associateBy { it.entity_id }
+    private val acRegistry = registry.copy(
+        entities = registry.entities + listOf(ent(ac, "ac", null), ent("select.may_lanh_fan", "ac", "Fan speed"), ent("number.may_lanh_cool", "ac", "Cool", "config")).associateBy { it.entityId },
+        devices = registry.devices + ("ac" to HaRegDevice("ac", "Máy lạnh", "b", "IR Air Conditioning")),
+    )
+    private val remote = Device("remote", "Điều hòa", "r", DeviceType.SCENE_BUTTON, DeviceSource.Ha("scene.ac_on"), favourite = true, buttons = listOf(SceneButton("Bật", "scene.ac_on"), SceneButton("Tắt", "scene.ac_off"), SceneButton("Hẹn 1 giờ", "scene.ac_1")))
+    private val cool = Device("ac", "Máy lạnh", "r", DeviceType.CLIMATE, DeviceSource.Ha(ac))
+
+    /** The remote's timers move into the AC, and scenes that pressed its buttons still do the same. */
+    @Test
+    fun an_ac_takes_over_its_remote() {
+        fun press(l: String) = Step.DeviceSet("remote", DeviceCommand.Press(l))
+        val before = HearthConfig(devices = listOf(remote, cool), scenes = listOf(Scene("s", "S", steps = listOf(press("Tắt"), press("Hẹn 1 giờ")))))
+        val c = HaTidy.tidy(before, acRegistry, acStates)
+        assertEquals(listOf("ac"), c.devices.map { it.id })
+        assertEquals(listOf("Hẹn 1 giờ"), c.device("ac")!!.timers.map { it.label })
+        assertTrue(c.device("ac")!!.favourite)
+        assertEquals(listOf(Step.DeviceSet("ac", DeviceCommand.Power(false)), Step.DeviceSet("ac", DeviceCommand.Press("Hẹn 1 giờ"))), c.scenes.single().steps)
+        assertEquals(c, HaTidy.tidy(c, acRegistry, acStates))
+        assertTrue("the remote isn't offered again", HaImport.candidates(acStates.values.toList(), c.devices, acRegistry).none { it.type == DeviceType.SCENE_BUTTON })
+        val two = before.copy(devices = before.devices + cool.copy(id = "ac2"))
+        assertEquals("two ACs: nobody knows whose remote it is", 3, HaTidy.tidy(two, acRegistry, acStates).devices.size)
+    }
+
+    @Test
+    fun a_heater_does_not_take_an_ac_remote() {
+        val heat = acStates + (ac to st(ac, "Máy sưởi", "off", "hvac_modes" to listOf("off", "heat")))
+        assertEquals(2, HaTidy.tidy(HearthConfig(devices = listOf(remote, cool)), acRegistry, heat).devices.size)
+    }
+
+    @Test
+    fun a_lamp_an_automation_waits_for_keeps_its_tile() {
+        val waits = Automation("a", "A", trigger = Trigger.DeviceSwitched("kitchen"), action = AutomationAction.Alert("x"))
+        assertNull(tidy(loose).device("kitchen"))
+        assertNotNull(tidy(loose.copy(automations = listOf(waits))).device("kitchen"))
+    }
+
+    @Test
+    fun an_ac_shows_its_presets_once() {
+        val d = cool.copy(buttons = remote.buttons)
+        val repo = HaHomeRepository(kotlinx.coroutines.test.TestScope(), HaClient(HttpClient(MockEngine { respond("") }), { "http://x" }, { "t" }), InMemoryConfigRepository(HearthConfig(devices = listOf(d))), InMemorySecretVault(), { dev.hearth.integrations.Backoff(ReconnectPolicy.GENTLE) })
+        repo.load(acStates.values.toList(), acRegistry)
+        val s = repo.devices.value.getValue("ac")
+        assertEquals("eco" to listOf("none", "eco"), s.preset to s.presets)
+        assertEquals("low" to listOf("low", "high"), s.fanMode to s.fanModes)
+        assertEquals("the fan speed isn't listed twice", listOf("number.may_lanh_cool"), s.controls.map { it.entityId })
+        assertEquals("climate.set_preset_mode", repo.serviceFor(d, "climate", ac, DeviceCommand.Preset("sleep")).first)
+        assertEquals("climate.set_fan_mode", repo.serviceFor(d, "climate", ac, DeviceCommand.FanMode("high")).first)
+        assertTrue("scene.ac_1" in repo.serviceFor(d, "climate", ac, DeviceCommand.Press("Hẹn 1 giờ")).second.toString())
+    }
+
     /** What can't be said about a part of a tile keeps a tile of its own. */
     @Test
     fun tiles_that_are_needed_alone_stay() {
@@ -162,6 +226,26 @@ class HaTidyTest {
         repo.load(states.values.toList(), registry)
         repo.tidy()
         assertEquals(loose, cfg.config.value)
+    }
+
+    @Test
+    fun scripts_run_and_automations_follow_only_what_they_wait_for() = runTest {
+        val sent = mutableListOf<String>()
+        val http = HttpClient(MockEngine { r -> sent += r.url.encodedPath.substringAfter("services/") + " " + (r.body as TextContent).text; respond("[]") })
+        val wait = dev.hearth.model.Automation("a", "A", trigger = dev.hearth.model.Trigger.HaState(ch(1), "Lamp", value = "on"), action = dev.hearth.model.AutomationAction.Alert("x"))
+        val gone = wait.copy(id = "b", trigger = dev.hearth.model.Trigger.HaState("person.nobody", "Nobody", value = "home"))
+        val repo = HaHomeRepository(backgroundScope, HaClient(http, { "http://x" }, { "t" }), InMemoryConfigRepository(loose.copy(automations = listOf(wait, gone))), InMemorySecretVault(), { Backoff(ReconnectPolicy.GENTLE) })
+        assertEquals(emptyMap<String, String>(), repo.followed.value)
+        repo.load(states.values.toList(), registry)
+        assertEquals(mapOf(ch(1) to states.getValue(ch(1)).state, "person.nobody" to "unknown"), repo.followed.value)
+
+        repo.runThing("script.water").getOrThrow()
+        repo.runThing("input_button.bell").getOrThrow()
+        repo.runThing("notify.iphone", "Hi").getOrThrow()
+        assertEquals(listOf("""script/turn_on {"entity_id":"script.water"}""", """input_button/press {"entity_id":"input_button.bell"}""", """notify/send_message {"entity_id":"notify.iphone","message":"Hi"}"""), sent)
+        assertTrue(repo.runThing("notify.iphone").isFailure)
+        assertTrue("a backup can't unlock the door", repo.runThing("lock.front_door").isFailure)
+        assertEquals(3, sent.size)
     }
 
     @Test
