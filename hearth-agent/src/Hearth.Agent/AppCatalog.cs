@@ -33,7 +33,9 @@ internal sealed class AppCatalog(Action<string> log)
         }
     }
 
-    public PcApp? Find(string? id, string? name) => PcApps.Find(Apps(), id, name) ?? PcApps.Find(Apps(again: true), id, name);
+    /** Reads the list again for an app that was just installed, but not over and over for one that is gone. */
+    public PcApp? Find(string? id, string? name) => PcApps.Find(Apps(), id, name)
+        ?? (DateTime.UtcNow - _readAt > TimeSpan.FromSeconds(30) ? PcApps.Find(Apps(again: true), id, name) : null);
 
     public IReadOnlyList<PcApp> Running()
     {
