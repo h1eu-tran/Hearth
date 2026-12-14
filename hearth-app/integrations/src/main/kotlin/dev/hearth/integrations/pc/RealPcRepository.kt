@@ -108,6 +108,7 @@ class RealPcRepository(
                     val info = c.info()
                     _state.update { it.copy(agent = Link.CONNECTED, power = PcPower.ON, route = route, hostname = info.hostname, screenPreviewAllowed = info.screenPreview, lastSeenMs = now()) }
                     connected = true; b.reset()
+                    keepLaunchList(info.launch)
                     c.stream(outgoing) { onEvent(it) }
                 } catch (e: CancellationException) {
                     throw e
@@ -119,6 +120,17 @@ class RealPcRepository(
                 _state.update { it.copy(agent = Link.OFFLINE, stats = null, route = Route.NONE) }
             }
             delay(if (booting) 2_000 else b.next())
+        }
+    }
+
+    /** Saves the agent's launch list when it changed. A failed save must not drop the connection. */
+    private suspend fun keepLaunchList(items: List<AgentLaunchItem>) {
+        if (mergeLaunch(config.config.value.launch, items) == config.config.value.launch) return
+        try {
+            config.update { it.copy(launch = mergeLaunch(it.launch, items)) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
         }
     }
 
