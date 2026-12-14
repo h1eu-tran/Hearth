@@ -340,7 +340,14 @@ Mẹo: đặt tên thiết bị gọn trong HA (Settings → Devices → chọn 
 - **Mở trên PC**, **Đóng trên PC**: chọn app từ danh sách đọc thẳng từ PC. Đóng giống bấm nút X, nên app còn việc chưa lưu sẽ hỏi lại và ở nguyên.
 - **Tùy chỉnh**: mở link web, nhấn phím, gõ chữ, điều khiển nhạc, chạy script/cảnh/nút hoặc gửi thông báo qua Home Assistant, hiện thông báo trên tablet. Nhấn phím và gõ chữ đi vào cửa sổ đang ở trước. Đừng để mật khẩu trong bước gõ chữ, vì nội dung này nằm trong file sao lưu.
 
-**Cảnh → Tự động → Tự động mới**: chọn **Khi** (giờ, hoàng hôn, có người về nhà hay rời nhà, thiết bị bật tắt, app trên PC mở hay đóng, pin và sạc của tablet, Internet, hoặc bất kỳ cảm biến nào trong Home Assistant), rồi chọn **Thì**.
+- **Nếu**: chọn điều kiện (PC, thiết bị đang bật hay tắt, khung giờ, Internet, tablet ở nhà), rồi thêm bước cho **Thì** và **Không thì**. Phải đúng *tất cả* điều kiện thì mới chạy phần **Thì**. App xét điều kiện đúng lúc đến lượt bước đó, nên thấy được kết quả của các bước trước. Thiết bị mất kết nối thì không tính là đang bật, cũng không tính là đang tắt, nên sẽ chạy **Không thì**.
+
+**Cảnh → Tự động → Tự động mới** có hai trang:
+
+1. **Khi nào**: giờ, hoàng hôn, có người về nhà hay rời nhà, thiết bị bật tắt, app trên PC mở hay đóng, pin và sạc của tablet, Internet, hoặc bất kỳ cảm biến nào trong Home Assistant. Phần **Chỉ khi** ở dưới là điều kiện thêm, để trống cũng được.
+2. **Làm gì**: chọn một cảnh đã tạo, hoặc **Nhóm hành động mới** để tự thêm từng bước (có cả **Nếu**) mà không cần tạo cảnh, hoặc **Báo cho tôi**. Tên để trống thì app đặt theo trang Khi nào.
+
+Vài điều cần biết:
 
 - Tự động chạy lúc điều kiện *vừa* đúng. Điều kiện đã đúng sẵn khi mở app hoặc khi nối lại mạng thì không chạy.
 - Một tự động nghỉ 5 phút sau mỗi lần chạy.
