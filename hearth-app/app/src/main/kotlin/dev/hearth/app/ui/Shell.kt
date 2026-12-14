@@ -3,6 +3,8 @@ package dev.hearth.app.ui
 import dev.hearth.ui.theme.LocalResting
 import android.app.Activity
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.scaleOut
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -137,11 +139,14 @@ fun HearthRoot(g: AppGraph, systemReduceMotion: Boolean, onRestart: () -> Unit, 
     CompositionLocalProvider(LocalGraph provides g, LocalLang provides cfg.tablet.language, LocalUi provides ui, LocalShell provides shell, LocalResting provides shell.covered) {
         HearthTheme(reduceMotion = cfg.tablet.reduceMotion || systemReduceMotion) {
             FitToTablet(cfg.tablet.uiSize) {
+                val touch = remember { TouchLight() }
                 val weather by g.weather.weather.state()
                 val reduce0 = LocalReduceMotion.current
                 // The rest screen shares this background: the app fades out over it, and it darkens for the night.
                 val rest by androidx.compose.animation.core.animateFloatAsState(if (shell.covered) 1f else 0f, if (reduce0) snap() else HearthMotion.slow(), label = "rest")
                 AmbientBackground(theme = cfg.tablet.idle.background, weatherCode = weather?.code, speed = cfg.tablet.idle.motion, dim = rest * restDim(cfg.tablet))
+                // Light swells under the glass wherever a finger lands.
+                Box(Modifier.fillMaxSize().touchSource(touch, enabled = !reduce0).touchGlow(touch))
                 Row(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - rest }) {
                     Rail(shell)
                     Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = HearthDims.Page)) {
@@ -152,7 +157,11 @@ fun HearthRoot(g: AppGraph, systemReduceMotion: Boolean, onRestart: () -> Unit, 
                         AnimatedContent(
                             shell.section,
                             Modifier.weight(1f).fillMaxWidth(),
-                            transitionSpec = { if (reduce) fadeIn(snap()) togetherWith fadeOut(snap()) else fadeIn(HearthMotion.normal()) togetherWith fadeOut(HearthMotion.fast()) },
+                            // The old page sinks back a touch as it goes; the new one's panes rise in on their own (see appear()).
+                            transitionSpec = {
+                                if (reduce) fadeIn(snap()) togetherWith fadeOut(snap())
+                                else fadeIn(HearthMotion.normal()) togetherWith (fadeOut(HearthMotion.fast()) + scaleOut(HearthMotion.fast(), targetScale = 0.98f))
+                            },
                             label = "section",
                         ) { s ->
                             when (s) {
@@ -222,8 +231,15 @@ private fun Rail(shell: ShellState) {
         val temp = pc.stats?.let { s -> listOfNotNull(s.cpuTempC, s.gpuTempC).maxOrNull() }
         IconBadge("flame", if (pc.isOn) heatColor(temp) else null, 44.dp, active = pc.isOn)
         Spacer(Modifier.weight(1f))
-        Column(Modifier.glass(RoundedCornerShape(40.dp), HearthColors.Card).padding(vertical = 12.dp, horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Section.entries.forEach { s -> RailItem(s.icon, tr(s.vi, s.en), s == shell.section, if (s == Section.NETWORK && netTrouble) HearthColors.Rose else null) { shell.section = s } }
+        // One glass drop marks the current section and flows to the next one when it changes.
+        val spots = remember { androidx.compose.runtime.mutableStateMapOf<Section, androidx.compose.ui.geometry.Rect>() }
+        Box(Modifier.glass(RoundedCornerShape(40.dp), HearthColors.Card).padding(vertical = 12.dp, horizontal = 4.dp)) {
+            LiquidIndicator(spots[shell.section], vertical = true, shape = RoundedCornerShape(16.dp), tint = HearthColors.Mint.copy(alpha = 0.2f))
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Section.entries.forEach { s ->
+                    RailItem(s.icon, tr(s.vi, s.en), s == shell.section, if (s == Section.NETWORK && netTrouble) HearthColors.Rose else null, onSpot = { spots[s] = it }) { shell.section = s }
+                }
+            }
         }
         Spacer(Modifier.weight(1f))
         IconButtonH("moon", { shell.resting = true }, bare = true, tint = HearthColors.Muted, contentDescription = tr("Màn hình chờ", "Rest screen"))
@@ -231,13 +247,18 @@ private fun Rail(shell: ShellState) {
 }
 
 @Composable
-private fun RailItem(icon: String, label: String, on: Boolean, dot: Color?, onClick: () -> Unit) {
+private fun RailItem(icon: String, label: String, on: Boolean, dot: Color?, onSpot: (androidx.compose.ui.geometry.Rect) -> Unit, onClick: () -> Unit) {
+    val tint by androidx.compose.animation.animateColorAsState(if (on) HearthColors.Mint else HearthColors.Muted, HearthMotion.normal(), label = "railIcon")
     Column(
-        Modifier.width(80.dp).height(60.dp).semantics(mergeDescendants = true) { role = Role.Tab; selected = on }.pressable(onClick, shape = HearthShapeTile),
+        Modifier.then(
+        Modifier.width(80.dp).height(60.dp).semantics(mergeDescendants = true) { role = Role.Tab; selected = on }.pressable(onClick, shape = HearthShapeTile)),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
-        Box(Modifier.size(width = 56.dp, height = 32.dp).then(if (on) Modifier.glass(RoundedCornerShape(16.dp), HearthColors.Mint.copy(alpha = 0.2f)) else Modifier), contentAlignment = Alignment.Center) {
-            HIcon(icon, tint = if (on) HearthColors.Mint else HearthColors.Muted, size = 20.dp)
+        Box(
+            Modifier.size(width = 56.dp, height = 32.dp).onPlaced { c -> c.parentLayoutCoordinates?.parentLayoutCoordinates?.let { list -> onSpot(list.localBoundingBoxOf(c, clipBounds = false)) } },
+            contentAlignment = Alignment.Center,
+        ) {
+            HIcon(icon, tint = tint, size = 20.dp)
             if (dot != null) Box(Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 4.dp)) { Dot(dot, 7.dp) }
         }
         Spacer(Modifier.height(4.dp))

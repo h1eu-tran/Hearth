@@ -71,7 +71,8 @@ fun Modifier.pressable(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val reduce = LocalReduceMotion.current
-    val scale by animateFloatAsState(if (pressed && !reduce) 0.97f else 1f, HearthMotion.fast(), label = "press")
+    // Sinks fast under the finger, then springs back with a little give, like pressing into liquid.
+    val scale by animateFloatAsState(if (pressed && !reduce) 0.955f else 1f, if (pressed) HearthMotion.fast() else Liquid.bounce(), label = "press")
     return this
         .graphicsLayer { scaleX = scale; scaleY = scale }
         .clip(shape)
@@ -114,6 +115,7 @@ fun HearthCard(
 ) {
     Column(
         modifier
+            .appear(shape = HearthShape)
             .pressable(onClick, onLongClick)
             .glass(HearthShape, background)
             .border(HearthDims.Stroke, borderColor, HearthShape)
@@ -323,6 +325,7 @@ fun Tile(
     )
     Column(
         modifier
+            .appear(sheen = false)
             .pressable(onClick, onLongClick, shape = HearthShapeTile)
             .glass(HearthShapeTile, if (selected) HearthColors.Card3 else HearthColors.Card2, rim = border.alpha == 0f)
             .border(if (selected) 1.5.dp else 1.dp, border, HearthShapeTile)
