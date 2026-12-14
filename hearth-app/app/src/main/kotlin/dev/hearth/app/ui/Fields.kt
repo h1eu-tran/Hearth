@@ -175,22 +175,26 @@ fun SaveBadge(modifier: Modifier = Modifier) {
  * Save stays off until something is different, and closing with changes asks first.
  */
 @Composable
-fun SaveBar(dirty: Boolean, valid: Boolean, saveLabel: String, onSave: () -> Unit, onCancel: () -> Unit, isNew: Boolean = false, problem: String? = null) {
+fun SaveBar(
+    dirty: Boolean, valid: Boolean, saveLabel: String, onSave: () -> Unit, onCancel: () -> Unit, isNew: Boolean = false, problem: String? = null, icon: String = "check",
+    /** This form was opened from another one in the same sheet, and that one has changes as well. */
+    keep: Boolean = false,
+) {
     val shell = LocalShell.current
     val unsaved = dirty || isNew
-    SideEffect { shell.sheetDirty = dirty }
+    SideEffect { shell.sheetDirty = dirty || keep }
     DisposableEffect(Unit) { onDispose { shell.sheetDirty = false } }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        val (icon, text, color) = when {
+        val (mark, text, color) = when {
             unsaved && !valid && problem != null -> Triple("circle-alert", problem, HearthColors.Amber)
             unsaved -> Triple("circle-dot", if (isNew) tr("Chưa lưu", "Not saved yet") else tr("Có thay đổi chưa lưu", "Unsaved changes"), HearthColors.Amber)
             else -> Triple(null, tr("Chưa có gì thay đổi", "No changes"), HearthColors.Muted)
         }
         Row(Modifier.weight(1f).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) { HIcon(icon, tint = color, size = 16.dp); Spacer(Modifier.width(8.dp)) }
+            if (mark != null) { HIcon(mark, tint = color, size = 16.dp); Spacer(Modifier.width(8.dp)) }
             Text(text, style = HearthType.Small.copy(color = color), maxLines = 2)
         }
         HButton(if (dirty) tr("Bỏ thay đổi", "Discard") else tr("Đóng", "Close"), onCancel, style = ButtonStyle.GHOST)
-        HButton(saveLabel, onSave, icon = "check", style = ButtonStyle.PRIMARY, enabled = valid && unsaved)
+        HButton(saveLabel, onSave, icon = icon, style = ButtonStyle.PRIMARY, enabled = valid && unsaved)
     }
 }

@@ -3,6 +3,8 @@ package dev.hearth.app
 import org.junit.Assert.assertNotNull
 import dev.hearth.app.ui.putBack
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import android.app.Application
@@ -239,6 +241,86 @@ class ScreensTest {
     }
     private fun sees(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
     private val holdToShutDown get() = compose.onAllNodesWithText("Giữ để tắt").onFirst()
+
+    /** Taps the last thing with this text that can be tapped, or the one [before] it. The sheet comes after the page under it. */
+    private fun press(text: String, before: Int = 0) {
+        val all = compose.onAllNodes(hasText(text) and hasClickAction())
+        all[all.fetchSemanticsNodes().size - 1 - before].performClick()
+        compose.mainClock.advanceTimeBy(600)
+    }
+    private fun picture(name: String) { compose.mainClock.advanceTimeBy(1_500); compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png") }
+
+    /** When on the first page, then its own steps with an "if" on the second. */
+    @Test fun anAutomationIsMadeInTwoPages() {
+        val g = liveHome()
+        live.open(Section.SCENES, 2)
+        until("page open") { sees("Tự động mới") }
+        press("Tự động mới")
+        until("first page") { sees("1. Khi nào") }
+        press("Hoàng hôn")
+        until("its details") { sees("Đúng lúc hoàng hôn") }
+        picture("auto_1_when")
+        press("Tiếp")
+        until("second page") { sees("Nhóm hành động mới") }
+        picture("auto_2_do")
+        press("Nhóm hành động mới")
+        until("a step to pick") { sees("Thêm bước này") }
+        press("Nếu")
+        picture("auto_3_if_empty")
+        press("PC đang bật")
+        press("Thiết bị…")
+        picture("auto_4_if_device")
+        press("Đèn bàn")
+        press("Thêm bước", before = 1)
+        until("a step inside") { !sees("Không thì (không bắt buộc)") }
+        assertTrue("no if inside an if", compose.onAllNodes(hasText("Nếu") and hasClickAction()).fetchSemanticsNodes().isEmpty())
+        assertTrue("closing would ask first", live.sheetDirty)
+        press("Đèn bàn")
+        press("Thêm bước này")
+        until("back at the if") { sees("Không thì (không bắt buộc)") }
+        press("Thêm bước")
+        press("Chờ")
+        press("5 giây")
+        press("Thêm bước này")
+        until("both sides") { sees("Chờ 5 giây") }
+        picture("auto_5_if")
+        press("Thêm bước này")
+        until("its own steps") { sees("Tên (để trống thì lấy theo trang Khi nào)") }
+        picture("auto_6_steps")
+        press("Tạo tự động")
+        until("saved") { g.config.config.value.automations.any { it.name == "Hoàng hôn" } }
+        val made = g.config.config.value.automations.single { it.name == "Hoàng hôn" }
+        val iff = (made.action as dev.hearth.model.AutomationAction.RunSteps).steps.single() as dev.hearth.model.Step.If
+        assertEquals(listOf(dev.hearth.model.Condition.PcIs(true), dev.hearth.model.Condition.DeviceIs("desk_lamp", true)), iff.conditions)
+        assertEquals("desk_lamp", (iff.then.single() as dev.hearth.model.Step.DeviceSet).deviceId)
+        assertEquals(listOf(dev.hearth.model.Step.Delay(5)), iff.otherwise)
+        until("sheet closed") { live.sheet == null }
+        picture("auto_7_list")
+        // Opening it again changes nothing by itself, and its steps survive a look at a scene.
+        press("Hoàng hôn")
+        until("open again") { sees("Sửa tự động") }
+        assertTrue(!live.sheetDirty)
+        press("2. Làm gì")
+        press("Đổi")
+        press("Làm việc")
+        picture("auto_8_scene")
+        press("Đổi")
+        press("Nhóm hành động riêng")
+        compose.mainClock.advanceTimeBy(600)
+        assertTrue("back where it was", !live.sheetDirty)
+    }
+    private val withIf = dev.hearth.model.Step.If(
+        listOf(dev.hearth.model.Condition.TimeBetween(17 * 60, 2 * 60), dev.hearth.model.Condition.DeviceIs("desk_lamp", false)),
+        listOf(dev.hearth.model.Step.PcVolume(30), dev.hearth.model.Step.Delay(30)), listOf(dev.hearth.model.Step.Delay(60)),
+    )
+    @Test fun ifInAScene() = shot("scene_if", graph = { g -> runBlocking { g.config.update { c -> c.copy(scenes = c.scenes.map { s -> if (s.id == "work") s.copy(steps = listOf(withIf) + s.steps) else s }) } } }) { open(Section.SCENES, 0) }
+    @Test fun ifRunning() {
+        val g = liveHome()
+        g.scenes.runSteps("Thử Nếu", listOf(withIf, dev.hearth.model.Step.PcVolume(20)))
+        until("it picked a side") { sees("Chờ 60 giây") && sees("Không đúng: từ 17:00 đến 02:00 và Đèn bàn đang tắt") }
+        picture("scene_if_running")
+    }
+    @Test fun automationEditorLarge() = shot("large_edit_automation", fontScale = 1.15f, graph = { g -> runBlocking { g.config.update { it.copy(tablet = it.tablet.copy(uiSize = dev.hearth.model.UiSize.LARGE)) } } }, tap = "Bật đèn cổng khi hoàng hôn") { open(Section.SCENES, 2) }
 
     @Test fun aShortPressNeverShutsThePcDown() {
         val g = liveHome()
