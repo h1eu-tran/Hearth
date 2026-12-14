@@ -18,6 +18,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import dev.hearth.model.AmbientTheme
+import dev.hearth.model.AppBackground
+import dev.hearth.model.IdleAnimation
 import dev.hearth.ui.theme.LocalReduceMotion
 import kotlinx.coroutines.delay
 import java.time.LocalTime
@@ -66,8 +68,34 @@ object AmbientPalettes {
 
 fun isRain(code: Int?) = code != null && (code in 51..67 || code in 80..82 || code in 95..99)
 
+/** The still backgrounds for everyday use: top and bottom of a quiet vertical gradient, plus one faint light. */
+object AppBackgrounds {
+    data class Look(val top: Color, val bottom: Color, val light: Color)
+    fun of(b: AppBackground) = when (b) {
+        AppBackground.CLASSIC -> Look(Color(0xFF0A0E13), Color(0xFF0A0E13), Color.Transparent)
+        AppBackground.MIDNIGHT -> Look(Color(0xFF0C1526), Color(0xFF05080F), Color(0xFF1C3A6B))
+        AppBackground.GRAPHITE -> Look(Color(0xFF17181B), Color(0xFF0A0A0C), Color(0xFF3A3D44))
+        AppBackground.OCEAN -> Look(Color(0xFF082029), Color(0xFF040C11), Color(0xFF0F4B52))
+        AppBackground.PLUM -> Look(Color(0xFF1A1226), Color(0xFF09070F), Color(0xFF3E2457))
+    }
+}
+
+/** The background behind the app in use: drawn once, never moves, costs nothing while the tablet sits on the wall. */
+@Composable
+fun StaticBackground(kind: AppBackground, modifier: Modifier = Modifier) {
+    val look = AppBackgrounds.of(kind)
+    Spacer(modifier.fillMaxSize().drawBehind {
+        if (look.top == look.bottom) drawRect(look.top) else drawRect(Brush.verticalGradient(listOf(look.top, look.bottom)))
+        if (look.light.alpha > 0f) {
+            val r = maxOf(size.width, size.height) * 0.7f
+            val c = Offset(size.width * 0.78f, size.height * 0.12f)
+            drawCircle(Brush.radialGradient(listOf(look.light.copy(alpha = 0.45f), Color.Transparent), c, r), r, c)
+        }
+    })
+}
+
 /**
- * The moving light behind the whole app. Large glows drift on slow loops and two ribbons of light flow across,
+ * The moving light behind the rest screen. Large glows drift on slow loops and two ribbons of light flow across,
  * like the reflections behind frosted glass. Drawn on the GPU in the draw phase only: each frame repaints, nothing recomposes.
  * It ticks at about 20 frames a second, which is plenty for motion this slow and keeps a wall tablet cool around the clock.
  *
@@ -81,6 +109,7 @@ fun AmbientBackground(
     speed: Float = 1f,
     dim: Float = 0f,
     paused: Boolean = false,
+    style: IdleAnimation = IdleAnimation.AURORA,
 ) {
     val reduce = LocalReduceMotion.current
     val moving = !paused && !reduce && speed > 0f
@@ -93,7 +122,8 @@ fun AmbientBackground(
     val palette = remember(theme, minute, weatherCode) { AmbientPalettes.weathered(AmbientPalettes.of(theme) ?: AmbientPalettes.at(minute), weatherCode) }
     val rain = isRain(weatherCode)
     val drops = remember { List(70) { Triple(rand(it * 3), rand(it * 3 + 1), 0.6f + rand(it * 3 + 2) * 0.8f) } }
-    Spacer(modifier.fillMaxSize().drawBehind { drawAmbient(palette, clock.value * speed.coerceAtLeast(0f), rain, drops, dim) })
+    val stars = remember { List(160) { Star(rand(it * 5 + 400), rand(it * 5 + 401), 0.6f + rand(it * 5 + 402) * 1.8f, 0.3f + rand(it * 5 + 403) * 1.2f, rand(it * 5 + 404) * 6.28f) } }
+    Spacer(modifier.fillMaxSize().drawBehind { drawAmbient(style, palette, clock.value * speed.coerceAtLeast(0f), rain, drops, stars, dim) })
 }
 
 private fun seconds() = (System.currentTimeMillis() % 10_000_000L) / 1000f
@@ -102,18 +132,52 @@ private fun minuteOfDay() = LocalTime.now().let { it.hour * 60 + it.minute }
 /** A stable pseudo-random number in 0..1, so the rain doesn't reshuffle on every recomposition. */
 private fun rand(i: Int): Float { val x = sin(i * 12.9898 + 78.233) * 43758.5453; return (x - kotlin.math.floor(x)).toFloat() }
 
-private fun DrawScope.drawAmbient(p: AmbientPalette, t: Float, rain: Boolean, drops: List<Triple<Float, Float, Float>>, dim: Float) {
+private class Star(val x: Float, val y: Float, val r: Float, val rate: Float, val phase: Float)
+
+private fun DrawScope.glow(c: Color, cx: Float, cy: Float, r: Float, a: Float) =
+    drawCircle(Brush.radialGradient(listOf(c.copy(alpha = a), c.copy(alpha = a * 0.35f), Color.Transparent), Offset(cx, cy), r), r, Offset(cx, cy))
+
+private fun DrawScope.drawAmbient(style: IdleAnimation, p: AmbientPalette, t: Float, rain: Boolean, drops: List<Triple<Float, Float, Float>>, stars: List<Star>, dim: Float) {
     val w = size.width; val h = size.height; val big = maxOf(w, h)
-    drawRect(Brush.verticalGradient(listOf(p.top, p.bottom)))
-    // Three glows on slow, out-of-step loops.
-    fun glow(c: Color, cx: Float, cy: Float, r: Float, a: Float) =
-        drawCircle(Brush.radialGradient(listOf(c.copy(alpha = a), c.copy(alpha = a * 0.35f), Color.Transparent), Offset(cx, cy), r), r, Offset(cx, cy))
-    glow(p.glowA, w * (0.18f + 0.10f * sin(t * 0.031f)), h * (0.22f + 0.10f * cos(t * 0.027f)), big * 0.55f, 0.55f)
-    glow(p.glowB, w * (0.82f + 0.08f * cos(t * 0.023f)), h * (0.70f + 0.12f * sin(t * 0.019f)), big * 0.60f, 0.50f)
-    glow(p.glowC, w * (0.55f + 0.18f * sin(t * 0.013f + 1.7f)), h * (0.95f + 0.06f * cos(t * 0.017f)), big * 0.45f, 0.45f)
-    // Two ribbons of light. Soft edges come from stacked strokes, which costs far less than a blur on every frame.
-    ribbon(p.ribbon, t * 0.09f, 0.62f, 0.13f, 1.15f, 0f)
-    ribbon(p.ribbon, t * 0.06f + 2.1f, 0.34f, 0.10f, 0.85f, 0.9f)
+    when (style) {
+        // Drifting glows and two ribbons of light, like reflections behind frosted glass.
+        IdleAnimation.AURORA -> {
+            drawRect(Brush.verticalGradient(listOf(p.top, p.bottom)))
+            glow(p.glowA, w * (0.18f + 0.10f * sin(t * 0.031f)), h * (0.22f + 0.10f * cos(t * 0.027f)), big * 0.55f, 0.55f)
+            glow(p.glowB, w * (0.82f + 0.08f * cos(t * 0.023f)), h * (0.70f + 0.12f * sin(t * 0.019f)), big * 0.60f, 0.50f)
+            glow(p.glowC, w * (0.55f + 0.18f * sin(t * 0.013f + 1.7f)), h * (0.95f + 0.06f * cos(t * 0.017f)), big * 0.45f, 0.45f)
+            // Soft edges come from stacked strokes, which costs far less than a blur on every frame.
+            ribbon(p.ribbon, t * 0.09f, 0.62f, 0.13f, 1.15f, 0f)
+            ribbon(p.ribbon, t * 0.06f + 2.1f, 0.34f, 0.10f, 0.85f, 0.9f)
+        }
+        // Only soft lights wandering on wide, slow loops over a near-black field, like a lava lamp seen through smoked glass.
+        IdleAnimation.ORBS -> {
+            drawRect(Brush.verticalGradient(listOf(lerp(p.top, Color.Black, 0.35f), lerp(p.bottom, Color.Black, 0.35f))))
+            glow(p.glowA, w * (0.5f + 0.38f * sin(t * 0.021f)), h * (0.45f + 0.32f * sin(t * 0.034f + 0.6f)), big * 0.42f, 0.5f)
+            glow(p.glowB, w * (0.5f + 0.40f * cos(t * 0.017f + 1.1f)), h * (0.5f + 0.35f * sin(t * 0.026f + 2.3f)), big * 0.48f, 0.45f)
+            glow(p.glowC, w * (0.5f + 0.36f * sin(t * 0.012f + 3.4f)), h * (0.55f + 0.30f * cos(t * 0.022f)), big * 0.38f, 0.5f)
+            glow(p.ribbon, w * (0.5f + 0.30f * cos(t * 0.028f + 4.2f)), h * (0.4f + 0.28f * sin(t * 0.015f + 1.9f)), big * 0.22f, 0.16f)
+        }
+        // A night sky: faint stars that breathe at their own pace, and one low light along the horizon.
+        IdleAnimation.STARS -> {
+            drawRect(Brush.verticalGradient(listOf(lerp(p.top, Color.Black, 0.55f), lerp(p.bottom, Color.Black, 0.2f))))
+            glow(p.glowA, w * (0.3f + 0.05f * sin(t * 0.01f)), h * 1.05f, big * 0.6f, 0.35f)
+            glow(p.glowC, w * (0.85f + 0.04f * cos(t * 0.012f)), h * 0.95f, big * 0.45f, 0.3f)
+            val drift = t * 0.002f
+            stars.forEach { s ->
+                val tw = 0.5f + 0.5f * sin(t * s.rate + s.phase)
+                val x = ((s.x + drift) % 1f) * w
+                drawCircle(Color.White.copy(alpha = 0.12f + 0.5f * tw * (1f - s.y * 0.6f)), s.r * density, Offset(x, s.y * h * 0.85f))
+            }
+        }
+        // Layers of slow swell rising from the bottom, each a little brighter and slower than the one behind.
+        IdleAnimation.WAVES -> {
+            drawRect(Brush.verticalGradient(listOf(lerp(p.top, Color.Black, 0.3f), p.bottom)))
+            glow(p.glowA, w * 0.25f, h * 0.15f, big * 0.5f, 0.3f)
+            val layers = listOf(Triple(p.glowC, 0.52f, 0.22f), Triple(p.glowB, 0.62f, 0.3f), Triple(p.glowA, 0.72f, 0.34f), Triple(p.ribbon, 0.84f, 0.12f))
+            layers.forEachIndexed { i, (c, base, a) -> wave(c, base, a, t * (0.11f - i * 0.018f) + i * 1.7f, 0.035f + i * 0.006f, 1.1f + i * 0.35f) }
+        }
+    }
     if (rain) {
         val len = h * 0.05f
         drops.forEach { (x0, y0, v) ->
@@ -125,6 +189,20 @@ private fun DrawScope.drawAmbient(p: AmbientPalette, t: Float, rain: Boolean, dr
     // Darker edges keep text at the corners readable, whatever the light is doing.
     drawRect(Brush.radialGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.45f)), Offset(w / 2, h / 2), big * 0.75f))
     if (dim > 0f) drawRect(Color.Black.copy(alpha = dim.coerceIn(0f, 0.95f)))
+}
+
+private fun DrawScope.wave(c: Color, base: Float, a: Float, phase: Float, amp: Float, freq: Float) {
+    val w = size.width; val h = size.height
+    val path = Path()
+    val n = 40
+    path.moveTo(0f, h)
+    for (i in 0..n) {
+        val u = i / n.toFloat()
+        val y = h * (base + amp * sin(u * freq * 2f * PI.toFloat() + phase) + amp * 0.4f * sin(u * 3.1f - phase * 1.3f))
+        path.lineTo(u * w, y)
+    }
+    path.lineTo(w, h); path.close()
+    drawPath(path, Brush.verticalGradient(listOf(c.copy(alpha = a), c.copy(alpha = a * 0.25f), Color.Transparent), startY = h * (base - amp), endY = h))
 }
 
 private fun DrawScope.ribbon(c: Color, phase: Float, base: Float, amp: Float, freq: Float, tilt: Float) {

@@ -442,19 +442,30 @@ data class TabletSettings(
     val use24h: Boolean = true,
     val uiSize: UiSize = UiSize.NORMAL,
     val idle: IdleSettings = IdleSettings(),
+    /** The still background behind the app while someone uses it. CLASSIC is the original flat dark. */
+    val background: AppBackground = AppBackground.CLASSIC,
 )
 
-/** The light behind the glass. AUTO follows the time of day and the weather. */
+/** Still, dark backgrounds for everyday use. Movement is kept for the rest screen. */
+@Serializable
+enum class AppBackground { CLASSIC, MIDNIGHT, GRAPHITE, OCEAN, PLUM }
+
+/** How the rest screen's background moves. */
+@Serializable
+enum class IdleAnimation { AURORA, ORBS, STARS, WAVES }
+
+/** The colours of the rest screen's light. AUTO follows the time of day and the weather. */
 @Serializable
 enum class AmbientTheme { AUTO, DAWN, DAY, DUSK, NIGHT }
 
 @Serializable
 enum class ClockStyle { THIN, BOLD }
 
-/** What the rest screen shows, and how the background behind the whole app moves. */
+/** What the rest screen shows, and how its background moves. */
 @Serializable
 data class IdleSettings(
     val background: AmbientTheme = AmbientTheme.AUTO,
+    val animation: IdleAnimation = IdleAnimation.AURORA,
     /** 0 holds the background still, 1 is the normal slow drift, 2 is livelier. */
     val motion: Float = 1f,
     val clockStyle: ClockStyle = ClockStyle.THIN,

@@ -144,7 +144,13 @@ fun HearthRoot(g: AppGraph, systemReduceMotion: Boolean, onRestart: () -> Unit, 
                 val reduce0 = LocalReduceMotion.current
                 // The rest screen shares this background: the app fades out over it, and it darkens for the night.
                 val rest by androidx.compose.animation.core.animateFloatAsState(if (shell.covered) 1f else 0f, if (reduce0) snap() else HearthMotion.slow(), label = "rest")
-                AmbientBackground(theme = cfg.tablet.idle.background, weatherCode = weather?.code, speed = cfg.tablet.idle.motion, dim = rest * restDim(cfg.tablet))
+                // Everyday use sits on a still background. The moving one exists only while the rest screen shows,
+                // fading in over it, so nothing animates behind the app the rest of the time.
+                StaticBackground(cfg.tablet.background)
+                if (rest > 0f) AmbientBackground(
+                    Modifier.graphicsLayer { alpha = rest }, theme = cfg.tablet.idle.background, weatherCode = weather?.code,
+                    speed = cfg.tablet.idle.motion, dim = restDim(cfg.tablet), style = cfg.tablet.idle.animation,
+                )
                 // Light swells under the glass wherever a finger lands.
                 Box(Modifier.fillMaxSize().touchSource(touch, enabled = !reduce0).touchGlow(touch))
                 Row(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - rest }) {
