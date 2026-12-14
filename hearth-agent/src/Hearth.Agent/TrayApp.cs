@@ -94,13 +94,15 @@ internal sealed class TrayApp : ApplicationContext
     private void ReloadMqtt()
     {
         try { _settings.Mqtt = AgentSettings.ReadMqtt(Program.SettingsPath); }
-        catch (Exception e) when (e is IOException or System.Text.Json.JsonException)
+        catch (Exception e) when (AgentSettings.IsUnreadable(e))
         {
             Program.Log($"agent.json can't be read: {e.GetType().Name}");
             MessageBox.Show("Không đọc được agent.json. Kiểm tra dấu phẩy và dấu ngoặc kép rồi thử lại.", "Hearth Agent");
             return;
         }
         if (!_settings.Mqtt.IsSetUp) MessageBox.Show("Chưa có mật khẩu MQTT. Điền vào \"password\" trong phần \"mqtt\" của agent.json, lưu lại rồi chọn mục này lần nữa.", "Hearth Agent");
+        // Only the MQTT part is taken from the file. This puts back the rest, such as a tablet unpaired while the file was open in an editor.
+        _save();
         StartMqtt();
     }
 

@@ -31,30 +31,34 @@ public sealed class AgentSettings
         new("taskmgr", "Task Manager", "taskmgr.exe"),
     ];
 
-    public static AgentSettings Load(string path)
-    {
-        try
-        {
-            if (File.Exists(path)) return JsonSerializer.Deserialize<AgentSettings>(File.ReadAllText(path), Wire.Json) ?? new();
-        }
-        catch (Exception) { /* fall back to defaults, the broken file is kept as .bak below */ try { File.Copy(path, path + ".bak", true); } catch { } }
-        return new AgentSettings();
-    }
+    /**
+     * Defaults when there is no file yet. Throws when the file is there but can't be read: carrying on with defaults
+     * would turn switched-off controls back on, and the next save would erase the paired tablets.
+     */
+    public static AgentSettings Load(string path) => File.Exists(path) ? Read(path) : new();
 
-    /** Reads only the MQTT part again, after it was edited by hand. Throws when the file isn't valid JSON. */
-    public static MqttSettings ReadMqtt(string path) =>
-        JsonSerializer.Deserialize<AgentSettings>(File.ReadAllText(path), Wire.Json)?.Mqtt ?? new();
+    private static AgentSettings Read(string path) =>
+        JsonSerializer.Deserialize<AgentSettings>(File.ReadAllText(path), Wire.Json) ?? throw new JsonException("The file is empty.");
 
-    /** Saves, but takes the MQTT part from the file: it is only edited there, so a password typed a moment ago must stay. */
-    public void SaveKeepingMqtt(string path)
+    /** Reads only the MQTT part again, after it was edited by hand. Throws when the file can't be read. */
+    public static MqttSettings ReadMqtt(string path) => Read(path).Mqtt ?? new();
+
+    /**
+     * Saves, but takes the MQTT part from the file: it is only edited there, so a password typed a moment ago must stay.
+     * A file with a typing mistake in it is left alone, and the answer is false.
+     */
+    public bool SaveKeepingMqtt(string path)
     {
         if (File.Exists(path))
         {
             try { Mqtt = ReadMqtt(path); }
-            catch (JsonException) { File.Copy(path, path + ".bak", true); }
+            catch (Exception e) when (IsUnreadable(e)) { return false; }
         }
         Save(path);
+        return true;
     }
+
+    public static bool IsUnreadable(Exception e) => e is JsonException or IOException or UnauthorizedAccessException;
 
     public void Save(string path)
     {

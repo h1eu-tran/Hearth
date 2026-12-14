@@ -62,6 +62,13 @@ public sealed class HaDiscoveryTests
             Assert.False(AgentSettings.Load(path).AllowInput);
             File.WriteAllText(path, "{ \"port\": 7710 }");
             Assert.Equal("homeassistant", AgentSettings.ReadMqtt(path).DiscoveryPrefix);
+
+            // A typing mistake: no defaults, and the file stays as it was typed.
+            const string broken = "{ \"allowPower\": false, \"mqtt\": { \"password\": \"a\\q\" } }";
+            File.WriteAllText(path, broken);
+            Assert.ThrowsAny<JsonException>(() => AgentSettings.Load(path));
+            Assert.False(running.SaveKeepingMqtt(path));
+            Assert.Equal(broken, File.ReadAllText(path));
         }
         finally { File.Delete(path); }
     }
