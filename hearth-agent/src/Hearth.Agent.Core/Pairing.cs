@@ -84,18 +84,19 @@ public sealed class Pairing(AgentSettings settings, Action save, TimeProvider? c
         return clean.Length == 0 ? "Tablet" : clean[..Math.Min(clean.Length, 60)];
     }
 
-    public bool IsValid(string? token)
+    public bool IsValid(string? token) => !string.IsNullOrEmpty(token) && IsPaired(Hash(token));
+
+    public bool IsPaired(string tokenSha256)
     {
-        if (string.IsNullOrEmpty(token)) return false;
-        var h = Hash(token);
-        lock (_lock) return settings.Devices.Any(d => CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(d.TokenSha256), Encoding.ASCII.GetBytes(h)));
+        lock (_lock) return settings.Devices.Any(d => CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(d.TokenSha256), Encoding.ASCII.GetBytes(tokenSha256)));
     }
 
     public void Forget(string tokenSha256)
     {
         lock (_lock) settings.Devices.RemoveAll(d => d.TokenSha256 == tokenSha256);
-        save();
+        // Before saving: a full disk must not keep the tablet connected.
         Changed?.Invoke();
+        save();
     }
 
     public static string Hash(string token) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
