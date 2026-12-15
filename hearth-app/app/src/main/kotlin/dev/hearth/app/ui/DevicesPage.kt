@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -72,9 +74,30 @@ private sealed interface RoomEdit {
     data class Change(val id: String) : RoomEdit
 }
 
+/**
+ * Rooms and devices, opened over the page that asked (Rooms, Home) instead of sending you to Tablet.
+ * Editing one device takes over the sheet and comes back here when it is done.
+ */
+@Composable
+internal fun ColumnScope.RoomEditorSheet(close: () -> Unit) {
+    var device by remember { mutableStateOf<String?>(null) }
+    device?.let { id ->
+        Column(Modifier.widthIn(max = 640.dp).align(Alignment.CenterHorizontally)) { DeviceSettings(id) { device = null } }
+        return
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(tr("Phòng và thiết bị", "Rooms and devices"), style = HearthType.Title, modifier = Modifier.weight(1f))
+        SaveBadge()
+        Spacer(Modifier.width(10.dp))
+        HButton(tr("Xong", "Done"), close, compact = true, style = ButtonStyle.TONAL)
+    }
+    Spacer(Modifier.height(14.dp))
+    Box(Modifier.fillMaxWidth().weight(1f, fill = false).height(600.dp)) { DevicesPage { device = it } }
+}
+
 /** Rooms and the Home Assistant devices in them. Real mode starts empty, so this is where a room gets its tiles. */
 @Composable
-internal fun DevicesPage() {
+private fun DevicesPage(onEditDevice: (String) -> Unit) {
     val g = LocalGraph.current
     val ui = LocalUi.current
     val shell = LocalShell.current
@@ -121,7 +144,8 @@ internal fun DevicesPage() {
             else -> lang.t("Đây là phòng cuối cùng, nên $count ô thiết bị cũng bị gỡ khỏi tablet. Thiết bị thật trong Home Assistant không bị ảnh hưởng.", "It's the last room, so its $count tiles are removed from the tablet too. The devices stay in Home Assistant.")
         }
         shell.ask(lang.t("Xóa phòng “${r.name}”?", "Delete “${r.name}”?"), body, lang.t("Xóa", "Delete"), hold = false) {
-            g.scope.launchUpdate(g) { RoomOps.delete(it, r.id) }
+            val before = g.config.config.value
+            ui.change(g, lang.t("Đã xóa phòng “${r.name}”", "“${r.name}” deleted"), undo = { c -> c.copy(rooms = before.rooms, devices = before.devices) }) { RoomOps.delete(it, r.id) }
             if (roomId == r.id) roomId = heir?.id
             if ((edit as? RoomEdit.Change)?.id == r.id) edit = null
         }
@@ -202,7 +226,7 @@ internal fun DevicesPage() {
                                 IconButtonH("star", {
                                     g.scope.launchUpdate(g) { c -> c.copy(devices = c.devices.map { if (it.id == d.id) it.copy(favourite = !it.favourite) else it }) }
                                 }, bare = true, solid = d.favourite, tint = if (d.favourite) HearthColors.Amber else HearthColors.Muted, contentDescription = lang.t("Hiện ở trang chủ", "Show on home"))
-                                IconButtonH("sliders-horizontal", { shell.sheet = SheetRequest(640.dp) { close -> DeviceSettings(d.id, close) } }, bare = true, tint = HearthColors.Muted, contentDescription = lang.t("Sửa thiết bị", "Edit device"))
+                                IconButtonH("sliders-horizontal", { onEditDevice(d.id) }, bare = true, tint = HearthColors.Muted, contentDescription = lang.t("Sửa thiết bị", "Edit device"))
                             }
                         }
                     }
@@ -212,16 +236,20 @@ internal fun DevicesPage() {
         HearthCard(Modifier.weight(1f)) {
             CardHeader("house", "Home Assistant") {
                 val real = candidates.orEmpty().filter { it.main }
-                if (real.size > 1 && room != null) HButton(tr("Thêm cả ${real.size}", "Add all ${real.size}"), {
+                if (real.size > 1 && room != null) HButton(tr("Thêm cả ${real.size} theo phòng HA", "Add all ${real.size} to their HA rooms"), {
                     // Each device goes to the room it has in Home Assistant when there is one with that name, otherwise to the open one.
-                    g.scope.launchUpdate(g) { c ->
+                    // Undo takes back exactly the devices this added, and offers them again.
+                    var added = emptySet<String>()
+                    val back = candidates
+                    ui.change(g, lang.t("Đã thêm ${real.size} thiết bị", "Added ${real.size} devices"), undo = { c -> candidates = back; c.copy(devices = c.devices.filterNot { it.id in added }) }) { c ->
                         real.fold(c) { acc, e ->
                             val to = acc.rooms.firstOrNull { it.name.equals(e.area, true) }?.id ?: room.id
-                            acc.copy(devices = acc.devices + HaImport.toDevice(e, to, acc.devices.map { it.id }.toSet()))
+                            val d = HaImport.toDevice(e, to, acc.devices.map { it.id }.toSet())
+                            added = added + d.id
+                            acc.copy(devices = acc.devices + d)
                         }
                     }
                     candidates = candidates?.filter { it !in real }
-                    ui.say(lang.t("Đã thêm ${real.size} thiết bị", "Added ${real.size} devices"), Tone.GOOD)
                 }, icon = "plus", compact = true, style = ButtonStyle.PRIMARY)
                 HButton(if (candidates == null) tr("Tải", "Load") else tr("Tải lại", "Reload"), { load() }, icon = "refresh-cw", compact = true, enabled = !loading)
             }

@@ -114,13 +114,13 @@ class ShellState {
     var actionId by mutableStateOf<String?>(null)
 
     fun open(s: Section, page: Int? = null) { if (page != null) pages[s] = page; section = s }
-    fun openRoomEditor() = open(Section.TABLET, TABLET_ROOMS_PAGE)
+    /** Rooms and devices open in a sheet over whatever page asked. */
+    fun openRoomEditor() { sheet = SheetRequest(1180.dp) { close -> RoomEditorSheet(close) } }
 }
 
 const val TABLET_CONNECTIONS_PAGE = 1
-const val TABLET_ROOMS_PAGE = 2
-const val TABLET_SECURITY_PAGE = 3
-const val TABLET_IDLE_PAGE = 4
+const val TABLET_SECURITY_PAGE = 2
+const val TABLET_IDLE_PAGE = 3
 
 val LocalShell = staticCompositionLocalOf<ShellState> { error("No shell") }
 

@@ -218,6 +218,10 @@ fun ColumnScope.DevicePanel(d: Device, onClose: (() -> Unit)?) {
             Text(if (onClose != null) listOfNotNull(cfg.room(d.roomId)?.name, deviceSub(d.type, s, lang)).joinToString(", ") else deviceSub(d.type, s, lang), style = HearthType.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (isToggleable(d.type)) PowerDot(on, d.name, tint ?: HearthColors.Mint, enabled = !gone) { send(DeviceCommand.Power(it)) }
+        // Rename it, change its kind or room, right where it is seen.
+        val shell = LocalShell.current
+        Spacer(Modifier.width(4.dp))
+        IconButtonH("sliders-horizontal", { shell.deviceSheet = null; shell.sheet = SheetRequest(640.dp) { close -> DeviceSettings(d.id, close) } }, bare = true, tint = HearthColors.Muted, contentDescription = tr("Sửa ${d.name}", "Edit ${d.name}"))
         if (onClose != null) { Spacer(Modifier.width(8.dp)); IconButtonH("x", onClose, bare = true, tint = HearthColors.Muted, contentDescription = tr("Đóng", "Close")) }
     }
     Spacer(Modifier.height(22.dp))
