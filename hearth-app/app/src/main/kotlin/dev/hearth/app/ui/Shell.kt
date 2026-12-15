@@ -14,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -198,7 +199,7 @@ fun HearthRoot(g: AppGraph, systemReduceMotion: Boolean, onRestart: () -> Unit, 
                     if (!shell.sheetDirty) shell.sheet = null
                     else shell.ask(lang.t("Bỏ các thay đổi?", "Discard your changes?"), lang.t("Bạn chưa lưu. Đóng lại thì phần vừa sửa sẽ mất.", "They aren't saved. Closing loses what you just edited."), lang.t("Bỏ thay đổi", "Discard"), hold = false) { shell.sheet = null }
                 }
-                Sheet(sheet != null, ::leaveSheet, maxWidth = lastSheet?.maxWidth ?: 620.dp) { lastSheet?.let { x -> x.content(this) { shell.sheet = null } } }
+                Sheet(sheet != null, ::leaveSheet, maxWidth = lastSheet?.maxWidth ?: 620.dp) { lastSheet?.let { x -> key(x) { x.content(this) { shell.sheet = null } } } }
                 // Keep the last request while the sheet slides away, so its text doesn't blank out.
                 val c = shell.confirm
                 var last by remember { mutableStateOf<ConfirmRequest?>(null) }

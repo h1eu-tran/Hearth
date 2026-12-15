@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -106,7 +107,11 @@ internal fun ShellState.editSceneLook(id: String) { sheet = SheetRequest(1080.dp
 private fun ColumnScope.SceneLookSheet(id: String, close: () -> Unit) {
     val g = LocalGraph.current
     val cfg by g.config.config.state()
-    val scene = cfg.scene(id) ?: run { close(); return }
+    // A new scene may not be saved yet when its sheet first draws; close only if it goes away after being seen.
+    var seen by remember(id) { mutableStateOf(false) }
+    val scene = cfg.scene(id)
+    if (scene == null) { if (seen) LaunchedEffect(Unit) { close() }; return }
+    if (!seen) SideEffect { seen = true }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(tr("Tên, giao diện và lịch", "Name, look and schedule"), style = HearthType.Title, modifier = Modifier.weight(1f))
         SaveBadge()
