@@ -80,7 +80,7 @@ fun TabletScreen(onRestart: () -> Unit, activity: Activity?) {
         ) { p ->
             when (p) {
                 0 -> DisplayPage()
-                1 -> ConnectionsPage()
+                1 -> ConnectionsPage(onRestart)
                 2 -> DevicesPage()
                 TABLET_CALENDAR_PAGE -> CalendarSettingsPage()
                 4 -> PcPage()
@@ -191,8 +191,40 @@ data class PairQr(val lanHost: String?, val tsHost: String?, val port: Int, val 
     }
 }
 
+/** Leaves the sample home for the real one. Real mode keeps its own configuration, so setup happens after the restart. */
+private fun ShellState.askRealMode(g: dev.hearth.app.AppGraph, lang: Language, scope: kotlinx.coroutines.CoroutineScope, onRestart: () -> Unit) = ask(
+    lang.t("Thiết lập nhà thật?", "Set up your real home?"),
+    lang.t("App khởi động lại, bỏ dữ liệu mẫu. Sau đó điền Home Assistant và ghép nối PC ở trang Kết nối này.", "The app restarts without the sample data. Then fill in Home Assistant and pair the PC on this Connections page."),
+    lang.t("Khởi động lại", "Restart"), hold = false, danger = false,
+) { scope.launch { g.prefs.setDemoMode(false); onRestart() } }
+
+/**
+ * In demo mode nothing typed here would be kept: demo runs on an in-memory copy, and real mode has its own.
+ * So instead of fields that look like they save, it offers the way out of the demo.
+ */
 @Composable
-private fun ConnectionsPage() {
+private fun DemoConnections(onRestart: () -> Unit) {
+    val g = LocalGraph.current
+    val lang = LocalLang.current
+    val shell = LocalShell.current
+    val scope = rememberCoroutineScope()
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        HearthCard(Modifier.width(560.dp)) {
+            CardHeader("sparkles", tr("Đang xem dữ liệu mẫu", "You're looking at sample data")) { StatusPill(tr("Demo", "Demo"), Tone.INFO) }
+            Spacer(Modifier.height(10.dp))
+            Text(tr("Nhà, PC và các thiết bị ở đây là giả lập để bạn thử. Kết nối điền trong chế độ này sẽ không được giữ lại.", "The home, PC and devices here are pretend, for trying things out. Connections typed in this mode aren't kept."), style = HearthType.Small)
+            Spacer(Modifier.height(18.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HButton(tr("Thiết lập nhà thật", "Set up my home"), { shell.askRealMode(g, lang, scope, onRestart) }, icon = "house", style = ButtonStyle.PRIMARY)
+                HButton(tr("Xem tiếp bản mẫu", "Keep exploring"), { shell.open(Section.HOME) }, style = ButtonStyle.GHOST)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConnectionsPage(onRestart: () -> Unit) {
+    if (LocalGraph.current.demo) { DemoConnections(onRestart); return }
     val g = LocalGraph.current
     val lang = LocalLang.current
     val ui = LocalUi.current
@@ -354,11 +386,12 @@ private fun SecurityPage(onRestart: () -> Unit, activity: Activity?, askPin: (Pi
         HearthCard(Modifier.fillMaxWidth()) {
             CardHeader("sparkles", tr("Chế độ demo", "Demo mode")) {
                 Toggle(g.demo, { on ->
-                    shell.ask(
-                        if (on) lang.t("Chuyển sang dữ liệu mẫu?", "Switch to demo data?") else lang.t("Chuyển sang kết nối thật?", "Switch to real connections?"),
-                        if (on) lang.t("App khởi động lại với nhà và PC giả lập.", "The app restarts with a pretend home and PC.") else lang.t("App khởi động lại và dùng Home Assistant, Blynk và agent thật. Điền phần Kết nối trước nhé.", "The app restarts and uses your real Home Assistant, Blynk and agent. Fill in Connections first."),
+                    if (!on) shell.askRealMode(g, lang, scope, onRestart)
+                    else shell.ask(
+                        lang.t("Chuyển sang dữ liệu mẫu?", "Switch to demo data?"),
+                        lang.t("App khởi động lại với nhà và PC giả lập. Cấu hình thật vẫn được giữ, quay lại lúc nào cũng được.", "The app restarts with a pretend home and PC. Your real setup is kept for when you come back."),
                         lang.t("Khởi động lại", "Restart"), hold = false, danger = false,
-                    ) { scope.launch { g.prefs.setDemoMode(on); onRestart() } }
+                    ) { scope.launch { g.prefs.setDemoMode(true); onRestart() } }
                 })
             }
             Text(tr("Cấu hình ở chế độ thật được lưu riêng, không lẫn với dữ liệu mẫu.", "Real mode keeps its own configuration, separate from the demo."), style = HearthType.Small)
