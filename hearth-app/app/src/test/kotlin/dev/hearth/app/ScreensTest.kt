@@ -3,6 +3,7 @@ package dev.hearth.app
 import org.junit.Assert.assertNotNull
 import dev.hearth.app.ui.putBack
 import dev.hearth.app.ui.editAction
+import dev.hearth.app.ui.openPcSetup
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasClickAction
@@ -113,10 +114,10 @@ class ScreensTest {
     @Test fun tablet() = page("tablet_1", Section.TABLET)
     @Test fun tabletConnections() = page("tablet_2", Section.TABLET, 1)
     @Test fun tabletRooms() = page("tablet_3", Section.TABLET, 2)
-    @Test fun tabletPc() = page("tablet_4", Section.TABLET, 3)
-    @Test fun tabletSecurity() = page("tablet_5", Section.TABLET, 4)
+    @Test fun pcSetup() = shot("pc_setup") { open(Section.PC, 0); openPcSetup() }
+    @Test fun tabletSecurity() = page("tablet_5", Section.TABLET, 3)
 
-    @Test fun tabletLast() = page("tablet_7", Section.TABLET, 5)
+    @Test fun tabletLast() = page("tablet_7", Section.TABLET, 4)
 
     @Test fun calendar() = page("calendar_1", Section.CALENDAR)
     @Test fun calendarEvent() = shot("calendar_event", tap = "Họp tuần nhóm sản phẩm") { open(Section.CALENDAR) }
@@ -190,7 +191,7 @@ class ScreensTest {
             actions = c.actions.map { it.copy(url = it.url.replace("n8n.home.lan", "n8n.example.net")) },
         )))
     }
-    @Test fun importAddresses() = shot("import_addresses") { g -> val pv = g.strangersFile(); open(Section.TABLET, 4); sheet = dev.hearth.app.ui.SheetRequest(760.dp) { close -> ImportSheet(pv, close) } }
+    @Test fun importAddresses() = shot("import_addresses") { g -> val pv = g.strangersFile(); open(Section.TABLET, 3); sheet = dev.hearth.app.ui.SheetRequest(760.dp) { close -> ImportSheet(pv, close) } }
     @Test fun importKeepsConnectionsUnlessSwitchedOn() {
         val g = liveHome()
         val before = g.config.config.value.connections
@@ -360,7 +361,7 @@ class ScreensTest {
 
     /** The last of many pages has its name in view, not just its dot. */
     @Test fun theLastPageShowsItsName() {
-        live.open(Section.TABLET, 5)
+        live.open(Section.TABLET, 4)
         liveHome()
         until("the row followed") {
             val last = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Tab)).fetchSemanticsNodes().last()

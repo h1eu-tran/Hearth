@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -75,14 +76,13 @@ fun TabletScreen(onRestart: () -> Unit, activity: Activity?) {
     var pin by remember { mutableStateOf<PinMode?>(null) }
     Box(Modifier.fillMaxSize()) {
         HearthPager(
-            listOf(tr("Hiển thị", "Display"), tr("Kết nối", "Connections"), tr("Phòng và thiết bị", "Rooms and devices"), tr("PC và Blynk", "PC and Blynk"), tr("Bảo mật", "Security"), tr("Màn hình chờ", "Rest screen")),
-            state = rememberSectionPager(Section.TABLET, 6), prevLabel = tr("Trang trước", "Previous page"), nextLabel = tr("Trang sau", "Next page"),
+            listOf(tr("Hiển thị", "Display"), tr("Kết nối", "Connections"), tr("Phòng và thiết bị", "Rooms and devices"), tr("Bảo mật", "Security"), tr("Màn hình chờ", "Rest screen")),
+            state = rememberSectionPager(Section.TABLET, 5), prevLabel = tr("Trang trước", "Previous page"), nextLabel = tr("Trang sau", "Next page"),
         ) { p ->
             when (p) {
                 0 -> DisplayPage()
                 1 -> ConnectionsPage(onRestart)
                 2 -> DevicesPage()
-                TABLET_PC_PAGE -> PcPage()
                 TABLET_SECURITY_PAGE -> SecurityPage(onRestart, activity) { pin = it }
                 else -> IdleSettingsPage()
             }
@@ -226,12 +226,37 @@ private fun ConnectionsPage(onRestart: () -> Unit) {
     if (LocalGraph.current.demo) { DemoConnections(onRestart); return }
     val g = LocalGraph.current
     val lang = LocalLang.current
-    val ui = LocalUi.current
     val cfg by g.config.config.state()
     val home by g.home.link.state()
+    val c = cfg.connections
+    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(HearthDims.Gap)) {
+        HearthCard(Modifier.weight(1f)) {
+            CardHeader("house", tr("Home Assistant", "Home Assistant")) { StatusPill(home.label(lang), home.tone()) }
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Spacer(Modifier.height(2.dp))
+                Field(tr("Địa chỉ (qua Tailscale)", "Address (over Tailscale)"), c.haUrl, { v -> g.scope.launchUpdate(g) { it.copy(connections = it.connections.copy(haUrl = v.trim())) } }, hint = "http://100.x.y.z:8123", mono = true, key = "ha")
+                SecretField(c.haToken.name, tr("Mã truy cập dài hạn", "Long-lived access token"))
+                Text(tr("Tạo mã trong HA: bấm ảnh đại diện, vào Bảo mật, chọn Mã truy cập dài hạn. Dán trực tiếp ở đây, đừng gửi qua chat.", "Create it in HA: open your profile, then Security, then Long-lived access tokens. Paste it here, never in a chat."), style = HearthType.Tiny)
+                Field(tr("Tên Wi-Fi ở nhà (cách nhau bằng dấu phẩy)", "Home Wi-Fi names (comma separated)"), c.homeSsids.joinToString(", "), { v -> g.scope.launchUpdate(g) { it.copy(connections = it.connections.copy(homeSsids = v.split(',').map { s -> s.trim() }.filter { s -> s.isNotEmpty() })) } }, hint = lang.t("Để trống: Wi-Fi nào cũng tính là ở nhà", "Empty: any Wi-Fi counts as home"), key = "ssid")
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Field(tr("Vĩ độ (thời tiết)", "Latitude (weather)"), c.latitude.toString(), { v -> coord(v, 90.0)?.let { d -> g.scope.launchUpdate(g) { it.copy(connections = it.connections.copy(latitude = d)) } } }, Modifier.weight(1f), number = true, key = "lat", error = { if (coord(it, 90.0) == null) lang.t("Chưa lưu. Nhập số, ví dụ 10.77", "Not saved. Enter a number, such as 10.77") else null })
+                    Field(tr("Kinh độ", "Longitude"), c.longitude.toString(), { v -> coord(v, 180.0)?.let { d -> g.scope.launchUpdate(g) { it.copy(connections = it.connections.copy(longitude = d)) } } }, Modifier.weight(1f), number = true, key = "lon", error = { if (coord(it, 180.0) == null) lang.t("Chưa lưu. Nhập số, ví dụ 106.7", "Not saved. Enter a number, such as 106.7") else null })
+                }
+            }
+        }
+        AgentPairCard(Modifier.weight(1f))
+    }
+}
+
+/** Pairing this tablet with Hearth Agent on the PC: scan its QR, or type what its window shows. */
+@Composable
+internal fun AgentPairCard(modifier: Modifier) {
+    val g = LocalGraph.current
+    val lang = LocalLang.current
+    val ui = LocalUi.current
+    val cfg by g.config.config.state()
     val pc by g.pc.state.state()
     val c = cfg.connections
-    val scope = rememberCoroutineScope()
     val shell = LocalShell.current
     val manualHost = shell.drafts["pair:host"].orEmpty()
     val manualCode = shell.drafts["pair:code"].orEmpty()
@@ -254,56 +279,55 @@ private fun ConnectionsPage(onRestart: () -> Unit) {
         val q = r.contents?.let { PairQr.parse(it) }
         if (q != null) pair(q) else if (r.contents != null) ui.say(lang.t("Đây không phải mã ghép nối Hearth", "That isn't a Hearth pairing code"), Tone.WARN)
     }
-    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(HearthDims.Gap)) {
-        HearthCard(Modifier.weight(1f)) {
-            CardHeader("house", tr("Home Assistant", "Home Assistant")) { StatusPill(home.label(lang), home.tone()) }
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Spacer(Modifier.height(2.dp))
-                Field(tr("Địa chỉ (qua Tailscale)", "Address (over Tailscale)"), c.haUrl, { v -> g.scope.launchUpdate(g) { it.copy(connections = it.connections.copy(haUrl = v.trim())) } }, hint = "http://100.x.y.z:8123", mono = true, key = "ha")
-                SecretField(c.haToken.name, tr("Mã truy cập dài hạn", "Long-lived access token"))
-                Text(tr("Tạo mã trong HA: bấm ảnh đại diện, vào Bảo mật, chọn Mã truy cập dài hạn. Dán trực tiếp ở đây, đừng gửi qua chat.", "Create it in HA: open your profile, then Security, then Long-lived access tokens. Paste it here, never in a chat."), style = HearthType.Tiny)
-                Field(tr("Tên Wi-Fi ở nhà (cách nhau bằng dấu phẩy)", "Home Wi-Fi names (comma separated)"), c.homeSsids.joinToString(", "), { v -> g.scope.launchUpdate(g) { it.copy(connections = it.connections.copy(homeSsids = v.split(',').map { s -> s.trim() }.filter { s -> s.isNotEmpty() })) } }, hint = lang.t("Để trống: Wi-Fi nào cũng tính là ở nhà", "Empty: any Wi-Fi counts as home"), key = "ssid")
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Field(tr("Vĩ độ (thời tiết)", "Latitude (weather)"), c.latitude.toString(), { v -> coord(v, 90.0)?.let { d -> g.scope.launchUpdate(g) { it.copy(connections = it.connections.copy(latitude = d)) } } }, Modifier.weight(1f), number = true, key = "lat", error = { if (coord(it, 90.0) == null) lang.t("Chưa lưu. Nhập số, ví dụ 10.77", "Not saved. Enter a number, such as 10.77") else null })
-                    Field(tr("Kinh độ", "Longitude"), c.longitude.toString(), { v -> coord(v, 180.0)?.let { d -> g.scope.launchUpdate(g) { it.copy(connections = it.connections.copy(longitude = d)) } } }, Modifier.weight(1f), number = true, key = "lon", error = { if (coord(it, 180.0) == null) lang.t("Chưa lưu. Nhập số, ví dụ 106.7", "Not saved. Enter a number, such as 106.7") else null })
-                }
+HearthCard(modifier) {
+        CardHeader("monitor", tr("Agent trên PC", "PC agent")) { StatusPill(pc.agent.label(lang), pc.agent.tone()) }
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Spacer(Modifier.height(2.dp))
+            if (c.agentCertSha256.isNotBlank()) Text(tr("Đã ghép nối. Mạng nhà ${c.agentLanHost.ifBlank { "–" }}, Tailscale ${c.agentTailscaleHost.ifBlank { "–" }}", "Paired. Home network ${c.agentLanHost.ifBlank { "–" }}, Tailscale ${c.agentTailscaleHost.ifBlank { "–" }}"), style = HearthType.Small)
+            HButton(tr("Quét mã QR trên PC", "Scan the QR on the PC"), {
+                scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(lang.t("Hướng camera vào mã QR trong cửa sổ Hearth Agent", "Point at the QR in the Hearth Agent window")).setBeepEnabled(false).setOrientationLocked(false))
+            }, icon = "qr-code")
+            Text(tr("Hoặc nhập tay (xem cửa sổ Hearth Agent):", "Or type it in (see the Hearth Agent window):"), style = HearthType.Small)
+            Field(tr("Địa chỉ PC", "PC address"), manualHost, { shell.draft("pair:host", it) }, hint = "192.168.1.20", mono = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Field(tr("Mã 6 số", "6-digit code"), manualCode, { shell.draft("pair:code", it) }, Modifier.width(150.dp), number = true)
+                Field(tr("Vân tay chứng chỉ (SHA-256)", "Certificate fingerprint (SHA-256)"), manualSha, { shell.draft("pair:sha", it) }, Modifier.weight(1f), mono = true)
             }
-        }
-        HearthCard(Modifier.weight(1f)) {
-            CardHeader("monitor", tr("Agent trên PC", "PC agent")) { StatusPill(pc.agent.label(lang), pc.agent.tone()) }
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Spacer(Modifier.height(2.dp))
-                if (c.agentCertSha256.isNotBlank()) Text(tr("Đã ghép nối. Mạng nhà ${c.agentLanHost.ifBlank { "–" }}, Tailscale ${c.agentTailscaleHost.ifBlank { "–" }}", "Paired. Home network ${c.agentLanHost.ifBlank { "–" }}, Tailscale ${c.agentTailscaleHost.ifBlank { "–" }}"), style = HearthType.Small)
-                HButton(tr("Quét mã QR trên PC", "Scan the QR on the PC"), {
-                    scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(lang.t("Hướng camera vào mã QR trong cửa sổ Hearth Agent", "Point at the QR in the Hearth Agent window")).setBeepEnabled(false).setOrientationLocked(false))
-                }, icon = "qr-code")
-                Text(tr("Hoặc nhập tay (xem cửa sổ Hearth Agent):", "Or type it in (see the Hearth Agent window):"), style = HearthType.Small)
-                Field(tr("Địa chỉ PC", "PC address"), manualHost, { shell.draft("pair:host", it) }, hint = "192.168.1.20", mono = true)
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Field(tr("Mã 6 số", "6-digit code"), manualCode, { shell.draft("pair:code", it) }, Modifier.width(150.dp), number = true)
-                    Field(tr("Vân tay chứng chỉ (SHA-256)", "Certificate fingerprint (SHA-256)"), manualSha, { shell.draft("pair:sha", it) }, Modifier.weight(1f), mono = true)
-                }
-                HButton(tr("Ghép nối", "Pair"), {
-                    val ts = manualHost.startsWith("100.") || manualHost.endsWith(".ts.net")
-                    pair(PairQr(manualHost.trim().takeIf { !ts }, manualHost.trim().takeIf { ts }, 7710, manualCode.trim(), manualSha.trim().replace(":", "").lowercase(), null))
-                }, enabled = manualHost.isNotBlank() && manualCode.length == 6 && manualSha.length >= 64, style = ButtonStyle.TONAL)
-            }
+            HButton(tr("Ghép nối", "Pair"), {
+                val ts = manualHost.startsWith("100.") || manualHost.endsWith(".ts.net")
+                pair(PairQr(manualHost.trim().takeIf { !ts }, manualHost.trim().takeIf { ts }, 7710, manualCode.trim(), manualSha.trim().replace(":", "").lowercase(), null))
+            }, enabled = manualHost.isNotBlank() && manualCode.length == 6 && manualSha.length >= 64, style = ButtonStyle.TONAL)
         }
     }
 }
 
+/** Everything about reaching the PC, opened from the PC screen. Fields save as they are typed, like the rest of setup. */
+fun ShellState.openPcSetup() { sheet = SheetRequest(1180.dp) { close -> PcSetupSheet(close) } }
+
 @Composable
-private fun PcPage() {
+private fun ColumnScope.PcSetupSheet(close: () -> Unit) {
     val g = LocalGraph.current
     val lang = LocalLang.current
     val cfg by g.config.config.state()
     val p = cfg.pc
     val c = cfg.connections
     fun setPc(f: (dev.hearth.model.PcConfig) -> dev.hearth.model.PcConfig) = g.scope.launchUpdate(g) { it.copy(pc = f(it.pc)) }
-    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(HearthDims.Gap)) {
-        HearthCard(Modifier.weight(1f)) {
-            CardHeader("zap", tr("Blynk (ESP8266 Wake on LAN)", "Blynk (ESP8266 Wake on LAN)"))
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(tr("Thiết lập PC", "PC setup"), style = HearthType.Title, modifier = Modifier.weight(1f))
+        SaveBadge()
+        Spacer(Modifier.width(10.dp))
+        HButton(tr("Xong", "Done"), close, compact = true, style = ButtonStyle.TONAL)
+    }
+    Spacer(Modifier.height(14.dp))
+    Row(Modifier.fillMaxWidth().weight(1f, fill = false).height(560.dp), horizontalArrangement = Arrangement.spacedBy(HearthDims.Gap)) {
+        if (g.demo) HearthCard(Modifier.weight(1f).fillMaxHeight()) {
+            CardHeader("monitor", tr("Agent trên PC", "PC agent"))
+            Spacer(Modifier.height(10.dp))
+            Text(tr("Đang dùng PC giả lập. Ghép nối PC thật sau khi rời chế độ demo, ở Tablet › Kết nối.", "This is a pretend PC. Pair your real one after leaving demo mode, in Tablet › Connections."), style = HearthType.Small)
+        } else AgentPairCard(Modifier.weight(1f).fillMaxHeight())
+        HearthCard(Modifier.weight(1f).fillMaxHeight()) {
+            CardHeader("zap", tr("Bật PC bằng Blynk", "Power on with Blynk"))
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Spacer(Modifier.height(2.dp))
                 Field(tr("Máy chủ Blynk", "Blynk server"), c.blynkServer, { v -> g.scope.launchUpdate(g) { it.copy(connections = it.connections.copy(blynkServer = v.trim())) } }, mono = true, key = "bs")
                 SecretField(c.blynkToken.name, tr("Auth token của thiết bị", "Device auth token"))
@@ -316,9 +340,9 @@ private fun PcPage() {
                 }
             }
         }
-        HearthCard(Modifier.weight(1f)) {
+        HearthCard(Modifier.weight(1f).fillMaxHeight()) {
             CardHeader("monitor", tr("PC trong mạng nhà", "PC on the home network"))
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Spacer(Modifier.height(2.dp))
                 Field(tr("Tên hiển thị", "Display name"), p.name, { v -> setPc { it.copy(name = v) } }, key = "pn")
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

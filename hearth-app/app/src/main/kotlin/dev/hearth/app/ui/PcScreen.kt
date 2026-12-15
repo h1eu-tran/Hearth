@@ -145,7 +145,11 @@ private fun PcPowerCard(m: Modifier) {
             val waiting = pc.agent == Link.OFFLINE && !pc.isOn
             Dot((if (waiting) Tone.NEUTRAL else pc.agent.tone()).color(), 7.dp); Spacer(Modifier.width(9.dp))
             Text(if (waiting) tr("Agent nối lại khi PC bật", "The agent reconnects when the PC is on") else tr("Agent ${pc.agent.label(lang).lowercase()}", "Agent ${pc.agent.label(lang).lowercase()}") + if (pc.agent == Link.CONNECTED && route.isNotEmpty()) " $route" else "", style = HearthType.Small, maxLines = 1, modifier = Modifier.weight(1f), overflow = TextOverflow.Ellipsis)
-            Text(tr("Bật bằng Blynk ${cfg.pc.blynkPowerPin}", "Turns on with Blynk ${cfg.pc.blynkPowerPin}"), style = HearthType.Small, maxLines = 1)
+            // Says how the PC is turned on only once that is set up; otherwise it is the way to set it up.
+            val blynk = remember(cfg.connections.blynkToken) { g.demo || g.vault.get(cfg.connections.blynkToken.name) != null }
+            if (blynk) Text(tr("Bật bằng Blynk ${cfg.pc.blynkPowerPin}", "Turns on with Blynk ${cfg.pc.blynkPowerPin}"), style = HearthType.Small, maxLines = 1)
+            else TextLink(tr("Cài cách bật PC", "Set up power-on"), { shell.openPcSetup() })
+            IconButtonH("settings", { shell.openPcSetup() }, bare = true, tint = HearthColors.Muted, contentDescription = tr("Thiết lập PC", "PC setup"))
         }
     }
 }
@@ -247,7 +251,7 @@ private fun PcPerformance(m: Modifier) {
     HearthCard(m) {
         CardHeader("gauge", tr("Hiệu năng", "Performance")) {
             if (pc.power == PcPower.ON && st == null) TextLink(tr("Thử lại", "Retry"), { ui.run { g.pc.refresh(); Result.success(Unit) } }, icon = "refresh-cw")
-            if (pc.agent == Link.NOT_SET_UP) TextLink(tr("Ghép nối agent", "Pair the agent"), { shell.open(Section.TABLET, TABLET_CONNECTIONS_PAGE) })
+            if (pc.agent == Link.NOT_SET_UP) TextLink(tr("Ghép nối agent", "Pair the agent"), { shell.openPcSetup() })
         }
         if (st == null) {
             Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -462,7 +466,7 @@ private fun PcLauncher() {
     val cfg by g.config.config.state()
     if (cfg.launch.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Unreachable(tr("Chưa có gì để mở", "Nothing to open yet"), tr("Danh sách ứng dụng, trang web và script nằm trong Hearth Agent trên PC. Ghép nối để thấy chúng ở đây.", "Apps, websites and scripts are listed in Hearth Agent on the PC. Pair it to see them here."), tr("Ghép nối PC", "Pair the PC"), { shell.open(Section.TABLET, TABLET_CONNECTIONS_PAGE) }, icon = "rocket", actionIcon = "link")
+            Unreachable(tr("Chưa có gì để mở", "Nothing to open yet"), tr("Danh sách ứng dụng, trang web và script nằm trong Hearth Agent trên PC. Ghép nối để thấy chúng ở đây.", "Apps, websites and scripts are listed in Hearth Agent on the PC. Pair it to see them here."), tr("Ghép nối PC", "Pair the PC"), { shell.openPcSetup() }, icon = "rocket", actionIcon = "link")
         }
         return
     }
