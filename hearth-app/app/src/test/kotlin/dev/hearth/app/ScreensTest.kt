@@ -217,6 +217,8 @@ class ScreensTest {
     private val empty: (AppGraph) -> Unit = { g -> runBlocking { g.config.update { HearthConfig() } } }
 
     @Test fun emptyHome() = shot("empty_home", graph = empty) { open(Section.HOME, 0) }
+    /** More starred devices than fit: the last cell counts the rest instead of dropping them. */
+    @Test fun manyFavourites() = shot("home_many_favourites", graph = { g -> runBlocking { g.config.update { c -> val lamp = c.devices.first { it.channels.isEmpty() && it.type != DeviceType.FAN }; c.copy(devices = c.devices + (1..9).map { i -> lamp.copy(id = "extra$i", name = "Thêm $i", favourite = true) }) } } }) { open(Section.HOME, 0) }
     @Test fun emptyRooms() = shot("empty_rooms", graph = empty) { open(Section.ROOMS, 0) }
     @Test fun emptyScenes() = shot("empty_scenes", graph = empty) { open(Section.SCENES, 0) }
     @Test fun emptyActions() = shot("empty_actions", graph = empty) { open(Section.ACTIONS, 0) }

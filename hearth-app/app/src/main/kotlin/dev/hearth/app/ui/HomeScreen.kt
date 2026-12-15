@@ -44,6 +44,7 @@ import dev.hearth.model.Scene
 import dev.hearth.model.WidgetKind
 import dev.hearth.model.WidgetSlot
 import dev.hearth.ui.components.*
+import dev.hearth.ui.theme.HearthShapeTile
 import dev.hearth.ui.icons.HIcon
 import dev.hearth.ui.theme.HearthColors
 import dev.hearth.ui.theme.HearthDims
@@ -137,13 +138,25 @@ private fun Overview() {
                     }
                 } else if (others.isNotEmpty() || remote != null) Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = gap) {
                     lamps.forEach { LampsTile(it, Modifier.weight(1.25f).fillMaxWidth()) }
-                    if (cells.isNotEmpty()) FitGrid(cells, Modifier.weight(1f).fillMaxWidth(), if (cells.size > 4) 110.dp else if (lamps.isNotEmpty() && cells.size == 3) 96.dp else 150.dp, 92.dp, maxCols = if (cells.size > 4 || lamps.isNotEmpty() && cells.size == 3) 3 else 2, gap = HearthDims.Gap, stretchLast = true) { d, m -> DeviceCell(d, m) }
+                    if (cells.isNotEmpty()) FitGrid(cells, Modifier.weight(1f).fillMaxWidth(), if (cells.size > 4) 110.dp else if (lamps.isNotEmpty() && cells.size == 3) 96.dp else 150.dp, 92.dp, maxCols = if (cells.size > 4 || lamps.isNotEmpty() && cells.size == 3) 3 else 2, gap = HearthDims.Gap, stretchLast = true, more = { n, m -> MoreCell(n, m) { shell.open(Section.ROOMS) } }) { d, m -> DeviceCell(d, m) }
                     if (remote != null) RemoteStrip(remote, Modifier.fillMaxWidth().height(76.dp))
                 }
                 PcWidget(Modifier.weight(1f).fillMaxHeight())
             }
         }
     }
+    }
+}
+
+/** Stands in for the starred devices that don't fit, and leads to all of them. */
+@Composable
+private fun MoreCell(hidden: Int, m: Modifier, onClick: () -> Unit) {
+    Column(
+        m.pressable(onClick, shape = HearthShapeTile).glass(HearthShapeTile, HearthColors.Card2).padding(16.dp),
+        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("+$hidden", style = HearthType.Big)
+        Text(tr("thiết bị khác, xem ở Phòng", "more, in Rooms"), style = HearthType.Tiny, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
@@ -274,19 +287,26 @@ private fun WidgetPicker(current: WidgetKind, onPick: (WidgetKind) -> Unit) {
  * [all] is for complete lists: on a short screen it scrolls rather than leaving items out.
  */
 @Composable
-fun <T> FitGrid(items: List<T>, modifier: Modifier, minWidth: Dp, minHeight: Dp, maxHeight: Dp = Dp.Infinity, maxCols: Int = 6, gap: Dp = HearthDims.TileGap, stretchLast: Boolean = false, all: Boolean = false, tile: @Composable (T, Modifier) -> Unit) {
+fun <T> FitGrid(
+    items: List<T>, modifier: Modifier, minWidth: Dp, minHeight: Dp, maxHeight: Dp = Dp.Infinity, maxCols: Int = 6, gap: Dp = HearthDims.TileGap, stretchLast: Boolean = false, all: Boolean = false,
+    /** When not everything fits, the last cell says how many more there are instead, so nothing drops off unseen. */
+    more: (@Composable (hidden: Int, Modifier) -> Unit)? = null,
+    tile: @Composable (T, Modifier) -> Unit,
+) {
     BoxWithConstraints(modifier) {
         if (items.isEmpty()) return@BoxWithConstraints
         val cols = ((maxWidth + gap) / (minWidth + gap)).toInt().coerceIn(1, maxCols)
         val fit = ((this.maxHeight + gap) / (minHeight + gap)).toInt().coerceAtLeast(1)
         val overflow = all && items.size > cols * fit
-        val shown = if (overflow) items else items.take(cols * fit)
-        val rows = ceil(shown.size / cols.toFloat()).toInt()
+        val cut = !overflow && more != null && items.size > cols * fit
+        val shown = if (overflow) items else items.take(if (cut) cols * fit - 1 else cols * fit)
+        val rows = ceil((shown.size + if (cut) 1 else 0) / cols.toFloat()).toInt()
         val h = if (overflow) minHeight else minOf((this.maxHeight - gap * (rows - 1)) / rows, maxHeight)
         Column(if (overflow) Modifier.verticalScroll(rememberScrollState()) else Modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
-            shown.chunked(cols).forEach { row ->
+            val cells: List<T?> = if (cut) shown + null else shown
+            cells.chunked(cols).forEach { row ->
                 Row(Modifier.fillMaxWidth().height(h), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    row.forEach { tile(it, Modifier.weight(1f).fillMaxHeight()) }
+                    row.forEach { if (it == null) more?.invoke(items.size - shown.size, Modifier.weight(1f).fillMaxHeight()) else tile(it, Modifier.weight(1f).fillMaxHeight()) }
                     if (!stretchLast) repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
@@ -365,6 +385,15 @@ private fun PcWidget(m: Modifier) {
     val lang = LocalLang.current
     val cfg by g.config.config.state()
     val pc by g.pc.state.state()
+    // With no way to reach the PC yet, a power button would send a command to nothing: offer setup instead.
+    val reachable = remember(cfg.connections, cfg.pc) { g.demo || cfg.connections.agentCertSha256.isNotBlank() || cfg.pc.wolMac != null || g.vault.get(cfg.connections.blynkToken.name) != null }
+    if (!reachable) {
+        HearthCard(m, padding = small) {
+            CardHeader("monitor", cfg.pc.name)
+            WidgetEmpty(tr("Nối PC để bật, tắt và xem máy ngay từ đây.", "Connect your PC to turn it on and off and see it here."), tr("Thiết lập PC", "Set up the PC")) { shell.openPcSetup() }
+        }
+        return
+    }
     BoxWithConstraints(m) {
         val tall = maxHeight > 285.dp
         val wide = maxWidth > 280.dp
