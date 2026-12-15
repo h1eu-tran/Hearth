@@ -3,6 +3,9 @@ package dev.hearth.ui.icons
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -52,5 +55,13 @@ object HearthIcons {
 
 @Composable
 fun HIcon(name: String, modifier: Modifier = Modifier, tint: Color = HearthColors.Text, size: Dp = 20.dp, contentDescription: String? = null, solid: Boolean = false) {
-    Icon(HearthIcons.get(name, solid), contentDescription, modifier.size(size), tint = tint)
+    // The loader turns, so "working" never looks like a frozen, broken icon. It stays still when motion is reduced.
+    val spin = (name == "loader-circle" || name == "loader") && !dev.hearth.ui.theme.LocalReduceMotion.current
+    val m = if (!spin) modifier else {
+        val turn by androidx.compose.animation.core.rememberInfiniteTransition(label = "spin").animateFloat(
+            0f, 360f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween<Float>(900, easing = androidx.compose.animation.core.LinearEasing)), label = "turn",
+        )
+        modifier.graphicsLayer { rotationZ = turn }
+    }
+    Icon(HearthIcons.get(name, solid), contentDescription, m.size(size), tint = tint)
 }
