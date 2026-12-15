@@ -2,9 +2,11 @@ package dev.hearth.domain
 
 import dev.hearth.model.ActionAuth
 import dev.hearth.model.AutomationAction
+import dev.hearth.model.Condition
 import dev.hearth.model.HearthConfig
 import dev.hearth.model.Step
 import dev.hearth.model.Trigger
+import dev.hearth.model.deep
 import kotlinx.serialization.json.Json
 
 val HearthJson: Json = Json {
@@ -48,12 +50,13 @@ object Backup {
 
         c.devices.filter { it.roomId !in roomIds }.forEach { warn("${it.name} is in a room that does not exist.") }
 
-        fun checkSteps(owner: String, steps: List<Step>) = steps.forEach { s ->
+        fun checkSteps(owner: String, steps: List<Step>) = steps.deep().forEach { s ->
             when (s) {
                 is Step.DeviceSet -> if (s.deviceId !in deviceIds) warn("$owner uses a device that does not exist.")
                 is Step.RunAction -> if (s.actionId !in actionIds) warn("$owner uses an action that does not exist.")
                 is Step.OpenOnPc -> if (s.launchId !in launchIds) warn("$owner opens an app that is not in the launcher.")
                 is Step.OpenLink -> if (!s.url.startsWith("http://", true) && !s.url.startsWith("https://", true)) warn("$owner opens a link that isn't a web address.")
+                is Step.If -> if (s.conditions.any { it is Condition.DeviceIs && it.deviceId !in deviceIds }) warn("$owner checks a device that does not exist.")
                 else -> Unit
             }
         }
@@ -84,14 +87,14 @@ object Backup {
      */
     fun paused(c: HearthConfig): Pair<HearthConfig, List<String>> {
         val names = mutableListOf<String>()
-        val scenes = c.scenes.map { s -> if (s.schedule?.enabled == true && s.steps.any { it.openEnded }) { names += s.name; s.copy(schedule = s.schedule.copy(enabled = false)) } else s }
+        val scenes = c.scenes.map { s -> if (s.schedule?.enabled == true && s.steps.deep().any { it.openEnded }) { names += s.name; s.copy(schedule = s.schedule.copy(enabled = false)) } else s }
         val automations = c.automations.map { a ->
             val steps = when (val act = a.action) {
                 is AutomationAction.RunScene -> c.scene(act.sceneId)?.steps.orEmpty()
                 is AutomationAction.RunSteps -> act.steps
                 is AutomationAction.Alert -> emptyList()
             }
-            if (a.enabled && steps.any { it.openEnded }) { names += a.name; a.copy(enabled = false) } else a
+            if (a.enabled && steps.deep().any { it.openEnded }) { names += a.name; a.copy(enabled = false) } else a
         }
         return c.copy(scenes = scenes, automations = automations) to names
     }

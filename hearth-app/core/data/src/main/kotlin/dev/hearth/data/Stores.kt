@@ -175,7 +175,7 @@ class FileAlertCenter(context: Context, private val io: CoroutineScope, private 
 }
 
 @Serializable
-private data class StepDto(val label: String, val status: String, val detail: String? = null)
+private data class StepDto(val label: String, val status: String, val detail: String? = null, val depth: Int = 0)
 
 @Serializable
 private data class RunDto(val runId: String, val sceneId: String, val sceneName: String, val steps: List<StepDto>, val finished: Boolean, val cancelled: Boolean, val startedMs: Long)
@@ -192,7 +192,7 @@ class FileSceneRunStore(context: Context) : SceneRunStore {
     override suspend fun save(run: SceneRunState) = lock.withLock {
         withContext(Dispatchers.IO) {
             val all = readAll().filterNot { it.runId == run.runId }.toMutableList()
-            all += RunDto(run.runId, run.sceneId, run.sceneName, run.steps.map { StepDto(it.label, it.status.name, it.detail) }, run.finished, run.cancelled, run.startedMs)
+            all += RunDto(run.runId, run.sceneId, run.sceneName, run.steps.map { StepDto(it.label, it.status.name, it.detail, it.depth) }, run.finished, run.cancelled, run.startedMs)
             AtomicFile.write(file, HearthJson.encodeToString(ser, all.takeLast(10)))
         }
     }
@@ -200,7 +200,7 @@ class FileSceneRunStore(context: Context) : SceneRunStore {
     override suspend fun unfinished(): List<SceneRunState> = lock.withLock {
         withContext(Dispatchers.IO) {
             readAll().filter { !it.finished }.map { d ->
-                SceneRunState(d.runId, d.sceneId, d.sceneName, d.steps.map { StepRun(it.label, runCatching { StepStatus.valueOf(it.status) }.getOrDefault(StepStatus.PENDING), it.detail) }, d.finished, d.cancelled, d.startedMs)
+                SceneRunState(d.runId, d.sceneId, d.sceneName, d.steps.map { StepRun(it.label, runCatching { StepStatus.valueOf(it.status) }.getOrDefault(StepStatus.PENDING), it.detail, it.depth) }, d.finished, d.cancelled, d.startedMs)
             }
         }
     }

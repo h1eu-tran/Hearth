@@ -172,7 +172,19 @@ sealed interface Step {
 
     @Serializable @SerialName("tablet_brightness")
     data class TabletBrightness(val percent: Int, override val timeoutSec: Int = 2) : Step
+
+    /** Looks at [conditions] when its turn comes: does [then] when all of them hold, and [otherwise] when one doesn't. Each step inside has its own time limit. */
+    @Serializable @SerialName("if")
+    data class If(val conditions: List<Condition>, val then: List<Step> = emptyList(), val otherwise: List<Step> = emptyList()) : Step {
+        override val timeoutSec: Int get() = 0
+    }
 }
+
+/** These steps and every step inside an [Step.If] among them. Anything that looks for a kind of step has to look here, or it misses the hidden ones. */
+fun List<Step>.deep(): List<Step> = flatMap { if (it is Step.If) listOf(it) + it.then.deep() + it.otherwise.deep() else listOf(it) }
+
+/** Changes every step, also those inside an [Step.If]. */
+fun List<Step>.mapDeep(change: (Step) -> Step): List<Step> = map { if (it is Step.If) it.copy(then = it.then.mapDeep(change), otherwise = it.otherwise.mapDeep(change)) else change(it) }
 
 /** Steps that can safely run twice. Used to resume a scene run after the app restarts. */
 val Step.idempotent: Boolean
@@ -180,6 +192,7 @@ val Step.idempotent: Boolean
         is Step.DeviceSet, is Step.PcVolume, is Step.TabletBrightness, is Step.Delay, is Step.CloseApp -> true
         is Step.PcPower -> action == PcPowerAction.ON || action == PcPowerAction.LOCK || action == PcPowerAction.SCREEN_OFF
         is Step.OpenOnPc, is Step.OpenApp, is Step.RunAction, is Step.OpenLink, is Step.PcKeys, is Step.PcText, is Step.PcMedia, is Step.HaRun, is Step.Notice -> false
+        is Step.If -> (then + otherwise).all { it.idempotent }
     }
 
 @Serializable

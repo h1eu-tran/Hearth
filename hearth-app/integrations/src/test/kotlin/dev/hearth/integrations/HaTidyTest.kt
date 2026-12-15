@@ -184,6 +184,8 @@ class HaTidyTest {
         val watched = tidy(loose.copy(scenes = listOf(Scene("s", "S", conditions = listOf(Condition.DeviceIs("lamp", true), Condition.DeviceIs("middle", true))))))
         assertTrue(watched.device("lamp") != null && watched.device("middle") != null)
         assertEquals(listOf(ch(1), ch(3)), watched.device("desk")!!.channels.map { it.entityId })
+        val asked = tidy(loose.copy(scenes = listOf(Scene("s", "S", steps = listOf(Step.If(listOf(Condition.DeviceIs("lamp", true))))))))
+        assertTrue("an if step asks about it", asked.device("lamp") != null)
         val elsewhere = tidy(HearthConfig(devices = listOf(tile("fan", fan, DeviceType.FAN), tile("lamp", lamp, DeviceType.LIGHT, room = "other"))))
         assertEquals(2, elsewhere.devices.size)
         val dims = states + (lamp to st(lamp, "Lumias F09  Fan  Light", "on", "supported_color_modes" to listOf("brightness")))

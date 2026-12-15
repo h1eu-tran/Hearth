@@ -262,11 +262,11 @@ internal fun BoxScope.SceneRunPanel() {
             // Long scenes show the part that's happening now.
             val from = (r.doneCount - 3).coerceIn(0, (r.steps.size - 8).coerceAtLeast(0))
             r.steps.drop(from).take(8).forEach { s ->
-                Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(start = 24.dp * s.depth.coerceAtMost(3), top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     StepIcon(s.status)
                     Spacer(Modifier.width(10.dp))
                     Column {
-                        Text(s.label, style = HearthType.Small.copy(color = if (s.status == StepStatus.PENDING) HearthColors.Muted else HearthColors.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(s.label, style = HearthType.Small.copy(color = if (s.status == StepStatus.PENDING) HearthColors.Muted else HearthColors.Text), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (s.detail != null && s.status == StepStatus.FAILED) Text(s.detail!!, style = HearthType.Tiny, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
