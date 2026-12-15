@@ -1,5 +1,11 @@
 package dev.hearth.app.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import dev.hearth.ui.theme.HearthShapeTile
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.border
@@ -81,18 +87,26 @@ private sealed interface RoomEdit {
 @Composable
 internal fun ColumnScope.RoomEditorSheet(close: () -> Unit) {
     var device by remember { mutableStateOf<String?>(null) }
-    device?.let { id ->
-        Column(Modifier.widthIn(max = 640.dp).align(Alignment.CenterHorizontally)) { DeviceSettings(id) { device = null } }
-        return
+    // The rooms page stays composed under the device editor, so the room you were on and a loaded
+    // Home Assistant list are still there when you come back.
+    Box(Modifier.fillMaxWidth().weight(1f, fill = false).height(660.dp)) {
+        val hidden = device != null
+        Column(Modifier.fillMaxSize().graphicsLayer { alpha = if (hidden) 0f else 1f }.then(if (hidden) Modifier.clearAndSetSemantics {} else Modifier)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(tr("Phòng và thiết bị", "Rooms and devices"), style = HearthType.Title, modifier = Modifier.weight(1f))
+                SaveBadge()
+                Spacer(Modifier.width(10.dp))
+                HButton(tr("Xong", "Done"), close, compact = true, style = ButtonStyle.TONAL)
+            }
+            Spacer(Modifier.height(14.dp))
+            Box(Modifier.fillMaxWidth().weight(1f)) { DevicesPage { device = it } }
+        }
+        device?.let { id ->
+            Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, indication = null) {}, contentAlignment = Alignment.TopCenter) {
+                Column(Modifier.widthIn(max = 640.dp).verticalScroll(rememberScrollState())) { DeviceSettings(id) { device = null } }
+            }
+        }
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(tr("Phòng và thiết bị", "Rooms and devices"), style = HearthType.Title, modifier = Modifier.weight(1f))
-        SaveBadge()
-        Spacer(Modifier.width(10.dp))
-        HButton(tr("Xong", "Done"), close, compact = true, style = ButtonStyle.TONAL)
-    }
-    Spacer(Modifier.height(14.dp))
-    Box(Modifier.fillMaxWidth().weight(1f, fill = false).height(600.dp)) { DevicesPage { device = it } }
 }
 
 /** Rooms and the Home Assistant devices in them. Real mode starts empty, so this is where a room gets its tiles. */
@@ -144,8 +158,19 @@ private fun DevicesPage(onEditDevice: (String) -> Unit) {
             else -> lang.t("Đây là phòng cuối cùng, nên $count ô thiết bị cũng bị gỡ khỏi tablet. Thiết bị thật trong Home Assistant không bị ảnh hưởng.", "It's the last room, so its $count tiles are removed from the tablet too. The devices stay in Home Assistant.")
         }
         shell.ask(lang.t("Xóa phòng “${r.name}”?", "Delete “${r.name}”?"), body, lang.t("Xóa", "Delete"), hold = false) {
+            // Undo puts back only this room and what it held, so edits made since are kept.
             val before = g.config.config.value
-            ui.change(g, lang.t("Đã xóa phòng “${r.name}”", "“${r.name}” deleted"), undo = { c -> c.copy(rooms = before.rooms, devices = before.devices) }) { RoomOps.delete(it, r.id) }
+            val at = before.rooms.indexOfFirst { it.id == r.id }
+            val heirId = heir?.id
+            val held = before.devices.withIndex().filter { it.value.roomId == r.id }
+            val heldIds = held.map { it.value.id }.toSet()
+            ui.change(g, lang.t("Đã xóa phòng “${r.name}”", "“${r.name}” deleted"), undo = { c ->
+                if (c.room(r.id) != null) c else c.copy(
+                    rooms = c.rooms.putBack(r, at),
+                    devices = if (heirId != null) c.devices.map { if (it.id in heldIds && it.roomId == heirId) it.copy(roomId = r.id) else it }
+                    else held.fold(c.devices) { acc, (i, d) -> if (acc.any { it.id == d.id }) acc else acc.putBack(d, i) },
+                )
+            }) { RoomOps.delete(it, r.id) }
             if (roomId == r.id) roomId = heir?.id
             if ((edit as? RoomEdit.Change)?.id == r.id) edit = null
         }
