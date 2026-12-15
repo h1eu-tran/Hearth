@@ -230,7 +230,7 @@ private fun StatusStrip(alerts: List<Alert>) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(greeting(), style = HearthType.Title.copy(fontSize = 17.sp, fontWeight = FontWeight.Medium, color = HearthColors.Text.copy(alpha = 0.85f)), modifier = Modifier.weight(1f))
         val problems = alerts.count { !it.read && it.level == AlertLevel.ERROR }
-        StatusPill(if (problems == 0) tr("Nhà an toàn", "Home secure") else tr("$problems sự cố", "$problems problems"), if (problems == 0) Tone.GOOD else Tone.BAD, icon = if (problems == 0) "shield" else "shield-off", height = 40.dp)
+        StatusPill(if (problems == 0) tr("Không có sự cố", "No problems") else tr("$problems sự cố", "$problems problems"), if (problems == 0) Tone.GOOD else Tone.BAD, icon = if (problems == 0) "circle-check" else "triangle-alert", height = 40.dp)
         StatusPill(wifi ?: tr("Không có Wi-Fi", "No Wi-Fi"), if (wifi != null) Tone.GOOD else Tone.WARN, icon = if (wifi != null) "wifi" else "wifi-off", height = 40.dp)
         StatusPill(
             if (g.demo) tr("HA mẫu", "Demo HA") else "HA " + home.label(lang).lowercase(),
