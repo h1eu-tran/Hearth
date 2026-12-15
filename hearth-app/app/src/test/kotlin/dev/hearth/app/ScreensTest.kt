@@ -2,6 +2,9 @@ package dev.hearth.app
 
 import org.junit.Assert.assertNotNull
 import dev.hearth.app.ui.putBack
+import dev.hearth.app.ui.editAction
+import dev.hearth.app.ui.openPcSetup
+import dev.hearth.app.ui.editSceneLook
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasClickAction
@@ -103,22 +106,21 @@ class ScreensTest {
     @Test fun rooms2() = page("rooms_2", Section.ROOMS, 1)
     @Test fun rooms3() = page("rooms_3", Section.ROOMS, 2)
     @Test fun scenes() = page("scenes_1", Section.SCENES)
-    @Test fun scenesLook() = page("scenes_2", Section.SCENES, 1)
-    @Test fun automations() = page("scenes_3", Section.SCENES, 2)
+    @Test fun scenesLook() = shot("scenes_2") { g -> open(Section.SCENES, 0); editSceneLook(g.config.config.value.scenes.first().id) }
+    @Test fun automations() = page("scenes_3", Section.SCENES, 1)
     @Test fun network() = page("network_1", Section.NETWORK)
     @Test fun networkDevices() = page("network_2", Section.NETWORK, 1)
     @Test fun actions() = page("actions_1", Section.ACTIONS)
-    @Test fun actionEditor() = page("actions_2", Section.ACTIONS, 1)
+    @Test fun actionEditor() = shot("actions_2") { g -> open(Section.ACTIONS, 0); editAction(g.config.config.value.actions.first(), isNew = false) }
     @Test fun tablet() = page("tablet_1", Section.TABLET)
     @Test fun tabletConnections() = page("tablet_2", Section.TABLET, 1)
-    @Test fun tabletRooms() = page("tablet_3", Section.TABLET, 2)
-    @Test fun tabletPc() = page("tablet_4", Section.TABLET, 4)
-    @Test fun tabletSecurity() = page("tablet_5", Section.TABLET, 5)
+    @Test fun roomEditor() = shot("rooms_editor") { open(Section.ROOMS, 0); openRoomEditor() }
+    @Test fun pcSetup() = shot("pc_setup") { open(Section.PC, 0); openPcSetup() }
+    @Test fun tabletSecurity() = page("tablet_5", Section.TABLET, 2)
 
-    @Test fun tabletLast() = page("tablet_7", Section.TABLET, 6)
+    @Test fun tabletLast() = page("tablet_7", Section.TABLET, 3)
 
     @Test fun calendar() = page("calendar_1", Section.CALENDAR)
-    @Test fun calendarSettings() = page("tablet_calendar", Section.TABLET, dev.hearth.app.ui.TABLET_CALENDAR_PAGE)
     @Test fun calendarEvent() = shot("calendar_event", tap = "Họp tuần nhóm sản phẩm") { open(Section.CALENDAR) }
     @Test fun calendarOffline() = shot("calendar_stale", graph = { g -> (g.calendar.state as kotlinx.coroutines.flow.MutableStateFlow).value = g.calendar.state.value.copy(stale = true) }) { open(Section.CALENDAR) }
     @Test fun calendarEmpty() = shot("calendar_empty", graph = { g -> (g.calendar.state as kotlinx.coroutines.flow.MutableStateFlow).value = dev.hearth.domain.CalendarState() }) { open(Section.CALENDAR) }
@@ -141,7 +143,7 @@ class ScreensTest {
     @Test fun homeBigText() = shot("big_home", fontScale = 1.15f) { open(Section.HOME, 0) }
     @Test fun pcBigText() = shot("big_pc", fontScale = 1.15f) { open(Section.PC, 0) }
     @Test fun roomsBigText() = shot("big_rooms", fontScale = 1.15f) { open(Section.ROOMS, 0) }
-    @Test fun scenesBigText() = shot("big_scenes", fontScale = 1.15f) { open(Section.SCENES, 1) }
+    @Test fun scenesBigText() = shot("big_scenes", fontScale = 1.15f) { g -> open(Section.SCENES, 0); editSceneLook(g.config.config.value.scenes.first().id) }
 
     @Test fun customize() = shot("edit_home", tap = "Tùy chỉnh") { open(Section.HOME, 0) }
     @Test fun stepEditor() = shot("edit_step", tap = "Đèn bàn: sáng 100%") { open(Section.SCENES, 0) }
@@ -151,19 +153,19 @@ class ScreensTest {
     @Test fun customLinkStep() = step("edit_step_link", dev.hearth.model.Step.OpenLink("https://www.youtube.com/"), "Mở link youtube.com")
     @Test fun customKeysStep() = step("edit_step_keys", dev.hearth.model.Step.PcKeys("Ctrl+Shift+S"), "Nhấn Ctrl+Shift+S trên PC")
     @Test fun customHaStep() = step("edit_step_ha", dev.hearth.model.Step.HaRun("notify.iphone", "iPhone", "Nhà đã tắt hết đèn"), "Nhắn iPhone: Nhà đã tắt hết đèn")
-    private fun rule(name: String, t: dev.hearth.model.Trigger, tap: String? = "Thử") = shot(name, graph = { g -> runBlocking { g.config.update { c -> c.copy(automations = listOf(dev.hearth.model.Automation("x", "Thử", trigger = t, action = dev.hearth.model.AutomationAction.Alert("Xong")))) } } }, tap = tap) { open(Section.SCENES, 2) }
+    private fun rule(name: String, t: dev.hearth.model.Trigger, tap: String? = "Thử") = shot(name, graph = { g -> runBlocking { g.config.update { c -> c.copy(automations = listOf(dev.hearth.model.Automation("x", "Thử", trigger = t, action = dev.hearth.model.AutomationAction.Alert("Xong")))) } } }, tap = tap) { open(Section.SCENES, 1) }
     @Test fun personTrigger() = rule("edit_trigger_person", dev.hearth.model.Trigger.HaState("person.hieu", "Hiếu", value = "home"))
     @Test fun readingTrigger() = rule("edit_trigger_reading", dev.hearth.model.Trigger.HaState("sensor.bedroom_pm25", "PM2.5 phòng ngủ", dev.hearth.model.StateOp.ABOVE, "35"))
     @Test fun appTrigger() = rule("edit_trigger_app", dev.hearth.model.Trigger.PcAppChanged("app_spotify", "Spotify"))
     @Test fun batteryTrigger() = rule("edit_trigger_battery", dev.hearth.model.Trigger.TabletBattery())
-    @Test fun newAutomation() = shot("edit_trigger_new", tap = "Tự động mới") { open(Section.SCENES, 2) }
+    @Test fun newAutomation() = shot("edit_trigger_new", tap = "Tự động hóa mới") { open(Section.SCENES, 1) }
     @Test fun webAddresses() {
         fun ok(s: String) = dev.hearth.app.ui.webAddress(s)
         assertEquals("https://youtube.com", ok(" youtube.com "))
         assertEquals("http://nas.lan:80/a?b=1", ok("http://nas.lan:80/a?b=1"))
         listOf("", "xin chào", "file:///C:/a.exe", "C:\\a.exe", "ms-settings:", "javascript:alert(1)", "youtube").forEach { assertNull(it, ok(it)) }
     }
-    @Test fun automationEditor() = shot("edit_automation", tap = "Bật đèn cổng khi hoàng hôn") { open(Section.SCENES, 2) }
+    @Test fun automationEditor() = shot("edit_automation", tap = "Bật đèn cổng khi hoàng hôn") { open(Section.SCENES, 1) }
 
     @Test fun deviceSettings() = shot("edit_device") { g -> openRoomEditor(); sheet = dev.hearth.app.ui.SheetRequest(640.dp) { close -> dev.hearth.app.ui.DeviceSettings(g.config.config.value.devices.first { it.type == DeviceType.FAN }.id, close) } }
     @Test fun deviceSettingsUnsaved() = shot("edit_device_unsaved", tap = "6") { g -> openRoomEditor(); sheet = dev.hearth.app.ui.SheetRequest(640.dp) { close -> dev.hearth.app.ui.DeviceSettings(g.config.config.value.devices.first { it.type == DeviceType.FAN }.id, close) } }
@@ -190,7 +192,7 @@ class ScreensTest {
             actions = c.actions.map { it.copy(url = it.url.replace("n8n.home.lan", "n8n.example.net")) },
         )))
     }
-    @Test fun importAddresses() = shot("import_addresses") { g -> val pv = g.strangersFile(); open(Section.TABLET, 5); sheet = dev.hearth.app.ui.SheetRequest(760.dp) { close -> ImportSheet(pv, close) } }
+    @Test fun importAddresses() = shot("import_addresses") { g -> val pv = g.strangersFile(); open(Section.TABLET, 2); sheet = dev.hearth.app.ui.SheetRequest(760.dp) { close -> ImportSheet(pv, close) } }
     @Test fun importKeepsConnectionsUnlessSwitchedOn() {
         val g = liveHome()
         val before = g.config.config.value.connections
@@ -215,6 +217,8 @@ class ScreensTest {
     private val empty: (AppGraph) -> Unit = { g -> runBlocking { g.config.update { HearthConfig() } } }
 
     @Test fun emptyHome() = shot("empty_home", graph = empty) { open(Section.HOME, 0) }
+    /** More starred devices than fit: the last cell counts the rest instead of dropping them. */
+    @Test fun manyFavourites() = shot("home_many_favourites", graph = { g -> runBlocking { g.config.update { c -> val lamp = c.devices.first { it.channels.isEmpty() && it.type != DeviceType.FAN }; c.copy(devices = c.devices + (1..9).map { i -> lamp.copy(id = "extra$i", name = "Thêm $i", favourite = true) }) } } }) { open(Section.HOME, 0) }
     @Test fun emptyRooms() = shot("empty_rooms", graph = empty) { open(Section.ROOMS, 0) }
     @Test fun emptyScenes() = shot("empty_scenes", graph = empty) { open(Section.SCENES, 0) }
     @Test fun emptyActions() = shot("empty_actions", graph = empty) { open(Section.ACTIONS, 0) }
@@ -253,9 +257,9 @@ class ScreensTest {
     /** When on the first page, then its own steps with an "if" on the second. */
     @Test fun anAutomationIsMadeInTwoPages() {
         val g = liveHome()
-        live.open(Section.SCENES, 2)
-        until("page open") { sees("Tự động mới") }
-        press("Tự động mới")
+        live.open(Section.SCENES, 1)
+        until("page open") { sees("Tự động hóa mới") }
+        press("Tự động hóa mới")
         until("first page") { sees("1. Khi nào") }
         press("Hoàng hôn")
         until("its details") { sees("Đúng lúc hoàng hôn") }
@@ -287,7 +291,7 @@ class ScreensTest {
         press(if (sees("Thêm vào Thì")) "Thêm vào Thì" else if (sees("Thêm vào Không thì")) "Thêm vào Không thì" else "Thêm bước này")
         until("its own steps") { sees("Tên (để trống thì lấy theo trang Khi nào)") }
         picture("auto_6_steps")
-        press("Tạo tự động")
+        press("Tạo tự động hóa")
         until("saved") { g.config.config.value.automations.any { it.name == "Hoàng hôn: Nếu PC đang bật và Đèn bàn đang bật" } }
         val made = g.config.config.value.automations.single { it.name == "Hoàng hôn: Nếu PC đang bật và Đèn bàn đang bật" }
         val iff = (made.action as dev.hearth.model.AutomationAction.RunSteps).steps.single() as dev.hearth.model.Step.If
@@ -298,7 +302,7 @@ class ScreensTest {
         picture("auto_7_list")
         // Opening it again changes nothing by itself, and its steps survive a look at a scene.
         press("Hoàng hôn")
-        until("open again") { sees("Sửa tự động") }
+        until("open again") { sees("Sửa tự động hóa") }
         assertTrue(!live.sheetDirty)
         press("2. Làm gì")
         press("Đổi")
@@ -308,6 +312,78 @@ class ScreensTest {
         press("Nhóm hành động riêng")
         compose.mainClock.advanceTimeBy(600)
         assertTrue("back where it was", !live.sheetDirty)
+    }
+    /** Holding a step and dragging it moves it, without also opening it. */
+    @Test fun aStepIsHeldAndDraggedIntoPlace() {
+        val g = liveHome()
+        val before = g.config.config.value.scenes.single { it.id == "work" }.steps
+        live.sceneId = "work"
+        live.open(Section.SCENES, 0)
+        until("steps shown") { sees("Bật PC") }
+        val row = compose.onAllNodes(hasText("Bật PC") and hasClickAction()).onFirst()
+        val h = row.fetchSemanticsNode().size.height.toFloat()
+        row.performTouchInput { down(center) }
+        // Held long enough to lift it.
+        compose.mainClock.advanceTimeBy(1_000)
+        // Two rows down, in small moves the way a finger goes.
+        repeat(20) { compose.onRoot().performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(0f, h * 2.3f / 20)) }; compose.mainClock.advanceTimeBy(16) }
+        compose.mainClock.advanceTimeBy(300)
+        picture("scene_drag")
+        compose.onRoot().performTouchInput { up() }
+        until("saved") { g.config.config.value.scenes.single { it.id == "work" }.steps != before }
+        assertEquals(listOf(before[1], before[2], before[0]) + before.drop(3), g.config.config.value.scenes.single { it.id == "work" }.steps)
+        assertTrue("holding didn't open the step", live.sheet == null)
+        // A second drag lifts the step now in that place, not the one that was there before the first.
+        val once = g.config.config.value.scenes.single { it.id == "work" }.steps
+        val third = compose.onAllNodes(hasText(dev.hearth.app.ViStepLabeler { g.config.config.value }.label(once[2])) and hasClickAction()).onFirst()
+        third.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(1_000)
+        repeat(20) { compose.onRoot().performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(0f, -h * 1.3f / 20)) }; compose.mainClock.advanceTimeBy(16) }
+        compose.onRoot().performTouchInput { up() }
+        until("saved again") { g.config.config.value.scenes.single { it.id == "work" }.steps != once }
+        assertEquals(listOf(once[0], once[2], once[1]) + once.drop(3), g.config.config.value.scenes.single { it.id == "work" }.steps)
+    }
+    /** A scene picked on the second page takes more steps: its own are copied in, then the new one goes after them. */
+    @Test fun aSceneRunTakesMoreSteps() {
+        val g = liveHome()
+        runBlocking { g.config.update { c -> c.copy(automations = listOf(dev.hearth.model.Automation("x", "Thử cảnh", trigger = dev.hearth.model.Trigger.Sun(dev.hearth.model.SunEvent.SUNSET), action = dev.hearth.model.AutomationAction.RunScene("work")))) } }
+        val work = g.config.config.value.scenes.single { it.id == "work" }
+        live.open(Section.SCENES, 1)
+        until("listed") { sees("Thử cảnh") }
+        press("Thử cảnh")
+        until("open") { sees("Sửa tự động hóa") }
+        press("2. Làm gì")
+        until("the scene") { sees("Thêm bước") }
+        picture("auto_scene_add")
+        press("Thêm bước")
+        until("a step to pick") { sees("Thêm bước này") }
+        press("Chờ")
+        press("5 giây")
+        press("Thêm bước này")
+        until("its own steps") { sees("Chờ 5 giây") }
+        press("Lưu")
+        until("saved") { (g.config.config.value.automations.single().action as? dev.hearth.model.AutomationAction.RunSteps) != null }
+        assertEquals(work.steps + dev.hearth.model.Step.Delay(5), (g.config.config.value.automations.single().action as dev.hearth.model.AutomationAction.RunSteps).steps)
+    }
+    /** An "if" can look at a reading, and each device offered says what it reads now. */
+    @Test fun anIfLooksAtASensor() {
+        liveHome()
+        live.open(Section.SCENES, 1)
+        until("page open") { sees("Tự động hóa mới") }
+        press("Tự động hóa mới")
+        until("first page") { sees("1. Khi nào") }
+        press("Hoàng hôn")
+        press("Tiếp")
+        until("second page") { sees("Nhóm hành động mới") }
+        press("Nhóm hành động mới")
+        until("a step to pick") { sees("Thêm bước này") }
+        press("Nếu")
+        press("Cảm biến…")
+        press("PM2.5")
+        until("devices that read it") { sees("Máy lọc không khí · 29 µg/m³") }
+        picture("auto_if_sensor")
+        press("Máy lọc không khí · 29 µg/m³")
+        until("added") { sees("PM2.5 Máy lọc không khí trên 50 µg/m³") }
     }
     private val withIf = dev.hearth.model.Step.If(
         listOf(dev.hearth.model.Condition.TimeBetween(17 * 60, 2 * 60), dev.hearth.model.Condition.DeviceIs("desk_lamp", false)),
@@ -320,7 +396,8 @@ class ScreensTest {
         until("it picked a side") { sees("Chờ 60 giây") && sees("Không đúng: từ 17:00 đến 02:00 và Đèn bàn đang tắt") }
         picture("scene_if_running")
     }
-    @Test fun automationEditorLarge() = shot("large_edit_automation", fontScale = 1.15f, graph = { g -> runBlocking { g.config.update { it.copy(tablet = it.tablet.copy(uiSize = dev.hearth.model.UiSize.LARGE)) } } }, tap = "Bật đèn cổng khi hoàng hôn") { open(Section.SCENES, 2) }
+    @Test fun scenesLarge() = shot("large_scenes", fontScale = 1.15f, graph = { g -> runBlocking { g.config.update { it.copy(tablet = it.tablet.copy(uiSize = dev.hearth.model.UiSize.LARGE)) } } }) { open(Section.SCENES, 0) }
+    @Test fun automationEditorLarge() = shot("large_edit_automation", fontScale = 1.15f, graph = { g -> runBlocking { g.config.update { it.copy(tablet = it.tablet.copy(uiSize = dev.hearth.model.UiSize.LARGE)) } } }, tap = "Bật đèn cổng khi hoàng hôn") { open(Section.SCENES, 1) }
 
     @Test fun aShortPressNeverShutsThePcDown() {
         val g = liveHome()
@@ -360,7 +437,7 @@ class ScreensTest {
 
     /** The last of many pages has its name in view, not just its dot. */
     @Test fun theLastPageShowsItsName() {
-        live.open(Section.TABLET, 6)
+        live.open(Section.TABLET, 3)
         liveHome()
         until("the row followed") {
             val last = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Tab)).fetchSemanticsNodes().last()

@@ -1,6 +1,7 @@
 package dev.hearth.domain
 
 import dev.hearth.model.AlertLevel
+import dev.hearth.model.measure
 import dev.hearth.model.Automation
 import dev.hearth.model.AutomationAction
 import dev.hearth.model.Battery
@@ -209,6 +210,7 @@ class AutomationEngine(
         net = network.state.value,
         deviceOn = { id -> home.devices.value[id]?.on },
         now = LocalDateTime.ofInstant(Instant.ofEpochMilli(now), zone).toLocalTime(),
+        measure = { id, m -> home.devices.value[id]?.takeIf { it.available }?.measure(m) },
     )
 
     private fun fireWhere(match: (Trigger) -> Boolean) {

@@ -4,16 +4,28 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +43,8 @@ import dev.hearth.app.ViStepLabeler
 import dev.hearth.model.Condition
 import dev.hearth.model.Device
 import dev.hearth.domain.ConditionWords
+import dev.hearth.model.Measure
+import dev.hearth.model.measure
 import dev.hearth.domain.DeviceWords
 import dev.hearth.model.ControlKind
 import dev.hearth.model.DeviceCommand
@@ -57,19 +71,19 @@ import dev.hearth.ui.theme.HearthShapeSmall
 import dev.hearth.ui.theme.HearthType
 import dev.hearth.ui.theme.color
 
-private const val AUTOMATIONS_PAGE = 2
+private const val AUTOMATIONS_PAGE = 1
 
 @Composable
 fun ScenesScreen() {
     val g = LocalGraph.current
     val shell = LocalShell.current
     val lang = LocalLang.current
-    val state = rememberSectionPager(Section.SCENES, 3)
+    val state = rememberSectionPager(Section.SCENES, 2)
     HearthPager(
-        listOf(tr("Các bước", "Steps"), tr("Lịch và giao diện", "Schedule and look"), tr("Tự động", "Automations")), state = state,
+        listOf(tr("Cảnh", "Scenes"), tr("Tự động hóa", "Automations")), state = state,
         prevLabel = tr("Trang trước", "Previous page"), nextLabel = tr("Trang sau", "Next page"),
         end = {
-            if (state.currentPage == AUTOMATIONS_PAGE) HButton(tr("Tự động mới", "New automation"), { shell.editAutomation(null) }, icon = "plus", compact = true)
+            if (state.currentPage == AUTOMATIONS_PAGE) HButton(tr("Tự động hóa mới", "New automation"), { shell.editAutomation(null) }, icon = "plus", compact = true)
         },
     ) { p ->
         if (p == AUTOMATIONS_PAGE) AutomationsPage()
@@ -83,8 +97,7 @@ fun ScenesScreen() {
                         Unreachable(tr("Chưa có cảnh nào", "No scenes yet"), tr("Một cảnh chạy nhiều việc theo thứ tự: bật PC, chỉnh đèn, mở ứng dụng.", "A scene runs several things in order: turn on the PC, set the lights, open apps."), tr("Tạo cảnh", "Create a scene"), { shell.newScene(g, lang) }, icon = "wand-sparkles", actionIcon = "plus", primary = true)
                     }
                 }
-                p == 0 -> SceneSteps(scene, Modifier.weight(1f).fillMaxHeight())
-                else -> SceneSettings(scene, Modifier.weight(1f).fillMaxHeight())
+                else -> SceneSteps(scene, Modifier.weight(1f).fillMaxHeight())
             }
         }
     }
@@ -92,9 +105,34 @@ fun ScenesScreen() {
 
 private fun ShellState.newScene(g: AppGraph, lang: Language) {
     val id = "scene_" + System.currentTimeMillis()
-    g.scope.launchUpdate(g) { it.copy(scenes = it.scenes + Scene(id, lang.t("Cảnh mới", "New scene"))) }
+    val scene = Scene(id, lang.t("Cảnh mới", "New scene"))
+    g.scope.launchUpdate(g) { it.copy(scenes = it.scenes + scene) }
     sceneId = id
-    pages[Section.SCENES] = 1
+    pages[Section.SCENES] = 0
+    // Its steps are on the page behind; first give it a name and a look.
+    editSceneLook(id)
+}
+
+/** Name, look and schedule of a scene, in a sheet over its steps. Changes save as they are made. */
+internal fun ShellState.editSceneLook(id: String) { sheet = SheetRequest(1080.dp) { close -> SceneLookSheet(id, close) } }
+
+@Composable
+private fun ColumnScope.SceneLookSheet(id: String, close: () -> Unit) {
+    val g = LocalGraph.current
+    val cfg by g.config.config.state()
+    // A new scene may not be saved yet when its sheet first draws; close only if it goes away after being seen.
+    var seen by remember(id) { mutableStateOf(false) }
+    val scene = cfg.scene(id)
+    if (scene == null) { if (seen) LaunchedEffect(Unit) { close() }; return }
+    if (!seen) SideEffect { seen = true }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(tr("Tên, giao diện và lịch", "Name, look and schedule"), style = HearthType.Title, modifier = Modifier.weight(1f))
+        SaveBadge()
+        Spacer(Modifier.width(10.dp))
+        HButton(tr("Xong", "Done"), close, compact = true, style = ButtonStyle.TONAL)
+    }
+    Spacer(Modifier.height(14.dp))
+    SceneSettings(scene, Modifier.fillMaxWidth().weight(1f, fill = false).height(620.dp))
 }
 
 /** Edits the newest copy of a scene, so quick taps never overwrite each other. */
@@ -115,7 +153,7 @@ private fun SceneList(selected: String?, m: Modifier) {
                 RowTile(
                     s.icon, s.name, Modifier.fillMaxWidth().height(68.dp), sub = if (running) tr("Đang chạy…", "Running…") else scheduleText(s.schedule, lang) ?: tr("${s.steps.size} bước", "${s.steps.size} steps"),
                     tint = s.tint.color(), selected = s.id == selected, on = running, onClick = { shell.sceneId = s.id },
-                    trailing = { IconButtonH("play", { if (!running) g.scenes.run(s) }, size = 40.dp, bare = true, tint = HearthColors.Muted, contentDescription = tr("Chạy ${s.name}", "Run ${s.name}")) },
+                    trailing = { IconButtonH("play", { if (!running) shell.runScene(g, s) }, size = 40.dp, bare = true, tint = HearthColors.Muted, contentDescription = tr("Chạy ${s.name}", "Run ${s.name}")) },
                 )
             }
         }
@@ -146,12 +184,12 @@ internal fun stepIcon(s: Step, cfg: HearthConfig) = when (s) {
 
 /** One step of a list: tap to change it, arrows to move it. An "if" says underneath what each of its sides does. */
 @Composable
-internal fun StepRow(i: Int, st: Step, last: Boolean, edit: () -> Unit, up: () -> Unit, down: () -> Unit, remove: () -> Unit) {
+internal fun StepRow(i: Int, st: Step, last: Boolean, edit: () -> Unit, up: () -> Unit, down: () -> Unit, remove: () -> Unit, modifier: Modifier = Modifier) {
     val g = LocalGraph.current
     val cfg by g.config.config.state()
     val labeler = remember { ViStepLabeler { g.config.config.value } }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).pressable(edit, shape = HearthShapeSmall).clip(HearthShapeSmall).background(HearthColors.Card2).border(1.dp, HearthColors.Border, HearthShapeSmall).padding(start = 14.dp, end = 2.dp),
+        modifier.fillMaxWidth().heightIn(min = 52.dp).pressable(edit, shape = HearthShapeSmall).clip(HearthShapeSmall).background(HearthColors.Card2).border(1.dp, HearthColors.Border, HearthShapeSmall).padding(start = 14.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("${i + 1}", style = HearthType.Small, modifier = Modifier.width(24.dp))
@@ -183,6 +221,9 @@ internal fun StepDraft(steps: List<Step>, set: (List<Step>) -> Unit, edit: (Int?
 /** Puts [st] at [at], or at the end when there is nothing there yet. */
 internal fun List<Step>.put(at: Int?, st: Step): List<Step> = if (at == null || at !in indices) this + st else mapIndexed { i, old -> if (i == at) st else old }
 
+/** More than this and a scene that can't work keeps the tablet busy for too long. */
+private const val MAX_RETRIES = 5
+
 @Composable
 private fun SceneSteps(scene: Scene, m: Modifier) {
     val g = LocalGraph.current
@@ -194,6 +235,17 @@ private fun SceneSteps(scene: Scene, m: Modifier) {
     fun steps(f: (MutableList<Step>) -> Unit) = g.editScene(scene.id) { it.copy(steps = it.steps.toMutableList().also(f)) }
     /** Moves the step that was tapped. A second tap that lands after it has moved does nothing. */
     fun move(i: Int, st: Step, to: Int) = steps { if (it.getOrNull(i) == st && to in it.indices) it.add(to, it.removeAt(i)) }
+    val list = rememberLazyListState()
+    val haptic = LocalHapticFeedback.current
+    val labeler = remember { ViStepLabeler { g.config.config.value } }
+    // While a step is dragged the list follows the finger here; the saved order changes once, when it is let go.
+    var order by remember(scene.id) { mutableStateOf(scene.steps) }
+    var dragged by remember(scene.id) { mutableStateOf<Int?>(null) }
+    var from by remember(scene.id) { mutableIntStateOf(-1) }
+    var dragY by remember(scene.id) { mutableFloatStateOf(0f) }
+    val shown = if (dragged != null) order else scene.steps
+    // The gesture below lives as long as the scene is shown, so it reads the steps as they are now, not as they were when it began.
+    val steps by rememberUpdatedState(scene.steps)
     fun edit(i: Int?) {
         shell.sheet = SheetRequest(720.dp) { close ->
             val old = i?.let { scene.steps.getOrNull(it) }
@@ -211,11 +263,18 @@ private fun SceneSteps(scene: Scene, m: Modifier) {
     HearthCard(m) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconBadge(scene.icon, scene.tint.color(), 48.dp)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
+            Spacer(Modifier.width(4.dp))
+            // Padded inside the pressable, whose rounded clip would otherwise shave the first letters.
+            Column(Modifier.weight(1f).pressable({ shell.editSceneLook(scene.id) }, shape = HearthShapeSmall).padding(horizontal = 10.dp, vertical = 4.dp)) {
                 Text(scene.name, style = HearthType.Big, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(tr("${scene.steps.size} bước, chạy từ trên xuống", "${scene.steps.size} steps, top to bottom"), style = HearthType.Small)
+                // The schedule is shown, and changed, where the scene is.
+                val when_ = scene.schedule?.takeIf { it.enabled }?.let { scheduleText(it, lang) }
+                Text(
+                    tr("${scene.steps.size} bước", "${scene.steps.size} steps") + " · " + (when_?.let { tr("tự chạy $it", "runs $it") } ?: tr("chỉ chạy khi bấm", "runs when tapped")),
+                    style = HearthType.Small, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
             }
+            IconButtonH("palette", { shell.editSceneLook(scene.id) }, bare = true, tint = HearthColors.Muted, contentDescription = tr("Tên, giao diện và lịch", "Name, look and schedule"))
             IconButtonH("copy", {
                 val id = "scene_" + System.currentTimeMillis()
                 ui.change(g, lang.t("Đã nhân đôi cảnh", "Scene duplicated"), undo = { c -> c.copy(scenes = c.scenes.filterNot { it.id == id }) }) { c -> c.copy(scenes = c.scenes + scene.copy(id = id, name = lang.t("${scene.name} (bản sao)", "${scene.name} (copy)"), schedule = scene.schedule?.copy(enabled = false))) }
@@ -231,9 +290,53 @@ private fun SceneSteps(scene: Scene, m: Modifier) {
         if (scene.steps.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             Unreachable(tr("Cảnh này chưa làm gì", "This scene does nothing yet"), tr("Thêm bước đầu tiên, ví dụ bật đèn bàn.", "Add the first step, such as turning on the desk lamp."), tr("Thêm bước", "Add a step"), { edit(null) }, icon = "list-checks", actionIcon = "plus")
         }
-        else LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            itemsIndexed(scene.steps) { i, st ->
-                StepRow(i, st, i == scene.steps.lastIndex, { edit(i) }, { move(i, st, i - 1) }, { move(i, st, i + 1) }, {
+        else LazyColumn(
+            Modifier.weight(1f).fillMaxWidth().pointerInput(scene.id) {
+                // Hold a step, then drag it to its new place. The arrows still do the same one place at a time.
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { at ->
+                        list.layoutInfo.visibleItemsInfo.firstOrNull { at.y.toInt() in it.offset until it.offset + it.size }?.let {
+                            order = steps; from = it.index; dragged = it.index; dragY = 0f
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        }
+                    },
+                    onDrag = { change, by ->
+                        val d = dragged ?: return@detectDragGesturesAfterLongPress
+                        change.consume()
+                        dragY += by.y
+                        val items = list.layoutInfo.visibleItemsInfo
+                        val cur = items.firstOrNull { it.index == d } ?: return@detectDragGesturesAfterLongPress
+                        val middle = (cur.offset + dragY + cur.size / 2f).toInt()
+                        val over = items.firstOrNull { it.index != d && middle in it.offset until it.offset + it.size } ?: return@detectDragGesturesAfterLongPress
+                        // It now sits where the one it passed was, so the finger's offset is counted from there.
+                        val lands = if (over.index > d) over.offset + over.size - cur.size else over.offset
+                        order = order.toMutableList().also { it.add(over.index, it.removeAt(d)) }
+                        dragY -= lands - cur.offset
+                        dragged = over.index
+                    },
+                    onDragEnd = {
+                        val to = dragged
+                        if (to != null && to != from && from >= 0) {
+                            val st = steps.getOrNull(from)
+                            val was = from
+                            if (st != null) ui.change(g, lang.t("Đã chuyển “${labeler.label(st)}” lên bước ${to + 1}", "Moved “${labeler.label(st)}” to step ${to + 1}"),
+                                undo = { c -> c.editScene(scene.id) { s -> if (s.steps.getOrNull(to) == st) s.copy(steps = s.steps.toMutableList().also { it.add(was, it.removeAt(to)) }) else s } },
+                            ) { c -> c.editScene(scene.id) { s -> if (s.steps.getOrNull(was) == st) s.copy(steps = s.steps.toMutableList().also { it.add(to, it.removeAt(was)) }) else s } }
+                        }
+                        dragged = null; dragY = 0f; from = -1
+                    },
+                    onDragCancel = { dragged = null; dragY = 0f; from = -1 },
+                )
+            },
+            // The list holds still while a step is carried, or it would take the finger's movement as a scroll.
+            state = list, userScrollEnabled = dragged == null, verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            itemsIndexed(shown) { i, st ->
+                val lifted = dragged == i
+                // Letting go of a held step isn't a tap on it: the release reaches the row before the list ends the drag.
+                StepRow(i, st, i == shown.lastIndex, { if (dragged == null) edit(i) }, { move(i, st, i - 1) }, { move(i, st, i + 1) }, modifier = Modifier.zIndex(if (lifted) 1f else 0f).graphicsLayer {
+                    if (lifted) { translationY = dragY; scaleX = 1.02f; scaleY = 1.02f; shadowElevation = 16f; alpha = 0.95f }
+                }, remove = {
                     // Nothing to remove when a second quick tap lands on a step that has already gone.
                     if (g.config.config.value.scene(scene.id)?.steps?.getOrNull(i) == st) ui.change(
                         g, lang.t("Đã bỏ một bước", "Step removed"),
@@ -243,12 +346,24 @@ private fun SceneSteps(scene: Scene, m: Modifier) {
             }
         }
         Spacer(Modifier.height(14.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            HButton(if (running) tr("Đang chạy…", "Running…") else tr("Chạy ngay", "Run now"), { g.scenes.run(scene) }, icon = "play", style = ButtonStyle.PRIMARY, enabled = !running && scene.steps.isNotEmpty())
+        // The settings go to a line of their own when large text leaves no room beside the buttons.
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            HButton(if (running) tr("Đang chạy…", "Running…") else tr("Chạy ngay", "Run now"), { shell.runScene(g, scene) }, icon = "play", style = ButtonStyle.PRIMARY, enabled = !running && scene.steps.isNotEmpty())
             HButton(tr("Thêm bước", "Add a step"), { edit(null) }, icon = "plus")
             Spacer(Modifier.weight(1f))
-            Text(tr("Lỗi thì chạy tiếp", "Keep going on errors"), style = HearthType.Small)
-            Toggle(scene.skipOnFail, { g.editScene(scene.id) { s -> s.copy(skipOnFail = it) } }, label = tr("Lỗi thì chạy tiếp", "Keep going on errors"))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Short, so both settings fit beside the buttons; the stepper says the rest to a screen reader.
+                Text(tr("Thử lại", "Retry"), style = HearthType.Small)
+                Stepper(
+                    if (scene.retries == 0) tr("Không", "Off") else tr("${scene.retries} lần", "${scene.retries}×"),
+                    { g.editScene(scene.id) { s -> s.copy(retries = (s.retries - 1).coerceAtLeast(0)) } },
+                    { g.editScene(scene.id) { s -> s.copy(retries = (s.retries + 1).coerceAtMost(MAX_RETRIES)) } },
+                    label = tr("Thử lại khi lỗi", "Retry on errors"),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(tr("Lỗi thì chạy tiếp", "Keep going on errors"), style = HearthType.Small)
+                Toggle(scene.skipOnFail, { g.editScene(scene.id) { s -> s.copy(skipOnFail = it) } }, label = tr("Lỗi thì chạy tiếp", "Keep going on errors"))
+            }
         }
     }
 }
@@ -353,7 +468,7 @@ internal fun ColumnScope.StepEditor(
                 PcAppPicker(tr("Mọi app trên PC", "Every app on the PC"), (step as? Step.OpenApp)?.let { PcApp(it.appId, it.name) }) { step = Step.OpenApp(it.id, it.name) }
             }
             StepKind.CLOSE -> {
-                Text(tr("Đóng như khi bấm nút X. App đang có việc chưa lưu sẽ hỏi trên PC, không bị tắt ngang.", "Closes it the way its X button does. An app with unsaved work asks on the PC first."), style = HearthType.Small)
+                Text(tr("Tắt hẳn app, như End task trong Task Manager, kể cả phần còn chạy dưới khay hệ thống. Việc chưa lưu trong app sẽ mất.", "Ends the app like Task Manager's End task, also what is left in the tray. Work it hasn't saved is lost."), style = HearthType.Small)
                 Spacer(Modifier.height(12.dp))
                 PcAppPicker(tr("Tìm app", "Find an app"), (step as? Step.CloseApp)?.let { PcApp(it.appId, it.name) }) { step = Step.CloseApp(it.id, it.name) }
             }
@@ -495,7 +610,7 @@ internal fun ThingPicker(label: String, selected: HomeThing?, keep: (HomeThing) 
     LaunchedEffect(up) {
         if (!up) return@LaunchedEffect
         problem = null
-        g.home.things().onSuccess { l -> things = l.filter(keep) }.onFailure { problem = it.message ?: lang.t("Không đọc được Home Assistant", "Couldn't read Home Assistant") }
+        g.home.things().onSuccess { l -> things = l.filter(keep) }.onFailure { problem = friendlyError(it, lang) }
     }
     val list = things
     if (list == null) {
@@ -518,7 +633,7 @@ internal fun PcAppPicker(label: String, selected: PcApp?, onPick: (PcApp) -> Uni
     LaunchedEffect(blocked == null) {
         if (blocked != null) return@LaunchedEffect
         problem = null
-        g.pc.apps().onSuccess { apps = it }.onFailure { problem = it.message ?: lang.t("Không đọc được danh sách app", "Couldn't read the app list") }
+        g.pc.apps().onSuccess { apps = it }.onFailure { problem = friendlyError(it, lang) }
     }
     fun same(a: PcApp) = selected != null && (a.id == selected.id || a.name.equals(selected.name, ignoreCase = true))
     val list = apps
@@ -706,12 +821,12 @@ private fun SceneSettings(scene: Scene, m: Modifier) {
             Spacer(Modifier.height(16.dp))
             if (sch.sun == null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 fun by(n: Int) = set { it.copy(minuteOfDay = (it.minuteOfDay + n).mod(1440), enabled = true) }
-                Stepper("%02d".format(sch.minuteOfDay / 60), { by(-60) }, { by(60) }, enabled = sch.enabled)
+                Stepper("%02d".format(sch.minuteOfDay / 60), { by(-60) }, { by(60) })
                 Text(":", style = HearthType.Big)
-                Stepper("%02d".format(sch.minuteOfDay % 60), { by(-5) }, { by(5) }, enabled = sch.enabled)
+                Stepper("%02d".format(sch.minuteOfDay % 60), { by(-5) }, { by(5) })
             } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("Sớm hoặc muộn hơn", "Earlier or later"), style = HearthType.Small, modifier = Modifier.weight(1f))
-                Stepper("${if (sch.sunOffsetMin > 0) "+" else ""}${sch.sunOffsetMin}′", { set { it.copy(sunOffsetMin = (it.sunOffsetMin - 15).coerceAtLeast(-180)) } }, { set { it.copy(sunOffsetMin = (it.sunOffsetMin + 15).coerceAtMost(180)) } }, enabled = sch.enabled)
+                Stepper("${if (sch.sunOffsetMin > 0) "+" else ""}${sch.sunOffsetMin}′", { set { it.copy(sunOffsetMin = (it.sunOffsetMin - 15).coerceAtLeast(-180), enabled = true) } }, { set { it.copy(sunOffsetMin = (it.sunOffsetMin + 15).coerceAtMost(180), enabled = true) } })
             }
             Spacer(Modifier.height(16.dp))
             DayPicker(sch.days, sch.enabled) { d -> set { it.copy(days = d) } }
@@ -734,12 +849,22 @@ private fun Condition.clashes(o: Condition) = when (this) {
     is Condition.DeviceIs -> o is Condition.DeviceIs && o.deviceId == deviceId
     is Condition.InternetUp -> o is Condition.InternetUp
     is Condition.AtHome -> o is Condition.AtHome
+    // Above and below the same reading can stand together, to make a range.
+    is Condition.ReadingIs -> o is Condition.ReadingIs && o.deviceId == deviceId && o.measure == measure && o.above == above
 }
+
+/** Where the number starts, and how far one tap moves it. */
+private fun Measure.start() = when (this) { Measure.TEMPERATURE -> 28.0; Measure.HUMIDITY -> 70.0; Measure.PM25 -> 50.0 }
+private fun Measure.step() = when (this) { Measure.TEMPERATURE -> 0.5; Measure.HUMIDITY -> 5.0; Measure.PM25 -> 5.0 }
 
 /** [more] adds choosing a device and other hours, which need room to unfold. */
 @Composable
 internal fun ConditionChips(cfg: HearthConfig, list: List<Condition>, more: Boolean = false, set: (List<Condition>) -> Unit) {
     val lang = LocalLang.current
+    val g = LocalGraph.current
+    val states by g.home.devices.state()
+    // Which measures some device reports, and which devices report each.
+    val measured = Measure.entries.associateWith { m -> cfg.devices.filter { states[it.id]?.measure(m) != null } }.filterValues { it.isNotEmpty() }
     var unfolded by remember { mutableStateOf<String?>(null) }
     val common = listOf(Condition.PcIs(true), Condition.PcIs(false), Condition.AtHome(true), Condition.InternetUp(true), Condition.TimeBetween(17 * 60, 2 * 60))
     fun add(c: Condition) = set(list.filterNot { it.clashes(c) } + c)
@@ -749,6 +874,7 @@ internal fun ConditionChips(cfg: HearthConfig, list: List<Condition>, more: Bool
         }
         if (more) {
             if (cfg.devices.any { isToggleable(it.type) }) Chip(tr("Thiết bị…", "A device…"), false, { unfolded = if (unfolded == "device") null else "device" }, icon = if (unfolded == "device") "chevron-up" else "chevron-down")
+            if (measured.isNotEmpty()) Chip(tr("Cảm biến…", "A sensor…"), false, { unfolded = if (unfolded == "reading") null else "reading" }, icon = if (unfolded == "reading") "chevron-up" else "chevron-down")
             Chip(tr("Giờ khác…", "Other hours…"), false, { unfolded = if (unfolded == "time") null else "time" }, icon = if (unfolded == "time") "chevron-up" else "chevron-down")
         }
     }
@@ -759,6 +885,27 @@ internal fun ConditionChips(cfg: HearthConfig, list: List<Condition>, more: Bool
             Pick(listOf(true, false), on, { if (it) lang.t("Đang bật", "Is on") else lang.t("Đang tắt", "Is off") }) { on = it }
             Spacer(Modifier.height(10.dp))
             Pick(cfg.devices.filter { isToggleable(it.type) }, null, { it.name }) { add(Condition.DeviceIs(it.id, on)); unfolded = null }
+        }
+        "reading" -> {
+            var m by remember { mutableStateOf(measured.keys.first()) }
+            var above by remember { mutableStateOf(true) }
+            var v by remember(m) { mutableDoubleStateOf(m.start()) }
+            Text(tr("Thêm điều kiện: số đo của một thiết bị trên hay dưới mức nào", "Add a condition: a device's reading above or below a level"), style = HearthType.Small, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
+            Pick(measured.keys.toList(), m, { ConditionWords.word(it, lang).replaceFirstChar { c -> c.uppercase() } }) { m = it }
+            Spacer(Modifier.height(10.dp))
+            // The chips take the whole row, so the level goes on its own.
+            Pick(listOf(true, false), above, { if (it) lang.t("Trên", "Above") else lang.t("Dưới", "Below") }) { above = it }
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(tr("Mức", "Level"), style = HearthType.Small)
+                Stepper(ConditionWords.amount(m, v, lang), { v = (v - m.step()).coerceAtLeast(0.0) }, { v += m.step() }, label = ConditionWords.word(m, lang))
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(tr("Thiết bị đo", "Which device"), style = HearthType.Small, modifier = Modifier.padding(bottom = 8.dp))
+            // Each shows what it reads now, so the level can be set against it.
+            Pick(measured[m].orEmpty(), null, { d -> d.name + " · " + (states[d.id]?.measure(m)?.let { ConditionWords.amount(m, it, lang) } ?: "–") }) {
+                add(Condition.ReadingIs(it.id, m, above, v)); unfolded = null
+            }
         }
         "time" -> {
             val now = list.firstNotNullOfOrNull { it as? Condition.TimeBetween }

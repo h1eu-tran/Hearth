@@ -41,9 +41,10 @@ object HearthColors {
     /** The bright rim along the top edge of a glass surface, where light catches it. */
     val Rim = Color(0x59FFFFFF)
     val Text = Color(0xFFF3F6FA)
-    val Muted = Color(0xFFADB9C8)
-    /** Hints and idle icons. Still 4.5:1 on a card, so it can carry text. */
-    val Faint = Color(0xFF93A1B3)
+    /** Secondary text. Bright enough for 4.5:1 on a selected tile inside a card, the darkest place it sits. */
+    val Muted = Color(0xFFC3CDD9)
+    /** Hints and idle icons. Still 4.5:1 on a tile inside a card, so it can carry text. */
+    val Faint = Color(0xFFA9B5C4)
     val Mint = Color(0xFF8EE6B5)
     val OnMint = Color(0xFF0B2618)
     val Sky = Color(0xFF93B8FF)
@@ -104,13 +105,13 @@ object HearthType {
     val Hero = style(38.0, 46, FontWeight.Light, spacing = -0.02)
     val Display = style(22.0, 30, FontWeight.SemiBold, spacing = -0.01)
     val Big = style(19.0, 26, FontWeight.Medium, spacing = -0.01)
-    val Title = style(14.5, 21, FontWeight.SemiBold)
-    val Label = style(13.0, 19, FontWeight.Medium)
-    val Body = style(13.0, 21, FontWeight.Normal)
+    val Title = style(15.5, 22, FontWeight.SemiBold)
+    val Label = style(14.0, 20, FontWeight.Medium)
+    val Body = style(14.0, 22, FontWeight.Normal)
     /** Label inside a dense tile: two short lines. */
-    val TileLabel = style(12.5, 18, FontWeight.Medium)
-    val Small = style(12.0, 18, FontWeight.Normal, HearthColors.Muted)
-    val Tiny = style(11.5, 17, FontWeight.Normal, HearthColors.Muted)
+    val TileLabel = style(13.5, 19, FontWeight.Medium)
+    val Small = style(13.0, 19, FontWeight.Normal, HearthColors.Muted)
+    val Tiny = style(12.5, 18, FontWeight.Normal, HearthColors.Muted)
     val Mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 18.sp, color = HearthColors.Text)
 }
 

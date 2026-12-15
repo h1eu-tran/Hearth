@@ -113,6 +113,8 @@ data class Scene(
     /** Checked when the schedule fires. Running the scene by hand ignores them. */
     val conditions: List<Condition> = emptyList(),
     val skipOnFail: Boolean = true,
+    /** How many more times a failed step is tried before it counts as failed. */
+    val retries: Int = 0,
 )
 
 @Serializable
@@ -247,6 +249,27 @@ sealed interface Condition {
     @Serializable @SerialName("device_is") data class DeviceIs(val deviceId: String, val on: Boolean) : Condition
     @Serializable @SerialName("internet_up") data class InternetUp(val up: Boolean = true) : Condition
     @Serializable @SerialName("at_home") data class AtHome(val home: Boolean = true) : Condition
+    /** A device's own measurement is above or below [value]: a room too warm, air too dusty. */
+    @Serializable @SerialName("reading") data class ReadingIs(val deviceId: String, val measure: Measure, val above: Boolean = true, val value: Double) : Condition
+}
+
+/** What a [Condition.ReadingIs] looks at. */
+@Serializable
+enum class Measure { TEMPERATURE, HUMIDITY, PM25 }
+
+/** The device a condition looks at, if it looks at one. */
+val Condition.deviceRef: String?
+    get() = when (this) {
+        is Condition.DeviceIs -> deviceId
+        is Condition.ReadingIs -> deviceId
+        else -> null
+    }
+
+/** This device's [m] right now, from its own fields or the other entities Home Assistant groups with it. Null when it doesn't measure that. */
+fun DeviceState.measure(m: Measure): Double? = when (m) {
+    Measure.TEMPERATURE -> currentTempC ?: reading(ReadingKind.TEMPERATURE)?.number
+    Measure.HUMIDITY -> humidity?.toDouble() ?: reading(ReadingKind.HUMIDITY)?.number
+    Measure.PM25 -> pm25?.toDouble() ?: reading(ReadingKind.PM25)?.number
 }
 
 // ---------- Automations ----------

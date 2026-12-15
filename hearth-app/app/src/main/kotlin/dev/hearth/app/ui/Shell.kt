@@ -14,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -114,13 +115,13 @@ class ShellState {
     var actionId by mutableStateOf<String?>(null)
 
     fun open(s: Section, page: Int? = null) { if (page != null) pages[s] = page; section = s }
-    fun openRoomEditor() = open(Section.TABLET, TABLET_ROOMS_PAGE)
+    /** Rooms and devices open in a sheet over whatever page asked. */
+    fun openRoomEditor() { sheet = SheetRequest(1180.dp) { close -> RoomEditorSheet(close) } }
 }
 
 const val TABLET_CONNECTIONS_PAGE = 1
-const val TABLET_ROOMS_PAGE = 2
-const val TABLET_CALENDAR_PAGE = 3
-const val TABLET_IDLE_PAGE = 6
+const val TABLET_SECURITY_PAGE = 2
+const val TABLET_IDLE_PAGE = 3
 
 val LocalShell = staticCompositionLocalOf<ShellState> { error("No shell") }
 
@@ -170,6 +171,9 @@ fun HearthRoot(g: AppGraph, systemReduceMotion: Boolean, onRestart: () -> Unit, 
                             },
                             label = "section",
                         ) { s ->
+                            // Panes rise in only as the section opens; pages swiped to and rows scrolled to later are just there.
+                            val appearUntil = remember { android.os.SystemClock.uptimeMillis() + APPEAR_WINDOW_MS }
+                            CompositionLocalProvider(LocalAppearUntil provides appearUntil) {
                             when (s) {
                                 Section.HOME -> HomeScreen()
                                 Section.PC -> PcScreen()
@@ -179,6 +183,7 @@ fun HearthRoot(g: AppGraph, systemReduceMotion: Boolean, onRestart: () -> Unit, 
                                 Section.NETWORK -> NetworkScreen()
                                 Section.ACTIONS -> ActionsScreen()
                                 Section.TABLET -> TabletScreen(onRestart, activity)
+                            }
                             }
                         }
                     }
@@ -194,7 +199,7 @@ fun HearthRoot(g: AppGraph, systemReduceMotion: Boolean, onRestart: () -> Unit, 
                     if (!shell.sheetDirty) shell.sheet = null
                     else shell.ask(lang.t("Bỏ các thay đổi?", "Discard your changes?"), lang.t("Bạn chưa lưu. Đóng lại thì phần vừa sửa sẽ mất.", "They aren't saved. Closing loses what you just edited."), lang.t("Bỏ thay đổi", "Discard"), hold = false) { shell.sheet = null }
                 }
-                Sheet(sheet != null, ::leaveSheet, maxWidth = lastSheet?.maxWidth ?: 620.dp) { lastSheet?.let { x -> x.content(this) { shell.sheet = null } } }
+                Sheet(sheet != null, ::leaveSheet, maxWidth = lastSheet?.maxWidth ?: 620.dp) { lastSheet?.let { x -> key(x) { x.content(this) { shell.sheet = null } } } }
                 // Keep the last request while the sheet slides away, so its text doesn't blank out.
                 val c = shell.confirm
                 var last by remember { mutableStateOf<ConfirmRequest?>(null) }
@@ -268,7 +273,7 @@ private fun RailItem(icon: String, label: String, on: Boolean, dot: Color?, onSp
             if (dot != null) Box(Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 4.dp)) { Dot(dot, 7.dp) }
         }
         Spacer(Modifier.height(4.dp))
-        Text(label, style = HearthType.Tiny.copy(fontSize = 11.sp, lineHeight = 15.sp, color = if (on) HearthColors.Text else HearthColors.Muted, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium), maxLines = 1)
+        Text(label, style = HearthType.Tiny.copy(fontSize = 12.sp, lineHeight = 16.sp, color = if (on) HearthColors.Text else HearthColors.Muted, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium), maxLines = 1)
     }
 }
 
@@ -310,7 +315,7 @@ private fun pageTitle(): Pair<String, String> {
                 else -> tr("$on thiết bị đang bật trong nhà", "$on devices on at home")
             }
         }
-        Section.SCENES -> tr("Cảnh và tự động", "Scenes and automations") to tr("Một chạm chạy nhiều việc theo thứ tự", "One tap runs many things in order")
+        Section.SCENES -> tr("Cảnh và tự động hóa", "Scenes and automations") to tr("Một chạm chạy nhiều việc theo thứ tự", "One tap runs many things in order")
         Section.NETWORK -> tr("Mạng và dịch vụ", "Network and services") to tr("Internet, Tailscale và các máy chủ nhà", "Internet, Tailscale and home servers")
         Section.ACTIONS -> tr("Nút bấm", "Buttons") to tr("Biến webhook hoặc API thành một nút bấm", "Turn any webhook or API into a button")
         Section.TABLET -> tr("Tablet", "Tablet") to tr("Cài đặt của máy này", "Settings for this tablet")
@@ -368,13 +373,14 @@ internal fun StatusChip(modifier: Modifier = Modifier) {
     val (text, tone) = when {
         g.demo -> tr("Dữ liệu mẫu", "Demo data") to Tone.INFO
         net.internet == Health.DOWN -> tr("Mất Internet", "Internet down") to Tone.BAD
-        home == Link.OFFLINE -> tr("Mất kết nối HA", "HA offline") to Tone.WARN
-        home == Link.NOT_SET_UP -> tr("Chưa thiết lập", "Not set up") to Tone.NEUTRAL
+        home == Link.OFFLINE -> tr("Mất kết nối Home Assistant", "Home Assistant offline") to Tone.WARN
+        home == Link.NOT_SET_UP -> tr("Chưa nối Home Assistant", "Home Assistant not connected") to Tone.NEUTRAL
         down > 0 -> tr("$down dịch vụ lỗi", "$down services down") to Tone.WARN
+        home == Link.CONNECTING || net.internet == Health.UNKNOWN -> tr("Đang kết nối…", "Connecting…") to Tone.NEUTRAL
         else -> tr("Mọi thứ ổn", "All good") to Tone.GOOD
     }
     Row(
-        modifier.height(HearthDims.Touch).pressable({ if (g.demo || home == Link.NOT_SET_UP) shell.open(Section.TABLET, TABLET_CONNECTIONS_PAGE) else shell.open(Section.NETWORK, 0) }, shape = CircleShape)
+        modifier.height(HearthDims.Touch).pressable({ if (g.demo || home == Link.NOT_SET_UP || home == Link.OFFLINE) shell.open(Section.TABLET, TABLET_CONNECTIONS_PAGE) else shell.open(Section.NETWORK, 0) }, shape = CircleShape)
             .glass(CircleShape, HearthColors.Card).padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -431,13 +437,34 @@ fun ShellState.pcPower(ui: Ui, g: AppGraph, lang: Language, action: PcPowerActio
     if (power != PcPower.ON) { ui.say(g.pc.state.value.blocked(lang) ?: "", Tone.WARN); return }
     if (action == PcPowerAction.SCREEN_OFF) { ui.run(lang.t("Đã tắt màn hình PC. Chạm chuột hoặc phím là sáng lại.", "PC screen off. Any key or mouse move wakes it.")) { g.pc.run(action) }; return }
     if (action == PcPowerAction.LOCK) { ui.run(lang.t("Đã khóa PC", "PC locked")) { g.pc.run(action) }; return }
-    if (confirmed) { ui.run { g.pc.run(action) }; return }
+    val sent = when (action) { PcPowerAction.SHUTDOWN -> lang.t("Đã gửi lệnh tắt PC", "Shutdown sent"); PcPowerAction.RESTART -> lang.t("Đã gửi lệnh khởi động lại", "Restart sent"); else -> lang.t("Đã cho PC ngủ", "PC put to sleep") }
+    if (confirmed) { ui.run(sent) { g.pc.run(action) }; return }
     val unsaved = lang.t("Việc chưa lưu trên PC sẽ mất.", "Unsaved work on the PC will be lost.")
     when (action) {
-        PcPowerAction.SHUTDOWN -> ask(lang.t("Tắt PC?", "Shut down the PC?"), unsaved, lang.t("Giữ để tắt máy", "Hold to shut down"), hold = true) { ui.run { g.pc.run(action) } }
-        PcPowerAction.RESTART -> ask(lang.t("Khởi động lại PC?", "Restart the PC?"), unsaved, lang.t("Giữ để khởi động lại", "Hold to restart"), hold = true) { ui.run { g.pc.run(action) } }
-        else -> ask(lang.t("Cho PC ngủ?", "Put the PC to sleep?"), lang.t("Việc đang mở được giữ nguyên. Bật lại bất cứ lúc nào từ đây.", "Open work is kept. Wake it any time from here."), lang.t("Cho ngủ", "Sleep"), hold = false, danger = false) { ui.run { g.pc.run(action) } }
+        PcPowerAction.SHUTDOWN -> ask(lang.t("Tắt PC?", "Shut down the PC?"), unsaved, lang.t("Giữ để tắt máy", "Hold to shut down"), hold = true) { ui.run(sent) { g.pc.run(action) } }
+        PcPowerAction.RESTART -> ask(lang.t("Khởi động lại PC?", "Restart the PC?"), unsaved, lang.t("Giữ để khởi động lại", "Hold to restart"), hold = true) { ui.run(sent) { g.pc.run(action) } }
+        else -> ask(lang.t("Cho PC ngủ?", "Put the PC to sleep?"), lang.t("Việc đang mở được giữ nguyên. Bật lại bất cứ lúc nào từ đây.", "Open work is kept. Wake it any time from here."), lang.t("Cho ngủ", "Sleep"), hold = false, danger = false) { ui.run(sent) { g.pc.run(action) } }
     }
+}
+
+/** Steps that can lose work on the PC, looked for inside If steps too. */
+private fun List<dev.hearth.model.Step>.losesPcWork(): Boolean = any { s ->
+    when (s) {
+        is dev.hearth.model.Step.PcPower -> s.action == PcPowerAction.SHUTDOWN || s.action == PcPowerAction.RESTART
+        is dev.hearth.model.Step.If -> s.then.losesPcWork() || s.otherwise.losesPcWork()
+        else -> false
+    }
+}
+
+/**
+ * The one way to run a scene from a tap, so a scene that shuts down or restarts the PC asks for the same hold
+ * as the PC's own power button. A scene already running is left alone.
+ */
+fun ShellState.runScene(g: AppGraph, s: dev.hearth.model.Scene) {
+    val lang = g.config.config.value.tablet.language
+    g.scenes.current.value?.let { if (it.sceneId == s.id && !it.finished) return }
+    if (s.steps.losesPcWork()) ask(lang.t("Chạy ${s.name}?", "Run ${s.name}?"), lang.t("Cảnh này tắt hoặc khởi động lại PC. Việc chưa lưu trên PC sẽ mất.", "This scene shuts down or restarts the PC. Unsaved work on the PC will be lost."), lang.t("Giữ để chạy", "Hold to run"), hold = true) { g.scenes.run(s) }
+    else g.scenes.run(s)
 }
 
 /** What stops an action from running right now, or null when it can run. */

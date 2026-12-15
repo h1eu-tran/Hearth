@@ -57,18 +57,17 @@ fun ActionsScreen() {
     val shell = LocalShell.current
     val cfg by g.config.config.state()
     val chunks = cfg.actions.chunked(PER_PAGE).ifEmpty { listOf(emptyList()) }
-    val editorPage = chunks.size
-    fun edit(id: String) { shell.actionId = id; shell.pages[Section.ACTIONS] = editorPage }
-    fun create(a: CustomAction) {
-        g.scope.launchUpdate(g) { it.copy(actions = it.actions + a) }
-        shell.actionId = a.id
-        // Adding a button can add a page in front of the editor.
-        shell.pages[Section.ACTIONS] = (cfg.actions.size + 1 + PER_PAGE - 1) / PER_PAGE
-    }
+    // Buttons are edited in a sheet over their grid, so the section is only ever the buttons themselves.
     HearthPager(
-        chunks.indices.map { if (it == 0) tr("Nút bấm", "Buttons") else tr("Nút bấm ${it + 1}", "Buttons ${it + 1}") } + tr("Sửa nút", "Editor"),
-        state = rememberSectionPager(Section.ACTIONS, chunks.size + 1), prevLabel = tr("Trang trước", "Previous page"), nextLabel = tr("Trang sau", "Next page"),
-    ) { p -> if (p < editorPage) ActionGrid(chunks[p], ::edit, ::create) else ActionEditor() }
+        chunks.indices.map { if (it == 0) tr("Nút bấm", "Buttons") else tr("Nút bấm ${it + 1}", "Buttons ${it + 1}") },
+        state = rememberSectionPager(Section.ACTIONS, chunks.size), prevLabel = tr("Trang trước", "Previous page"), nextLabel = tr("Trang sau", "Next page"),
+    ) { p -> ActionGrid(chunks[p], { id -> g.config.config.value.action(id)?.let { shell.editAction(it, isNew = false) } }, { shell.editAction(it, isNew = true) }) }
+}
+
+/** Opens a button in the editor sheet. A new one is only added when it is saved, so leaving never leaves a half-made button behind. */
+fun ShellState.editAction(a: CustomAction, isNew: Boolean) {
+    actionId = a.id
+    sheet = SheetRequest(1180.dp) { close -> ActionEditor(a, isNew, close) }
 }
 
 @Composable
@@ -117,7 +116,7 @@ private fun ActionTile(a: CustomAction, m: Modifier, onEdit: () -> Unit) {
         Spacer(Modifier.height(2.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(if (busy) tr("Đang gọi…", "Calling…") else blocked ?: a.host, style = HearthType.Tiny.copy(color = if (blocked != null) HearthColors.Amber else HearthColors.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            when (a.confirm) { Confirm.NONE -> null; Confirm.ASK -> tr("Hỏi trước", "Asks first"); Confirm.HOLD_1S -> tr("Hỏi trước", "Asks first") }?.let {
+            when (a.confirm) { Confirm.NONE -> null; Confirm.ASK -> tr("Hỏi trước", "Asks first"); Confirm.HOLD_1S -> tr("Giữ 1 giây", "Hold 1 s") }?.let {
                 HIcon("circle-alert", tint = HearthColors.Muted, size = 14.dp)
                 Spacer(Modifier.width(5.dp)); Text(it, style = HearthType.Tiny)
             }
@@ -129,22 +128,27 @@ private fun ActionTile(a: CustomAction, m: Modifier, onEdit: () -> Unit) {
 
 private val actionIcons = listOf("zap", "send", "upload", "download", "rotate-ccw", "refresh-cw", "workflow", "box", "shield", "shield-off", "house", "globe", "bell-ring", "server")
 
+/** The whole button in one sheet: how it looks, what it sends, a test, and Save. Nothing is kept until Save. */
 @Composable
-private fun ActionEditor() {
+private fun ColumnScope.ActionEditor(initial: CustomAction, isNew: Boolean, close: () -> Unit) {
     val g = LocalGraph.current
     val shell = LocalShell.current
+    val ui = LocalUi.current
     val lang = LocalLang.current
-    val cfg by g.config.config.state()
-    val a = cfg.action(shell.actionId.orEmpty()) ?: cfg.actions.lastOrNull()
-    if (a == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Unreachable(tr("Chưa có nút nào để sửa", "No button to edit yet"), tr("Tạo nút mới hoặc chọn một mẫu ở trang Nút bấm.", "Create a button or pick a template on the Buttons page."), tr("Về trang Nút bấm", "Go to Buttons"), { shell.pages[Section.ACTIONS] = 0 }, icon = "zap", actionIcon = "chevron-left")
-        }
-        return
+    var a by remember { mutableStateOf(initial) }
+    fun edit(f: (CustomAction) -> CustomAction) { a = f(a) }
+    val validUrl = Regex("^https?://[^/\\s]+").containsMatchIn(a.url)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(if (isNew) tr("Nút mới", "New button") else tr("Sửa ${initial.name}", "Edit ${initial.name}"), style = HearthType.Title, modifier = Modifier.weight(1f))
+        if (!isNew) HButton(tr("Xóa nút", "Delete"), {
+            close()
+            val at = g.config.config.value.actions.indexOfFirst { it.id == initial.id }
+            ui.change(g, lang.t("Đã xóa ${initial.name}", "${initial.name} deleted"), undo = { c -> c.copy(actions = c.actions.putBack(initial, at)) }) { c -> c.copy(actions = c.actions.filterNot { it.id == initial.id }) }
+        }, icon = "trash", style = ButtonStyle.DANGER, compact = true)
     }
-    fun edit(f: (CustomAction) -> CustomAction) { g.scope.launchUpdate(g) { c -> c.copy(actions = c.actions.map { if (it.id == a.id) f(it) else it }) } }
+    Spacer(Modifier.height(14.dp))
     val gap = Arrangement.spacedBy(HearthDims.Gap)
-    Row(Modifier.fillMaxSize(), horizontalArrangement = gap) {
+    Row(Modifier.fillMaxWidth().weight(1f, fill = false).height(540.dp), horizontalArrangement = gap) {
         HearthCard(Modifier.weight(1f).fillMaxHeight()) {
             CardHeader("palette", tr("Nút", "Button"))
             Spacer(Modifier.height(14.dp))
@@ -177,6 +181,28 @@ private fun ActionEditor() {
         }
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = gap) { TestCard(a); ResultCard(a, ::edit) }
     }
+    Spacer(Modifier.height(14.dp))
+    SaveBar(
+        dirty = a != initial, valid = validUrl && a.name.isNotBlank(),
+        saveLabel = if (isNew) lang.t("Thêm nút", "Add button") else lang.t("Lưu", "Save"), isNew = isNew,
+        problem = if (a.name.isBlank()) lang.t("Đặt tên cho nút", "Give the button a name") else lang.t("Điền địa chỉ, bắt đầu bằng https://", "Fill in the address, starting with https://"),
+        onCancel = close,
+        onSave = {
+            val saved = a
+            // Where it will sit, counted before the save lands, so the page always exists once it does.
+            val slot = g.config.config.value.actions.count { it.id != saved.id }
+            ui.save(g, if (isNew) lang.t("Đã thêm ${saved.name}", "${saved.name} added") else lang.t("Đã lưu ${saved.name}", "${saved.name} saved")) { c ->
+                when {
+                    isNew -> c.copy(actions = c.actions + saved)
+                    c.action(saved.id) == null -> null
+                    else -> c.copy(actions = c.actions.map { if (it.id == saved.id) saved else it })
+                }
+            }
+            // A new button lands on the last page: show it there.
+            if (isNew) shell.pages[Section.ACTIONS] = slot / PER_PAGE
+            close()
+        },
+    )
 }
 
 @Composable
@@ -233,13 +259,6 @@ private fun ResultCard(a: CustomAction, edit: ((CustomAction) -> CustomAction) -
         Field(tr("Báo khi xong", "When it works, say"), a.successMessage, { v -> edit { it.copy(successMessage = v) } }, key = a.id)
         Spacer(Modifier.height(12.dp))
         Field(tr("Báo khi lỗi", "When it fails, say"), a.failMessage, { v -> edit { it.copy(failMessage = v) } }, key = a.id)
-        Spacer(Modifier.height(14.dp))
-        HButton(tr("Xóa nút này", "Delete this button"), {
-            val at = g.config.config.value.actions.indexOfFirst { it.id == a.id }
-            shell.actionId = null
-            shell.pages[Section.ACTIONS] = 0
-            ui.change(g, lang.t("Đã xóa ${a.name}", "${a.name} deleted"), undo = { c -> c.copy(actions = c.actions.putBack(a, at)) }) { c -> c.copy(actions = c.actions.filterNot { it.id == a.id }) }
-        }, Modifier.fillMaxWidth(), icon = "trash", style = ButtonStyle.DANGER)
     }
 }
 

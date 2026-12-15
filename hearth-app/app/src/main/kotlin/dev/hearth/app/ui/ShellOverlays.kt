@@ -65,6 +65,7 @@ internal fun BoxScope.AlertsDrawer(open: Boolean, onClose: () -> Unit) {
     val g = LocalGraph.current
     val lang = LocalLang.current
     val ui = LocalUi.current
+    val shell = LocalShell.current
     val alerts by g.alerts.alerts.state()
     val activity by g.alerts.activity.state()
     var tab by remember { mutableStateOf(0) }
@@ -111,7 +112,9 @@ internal fun BoxScope.AlertsDrawer(open: Boolean, onClose: () -> Unit) {
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         HButton(tr("Đánh dấu đã đọc", "Mark all read"), { g.alerts.markAllRead() }, Modifier.weight(1f), enabled = unread > 0)
-                        HButton(tr("Xóa hết", "Clear all"), { g.alerts.clear(); ui.say(lang.t("Đã xóa cảnh báo", "Alerts cleared")) }, Modifier.weight(1f), style = ButtonStyle.GHOST)
+                        HButton(tr("Xóa hết", "Clear all"), {
+                            shell.ask(lang.t("Xóa hết cảnh báo?", "Clear all alerts?"), lang.t("Các cảnh báo sẽ mất hẳn, không lấy lại được.", "They're gone for good and can't be brought back."), lang.t("Xóa hết", "Clear all"), hold = false) { g.alerts.clear(); ui.say(lang.t("Đã xóa cảnh báo", "Alerts cleared")) }
+                        }, Modifier.weight(1f), style = ButtonStyle.GHOST)
                     }
                 }
             } else if (activity.isEmpty()) Text(tr("Chưa có hoạt động nào.", "No activity yet."), style = HearthType.Small)
@@ -151,7 +154,7 @@ private fun PaletteBody(onClose: () -> Unit) {
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val commands = buildList {
         val gScene = tr("Chạy cảnh", "Run scene")
-        cfg.scenes.forEach { s -> add(Command(s.icon, s.name, gScene) { g.scenes.run(s) }) }
+        cfg.scenes.forEach { s -> add(Command(s.icon, s.name, gScene) { shell.runScene(g, s) }) }
         if (!pc.isOn) add(Command("power", tr("Bật PC", "Turn PC on"), "PC") { shell.pcPower(ui, g, lang, PcPowerAction.ON) })
         else {
             add(Command("lock", tr("Khóa PC", "Lock PC"), "PC") { shell.pcPower(ui, g, lang, PcPowerAction.LOCK) })

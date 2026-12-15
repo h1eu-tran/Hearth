@@ -29,7 +29,7 @@ public sealed class FakeOsBridge : IOsBridge
     public void Launch(LaunchItem item) => Calls.Add($"launch {item.Id}");
     public readonly List<PcApp> Installed = [new("a1", "Notepad", "Microsoft.Notepad!App"), new("a2", "Zalo", "com.vng.zalo", @"C:\Zalo\Zalo.exe")];
     public readonly HashSet<string> Open = ["a2"];
-    /** Asks to save, so it stays. */
+    /** Can't be ended, so it stays. */
     public bool Stubborn { get; set; }
     public IReadOnlyList<PcApp> Apps() => Installed;
     public IReadOnlyList<PcApp> RunningApps() { lock (Open) return [.. Installed.Where(a => Open.Contains(a.Id))]; }

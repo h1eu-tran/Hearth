@@ -31,6 +31,8 @@ import dev.hearth.model.Language
 import dev.hearth.model.Link
 import dev.hearth.ui.components.*
 import dev.hearth.ui.icons.HIcon
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import dev.hearth.ui.theme.HearthColors
 import dev.hearth.ui.theme.HearthDims
 import dev.hearth.ui.theme.HearthShapeSmall
@@ -121,7 +123,7 @@ fun CalendarScreen() {
                     s.calendars.isEmpty() && s.updatedAtMs == null -> Middle { Text(tr("Đang tải lịch…", "Loading calendars…"), style = HearthType.Body.copy(color = HearthColors.Muted)) }
                     s.calendars.isEmpty() -> Middle { Unreachable(tr("Chưa có lịch nào", "No calendars yet"), tr("Trong Home Assistant, thêm tích hợp Google Calendar. Lịch sẽ tự hiện ở đây.", "Add the Google Calendar integration in Home Assistant. Calendars show up here by themselves."), null, {}, icon = "calendar") }
                     s.stale -> Middle { Unreachable(tr("Chưa đọc được hết lịch", "Some calendars can't be read"), tr("Có thể còn sự kiện chưa hiện ở đây.", "There may be events that aren't shown here."), tr("Thử lại", "Try again"), { ui.run { reloadCalendar(g, lang) } }, icon = "calendar") }
-                    else -> Middle { Unreachable(tr("7 ngày tới chưa có sự kiện nào", "Nothing in the next 7 days"), if (cfg.calendar.hidden.isNotEmpty()) tr("Có lịch đang tắt trong cài đặt.", "Some calendars are turned off in settings.") else null, null, {}, icon = "calendar") }
+                    else -> Middle { Unreachable(tr("7 ngày tới chưa có sự kiện nào", "Nothing in the next 7 days"), if (cfg.calendar.hidden.isNotEmpty()) tr("Có lịch đang ẩn, xem ở cột bên phải.", "Some calendars are hidden; see the list on the right.") else null, null, {}, icon = "calendar") }
                 }
             }
         }
@@ -131,16 +133,25 @@ fun CalendarScreen() {
             Divider()
             Spacer(Modifier.height(10.dp))
             val scroll = rememberScrollState()
+            // The legend is also where a calendar is shown or hidden: tap its name.
             Column(Modifier.weight(1f).fadeEnd(scroll).verticalScroll(scroll)) {
-                s.calendars.filter { it.id !in cfg.calendar.hidden }.forEach { c ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Dot(s.color(c.id), 10.dp)
+                s.calendars.forEach { c ->
+                    val shown = c.id !in cfg.calendar.hidden
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = HearthDims.Touch)
+                            .semantics(mergeDescendants = true) { stateDescription = if (shown) lang.t("Đang hiện", "Shown") else lang.t("Đang ẩn", "Hidden") }
+                            .pressable({ g.scope.launchUpdate(g) { x -> x.copy(calendar = x.calendar.copy(hidden = if (shown) (x.calendar.hidden + c.id).distinct() else x.calendar.hidden - c.id)) } }, shape = HearthShapeSmall)
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Dot(if (shown) s.color(c.id) else HearthColors.Border2, 10.dp)
                         Spacer(Modifier.width(12.dp))
-                        Text(c.name, style = HearthType.Small.copy(color = HearthColors.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(c.name, Modifier.weight(1f), style = HearthType.Small.copy(color = if (shown) HearthColors.Text else HearthColors.Faint), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        HIcon(if (shown) "eye" else "eye-off", tint = if (shown) HearthColors.Muted else HearthColors.Faint, size = 16.dp)
                     }
                 }
             }
-            if (s.calendars.isNotEmpty()) TextLink(tr("Chọn lịch hiện ra", "Choose calendars"), { shell.open(Section.TABLET, TABLET_CALENDAR_PAGE) })
+            if (s.calendars.isNotEmpty()) Text(tr("Chạm vào một lịch để ẩn hoặc hiện. Chỉ đọc từ Home Assistant, không sửa sự kiện.", "Tap a calendar to hide or show it. Read from Home Assistant; events can't be changed here."), style = HearthType.Tiny)
         }
     }
 }
@@ -269,42 +280,3 @@ internal fun RestEvents(events: List<CalendarEvent>, s: CalendarState, use24h: B
     }
 }
 
-/** Turns each calendar on or off. The colour is the one its events carry. */
-@Composable
-internal fun CalendarSettingsPage() {
-    val g = LocalGraph.current
-    val ui = LocalUi.current
-    val lang = LocalLang.current
-    val cfg by g.config.config.state()
-    val all by g.calendar.state.state()
-    val s = remember(all, cfg.calendar.hidden) { all.shown(cfg.calendar.hidden) }
-    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(HearthDims.Gap)) {
-        HearthCard(Modifier.weight(1.3f).fillMaxHeight()) {
-            CardHeader("calendar", tr("Lịch hiện trên tablet", "Calendars on this tablet")) { HButton(tr("Tải lại", "Reload"), { ui.run { reloadCalendar(g, lang) } }, icon = "refresh-cw", compact = true) }
-            Spacer(Modifier.height(8.dp))
-            if (s.calendars.isEmpty()) Middle { Unreachable(tr("Chưa có lịch nào", "No calendars yet"), tr("Kết nối Home Assistant và thêm tích hợp Google Calendar ở đó.", "Connect Home Assistant and add its Google Calendar integration."), null, {}, icon = "calendar") }
-            else LazyColumn(Modifier.weight(1f)) {
-                items(s.calendars.size) { i ->
-                    val c = s.calendars[i]
-                    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Dot(s.color(c.id), 12.dp)
-                        Spacer(Modifier.width(16.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(c.name, style = HearthType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(c.id, style = HearthType.Tiny, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        Toggle(c.id !in cfg.calendar.hidden, { on -> g.scope.launchUpdate(g) { x -> x.copy(calendar = x.calendar.copy(hidden = if (on) x.calendar.hidden - c.id else (x.calendar.hidden + c.id).distinct())) } }, label = c.name)
-                    }
-                }
-            }
-        }
-        HearthCard(Modifier.weight(1f)) {
-            CardHeader("info", tr("Cách hoạt động", "How it works"))
-            Spacer(Modifier.height(10.dp))
-            Text(tr("Hearth đọc lịch qua Home Assistant bằng mã truy cập ở trang Kết nối. Chỉ đọc, không sửa được sự kiện.", "Hearth reads calendars through Home Assistant with the token on the Connections page. It can't change events."), style = HearthType.Body)
-            Spacer(Modifier.height(12.dp))
-            Text(tr("Tự tải lại mỗi 5 phút và mỗi khi mở lại app. Giờ luôn theo Việt Nam.", "It reloads every 5 minutes and whenever the app opens again. Times are always Vietnam time."), style = HearthType.Body)
-            updatedText(s, lang)?.let { Spacer(Modifier.height(16.dp)); if (s.stale) StatusPill(it, Tone.WARN, icon = "wifi-off") else Text(it, style = HearthType.Small) }
-        }
-    }
-}

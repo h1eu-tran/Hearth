@@ -2,6 +2,8 @@ package dev.hearth.domain
 
 import dev.hearth.model.AlertLevel
 import dev.hearth.model.Condition
+import dev.hearth.model.Measure
+import dev.hearth.model.measure
 import dev.hearth.model.Health
 import dev.hearth.model.HearthConfig
 import dev.hearth.model.NetState
@@ -55,12 +57,17 @@ class OfflineQueue {
     fun drain(): List<Pair<String, Step>> { val all = _items.value; _items.value = emptyList(); return all }
 }
 
+/** The wait before a failed step is tried again. */
+private const val RETRY_GAP_MS = 2_000L
+
 /** Facts conditions are checked against. */
 data class ConditionContext(
     val pc: PcState,
     val net: NetState,
     val deviceOn: (String) -> Boolean?,
     val now: LocalTime,
+    /** A device's measurement, null when it has none or can't be reached right now. */
+    val measure: (String, Measure) -> Double? = { _, _ -> null },
 )
 
 object Conditions {
@@ -69,6 +76,8 @@ object Conditions {
         is Condition.DeviceIs -> ctx.deviceOn(c.deviceId) == c.on
         is Condition.InternetUp -> (ctx.net.internet == Health.UP) == c.up
         is Condition.AtHome -> ctx.net.atHome == c.home
+        // Not knowing the number is not the number being high or low.
+        is Condition.ReadingIs -> ctx.measure(c.deviceId, c.measure)?.let { if (c.above) it > c.value else it < c.value } ?: false
         is Condition.TimeBetween -> {
             val m = ctx.now.hour * 60 + ctx.now.minute
             if (c.fromMinute <= c.toMinute) m in c.fromMinute until c.toMinute
@@ -98,7 +107,7 @@ class SceneEngine(
     private var job: Job? = null
     private val waiting = ArrayDeque<() -> Unit>()
 
-    fun run(scene: Scene): String = start(scene.id, scene.name, scene.steps, scene.skipOnFail)
+    fun run(scene: Scene): String = start(scene.id, scene.name, scene.steps, scene.skipOnFail, scene.retries)
 
     fun runSteps(name: String, steps: List<Step>): String = start("adhoc", name, steps, skipOnFail = true)
 
@@ -136,7 +145,7 @@ class SceneEngine(
             if (scene != null && !inside && remaining.isNotEmpty() && remaining.all { it.idempotent }) {
                 alerts.log("Resumed ${run.sceneName}", "rotate-ccw")
                 store.clear(run.runId)
-                start(scene.id, scene.name, remaining, scene.skipOnFail)
+                start(scene.id, scene.name, remaining, scene.skipOnFail, scene.retries)
             } else {
                 store.save(run.copy(finished = true, cancelled = true))
                 store.clear(run.runId)
@@ -156,7 +165,7 @@ class SceneEngine(
         }
     }
 
-    private fun start(sceneId: String, name: String, steps: List<Step>, skipOnFail: Boolean): String {
+    private fun start(sceneId: String, name: String, steps: List<Step>, skipOnFail: Boolean, retries: Int = 0): String {
         job?.cancel()
         val runId = UUID.randomUUID().toString()
         val initial = SceneRunState(
@@ -187,17 +196,17 @@ class SceneEngine(
                         continue
                     }
                     mark(i, StepStatus.RUNNING)
-                    val outcome = try {
-                        withTimeout(step.timeoutSec * 1000L) { execute(step) }
-                    } catch (e: TimeoutCancellationException) {
-                        StepOutcome.Failed("Timed out after ${step.timeoutSec}s")
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        StepOutcome.Failed(e.message ?: e::class.simpleName.orEmpty())
+                    var outcome = attempt(step)
+                    var tried = 0
+                    // A device that didn't answer or a PC still waking up often works a moment later.
+                    while (outcome is StepOutcome.Failed && tried < retries) {
+                        tried++
+                        mark(i, StepStatus.RUNNING, "Retry $tried of $retries: ${outcome.reason}")
+                        delay(RETRY_GAP_MS)
+                        outcome = attempt(step)
                     }
                     when (outcome) {
-                        is StepOutcome.Done -> mark(i, StepStatus.DONE, outcome.detail)
+                        is StepOutcome.Done -> mark(i, StepStatus.DONE, outcome.detail ?: if (tried > 0) "Worked on retry $tried" else null)
                         is StepOutcome.Queued -> mark(i, StepStatus.SKIPPED, outcome.detail)
                         is StepOutcome.Failed -> {
                             mark(i, StepStatus.FAILED, outcome.reason)
@@ -227,12 +236,23 @@ class SceneEngine(
         net = network.state.value,
         deviceOn = { id -> home.devices.value[id]?.on },
         now = LocalDateTime.ofInstant(Instant.ofEpochMilli(clock.nowMs()), ZoneId.systemDefault()).toLocalTime(),
+        measure = { id, m -> home.devices.value[id]?.takeIf { it.available }?.measure(m) },
     )
 
     private fun mark(i: Int, status: StepStatus, detail: String? = null) {
         _current.update { s ->
             s?.copy(steps = s.steps.mapIndexed { idx, r -> if (idx == i) r.copy(status = status, detail = detail) else r })
         }
+    }
+
+    private suspend fun attempt(step: Step): StepOutcome = try {
+        withTimeout(step.timeoutSec * 1000L) { execute(step) }
+    } catch (e: TimeoutCancellationException) {
+        StepOutcome.Failed("Timed out after ${step.timeoutSec}s")
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        StepOutcome.Failed(e.message ?: e::class.simpleName.orEmpty())
     }
 
     private sealed interface StepOutcome {

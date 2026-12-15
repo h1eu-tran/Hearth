@@ -114,7 +114,7 @@ private fun SpeedCard(m: Modifier) {
         )
         Spacer(Modifier.weight(1f))
         if (running != null) { Meter(running.fraction); Spacer(Modifier.height(20.dp)) }
-        else HButton(if (last == null) tr("Đo tốc độ", "Test speed") else tr("Đo lại", "Test again"), { scope.launch { runCatching { g.network.speedTest().collect { test = it } }.onFailure { test = SpeedProgress.Failed(it.message ?: lang.t("Không đo được", "Couldn't test")) } } }, Modifier.fillMaxWidth(), icon = "gauge", compact = true)
+        else HButton(if (last == null) tr("Đo tốc độ", "Test speed") else tr("Đo lại", "Test again"), { scope.launch { runCatching { g.network.speedTest().collect { test = it } }.onFailure { test = SpeedProgress.Failed(friendlyError(it, lang)) } } }, Modifier.fillMaxWidth(), icon = "gauge", compact = true)
     }
 }
 
