@@ -170,6 +170,9 @@ fun HearthRoot(g: AppGraph, systemReduceMotion: Boolean, onRestart: () -> Unit, 
                             },
                             label = "section",
                         ) { s ->
+                            // Panes rise in only as the section opens; pages swiped to and rows scrolled to later are just there.
+                            val appearUntil = remember { android.os.SystemClock.uptimeMillis() + APPEAR_WINDOW_MS }
+                            CompositionLocalProvider(LocalAppearUntil provides appearUntil) {
                             when (s) {
                                 Section.HOME -> HomeScreen()
                                 Section.PC -> PcScreen()
@@ -179,6 +182,7 @@ fun HearthRoot(g: AppGraph, systemReduceMotion: Boolean, onRestart: () -> Unit, 
                                 Section.NETWORK -> NetworkScreen()
                                 Section.ACTIONS -> ActionsScreen()
                                 Section.TABLET -> TabletScreen(onRestart, activity)
+                            }
                             }
                         }
                     }

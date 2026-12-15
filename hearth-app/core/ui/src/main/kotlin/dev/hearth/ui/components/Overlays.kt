@@ -100,7 +100,8 @@ fun HearthPager(
     val reduce = LocalReduceMotion.current
     fun go(i: Int) { if (i in labels.indices) scope.launch { if (reduce) state.scrollToPage(i) else state.animateScrollToPage(i) } }
     Column(modifier) {
-        HorizontalPager(state, Modifier.fillMaxWidth().weight(1f), pageSpacing = HearthDims.Page) { i ->
+        // The pages either side are already built, so a swipe never shows an empty page while the next one composes.
+        HorizontalPager(state, Modifier.fillMaxWidth().weight(1f), pageSpacing = HearthDims.Page, beyondViewportPageCount = 1) { i ->
             Box(Modifier.fillMaxSize()) { page(i) }
         }
         Row(Modifier.fillMaxWidth().height(HearthDims.Footer), verticalAlignment = Alignment.CenterVertically) {

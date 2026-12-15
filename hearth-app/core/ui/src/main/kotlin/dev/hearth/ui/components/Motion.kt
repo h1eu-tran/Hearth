@@ -17,6 +17,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import android.os.SystemClock
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
@@ -54,12 +56,23 @@ object Liquid {
 }
 
 /**
+ * Until when (SystemClock.uptimeMillis) panes still play their arrival. A section sets it when it opens, so its first
+ * view assembles; anything that comes into view after that, a page swiped to or a row scrolled to, is simply there.
+ */
+val LocalAppearUntil = staticCompositionLocalOf { Long.MAX_VALUE }
+
+/** How long after a section opens its panes still arrive, in ms. */
+const val APPEAR_WINDOW_MS = 600L
+
+/**
  * A pane of glass arriving: it rises a little, sharpens from a slight shrink, and a band of light runs across it once.
  * Panes start in a wave from the top-left of the screen, so a page assembles instead of popping in.
  * [order] adds a fixed delay step for things that should come in a set order regardless of where they sit.
  */
 fun Modifier.appear(order: Int = -1, sheen: Boolean = true, shape: Shape? = null): Modifier = composed {
     if (LocalReduceMotion.current) return@composed this
+    val until = LocalAppearUntil.current
+    if (!remember { SystemClock.uptimeMillis() < until }) return@composed this
     val p = remember { Animatable(0f) }
     val light = remember { Animatable(if (sheen) 0f else 1f) }
     var placed by remember { mutableStateOf<Rect?>(null) }
@@ -68,7 +81,7 @@ fun Modifier.appear(order: Int = -1, sheen: Boolean = true, shape: Shape? = null
         val r = placed ?: return@LaunchedEffect
         val wave = if (order >= 0) order * 55L else {
             val span = (window.width + window.height).coerceAtLeast(1)
-            ((r.left + r.top) / span * 260f).toLong().coerceIn(0L, 260L)
+            ((r.left + r.top) / span * 160f).toLong().coerceIn(0L, 160L)
         }
         delay(wave)
         launch { p.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 260f)) }
