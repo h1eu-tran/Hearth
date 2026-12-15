@@ -20,6 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -173,14 +174,16 @@ class SceneEngine(
                 var i = -1
                 while (++i < todo.size) {
                     val (step, depth) = todo[i]
+                    // Another run may have taken over while this one was between two steps.
+                    ensureActive()
                     if (stopped) { mark(i, StepStatus.SKIPPED); continue }
                     if (step is Step.If) {
                         val held = Conditions.all(step.conditions, context())
                         val picked = if (held) step.then else step.otherwise
                         todo.addAll(i + 1, picked.map { it to depth + 1 })
                         val added = picked.map { StepRun(labeler.label(it), StepStatus.PENDING, depth = depth + 1) }
-                        _current.update { s -> s?.copy(steps = s.steps.take(i) + s.steps[i].copy(label = labeler.answer(step, held), status = if (picked.isEmpty()) StepStatus.SKIPPED else StepStatus.DONE) + added + s.steps.drop(i + 1)) }
-                        _current.value?.let { store.save(it) }
+                        _current.update { s -> if (s == null || s.runId != runId || i !in s.steps.indices) s else s.copy(steps = s.steps.take(i) + s.steps[i].copy(label = labeler.answer(step, held), status = if (picked.isEmpty()) StepStatus.SKIPPED else StepStatus.DONE) + added + s.steps.drop(i + 1)) }
+                        _current.value?.takeIf { it.runId == runId }?.let { store.save(it) }
                         continue
                     }
                     mark(i, StepStatus.RUNNING)
