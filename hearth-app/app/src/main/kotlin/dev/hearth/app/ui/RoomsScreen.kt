@@ -88,7 +88,11 @@ fun RoomsScreen() {
     }
     HearthPager(
         labels, state = state, prevLabel = tr("Phòng trước", "Previous room"), nextLabel = tr("Phòng sau", "Next room"),
-        end = { if (pages.size <= 6) HButton(tr("Sửa phòng", "Edit rooms"), { shell.openRoomEditor() }, icon = "pencil", compact = true, style = ButtonStyle.GHOST) },
+        // Always reachable: with many room pages the footer is tight, so it shrinks to its pencil.
+        end = {
+            if (pages.size <= 6) HButton(tr("Sửa phòng", "Edit rooms"), { shell.openRoomEditor() }, icon = "pencil", compact = true, style = ButtonStyle.GHOST)
+            else IconButtonH("pencil", { shell.openRoomEditor() }, bare = true, tint = HearthColors.Muted, contentDescription = tr("Sửa phòng", "Edit rooms"))
+        },
     ) { p -> pages.getOrNull(p)?.let { (r, list) -> RoomPage(r, list) } }
 }
 
@@ -119,7 +123,7 @@ private fun RoomPage(room: Room, list: List<Device>) {
                 Text(tr("Cảnh dùng phòng này", "Scenes using this room"), style = HearthType.Small)
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    scenes.take(3).forEach { s -> HButton(s.name, { g.scenes.run(s) }, Modifier.weight(1f, fill = false), icon = s.icon) }
+                    scenes.take(3).forEach { s -> HButton(s.name, { shell.runScene(g, s) }, Modifier.weight(1f, fill = false), icon = s.icon) }
                 }
             }
         }

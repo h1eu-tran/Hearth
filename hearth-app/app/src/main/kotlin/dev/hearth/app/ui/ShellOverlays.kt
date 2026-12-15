@@ -151,7 +151,7 @@ private fun PaletteBody(onClose: () -> Unit) {
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val commands = buildList {
         val gScene = tr("Chạy cảnh", "Run scene")
-        cfg.scenes.forEach { s -> add(Command(s.icon, s.name, gScene) { g.scenes.run(s) }) }
+        cfg.scenes.forEach { s -> add(Command(s.icon, s.name, gScene) { shell.runScene(g, s) }) }
         if (!pc.isOn) add(Command("power", tr("Bật PC", "Turn PC on"), "PC") { shell.pcPower(ui, g, lang, PcPowerAction.ON) })
         else {
             add(Command("lock", tr("Khóa PC", "Lock PC"), "PC") { shell.pcPower(ui, g, lang, PcPowerAction.LOCK) })

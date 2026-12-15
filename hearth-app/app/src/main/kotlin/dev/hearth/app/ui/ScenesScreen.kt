@@ -115,7 +115,7 @@ private fun SceneList(selected: String?, m: Modifier) {
                 RowTile(
                     s.icon, s.name, Modifier.fillMaxWidth().height(68.dp), sub = if (running) tr("Đang chạy…", "Running…") else scheduleText(s.schedule, lang) ?: tr("${s.steps.size} bước", "${s.steps.size} steps"),
                     tint = s.tint.color(), selected = s.id == selected, on = running, onClick = { shell.sceneId = s.id },
-                    trailing = { IconButtonH("play", { if (!running) g.scenes.run(s) }, size = 40.dp, bare = true, tint = HearthColors.Muted, contentDescription = tr("Chạy ${s.name}", "Run ${s.name}")) },
+                    trailing = { IconButtonH("play", { if (!running) shell.runScene(g, s) }, size = 40.dp, bare = true, tint = HearthColors.Muted, contentDescription = tr("Chạy ${s.name}", "Run ${s.name}")) },
                 )
             }
         }
@@ -244,7 +244,7 @@ private fun SceneSteps(scene: Scene, m: Modifier) {
         }
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            HButton(if (running) tr("Đang chạy…", "Running…") else tr("Chạy ngay", "Run now"), { g.scenes.run(scene) }, icon = "play", style = ButtonStyle.PRIMARY, enabled = !running && scene.steps.isNotEmpty())
+            HButton(if (running) tr("Đang chạy…", "Running…") else tr("Chạy ngay", "Run now"), { shell.runScene(g, scene) }, icon = "play", style = ButtonStyle.PRIMARY, enabled = !running && scene.steps.isNotEmpty())
             HButton(tr("Thêm bước", "Add a step"), { edit(null) }, icon = "plus")
             Spacer(Modifier.weight(1f))
             Text(tr("Lỗi thì chạy tiếp", "Keep going on errors"), style = HearthType.Small)
@@ -495,7 +495,7 @@ internal fun ThingPicker(label: String, selected: HomeThing?, keep: (HomeThing) 
     LaunchedEffect(up) {
         if (!up) return@LaunchedEffect
         problem = null
-        g.home.things().onSuccess { l -> things = l.filter(keep) }.onFailure { problem = it.message ?: lang.t("Không đọc được Home Assistant", "Couldn't read Home Assistant") }
+        g.home.things().onSuccess { l -> things = l.filter(keep) }.onFailure { problem = friendlyError(it, lang) }
     }
     val list = things
     if (list == null) {
@@ -518,7 +518,7 @@ internal fun PcAppPicker(label: String, selected: PcApp?, onPick: (PcApp) -> Uni
     LaunchedEffect(blocked == null) {
         if (blocked != null) return@LaunchedEffect
         problem = null
-        g.pc.apps().onSuccess { apps = it }.onFailure { problem = it.message ?: lang.t("Không đọc được danh sách app", "Couldn't read the app list") }
+        g.pc.apps().onSuccess { apps = it }.onFailure { problem = friendlyError(it, lang) }
     }
     fun same(a: PcApp) = selected != null && (a.id == selected.id || a.name.equals(selected.name, ignoreCase = true))
     val list = apps

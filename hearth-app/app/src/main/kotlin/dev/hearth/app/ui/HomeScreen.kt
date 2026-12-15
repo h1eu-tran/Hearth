@@ -161,7 +161,7 @@ private fun SceneStrip() {
         }
         cfg.scenes.take(6).forEach { s ->
             val running = run?.sceneId == s.id && run?.finished == false
-            ScenePill(s.icon, s.name, s.tint.color(), running, Modifier.weight(1f)) { if (!running) g.scenes.run(s) }
+            ScenePill(s.icon, s.name, s.tint.color(), running, Modifier.weight(1f)) { if (!running) shell.runScene(g, s) }
         }
     }
 }
@@ -418,12 +418,13 @@ fun PcOnButton(pc: PcState, modifier: Modifier = Modifier) {
 fun SceneTile(s: Scene, modifier: Modifier = Modifier) {
     val g = LocalGraph.current
     val lang = LocalLang.current
+    val shell = LocalShell.current
     val run by g.scenes.current.state()
     val running = run?.sceneId == s.id && run?.finished == false
     RowTile(
         s.icon, s.name, modifier, tint = s.tint.color(), on = running,
         sub = if (running) tr("Đang chạy…", "Running…") else scheduleText(s.schedule, lang)?.substringBefore(',') ?: tr("${s.steps.size} bước", "${s.steps.size} steps"),
-    ) { if (!running) g.scenes.run(s) }
+    ) { if (!running) shell.runScene(g, s) }
 }
 
 @Composable

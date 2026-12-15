@@ -372,13 +372,14 @@ internal fun StatusChip(modifier: Modifier = Modifier) {
     val (text, tone) = when {
         g.demo -> tr("Dữ liệu mẫu", "Demo data") to Tone.INFO
         net.internet == Health.DOWN -> tr("Mất Internet", "Internet down") to Tone.BAD
-        home == Link.OFFLINE -> tr("Mất kết nối HA", "HA offline") to Tone.WARN
-        home == Link.NOT_SET_UP -> tr("Chưa thiết lập", "Not set up") to Tone.NEUTRAL
+        home == Link.OFFLINE -> tr("Mất kết nối Home Assistant", "Home Assistant offline") to Tone.WARN
+        home == Link.NOT_SET_UP -> tr("Chưa nối Home Assistant", "Home Assistant not connected") to Tone.NEUTRAL
         down > 0 -> tr("$down dịch vụ lỗi", "$down services down") to Tone.WARN
+        home == Link.CONNECTING || net.internet == Health.UNKNOWN -> tr("Đang kết nối…", "Connecting…") to Tone.NEUTRAL
         else -> tr("Mọi thứ ổn", "All good") to Tone.GOOD
     }
     Row(
-        modifier.height(HearthDims.Touch).pressable({ if (g.demo || home == Link.NOT_SET_UP) shell.open(Section.TABLET, TABLET_CONNECTIONS_PAGE) else shell.open(Section.NETWORK, 0) }, shape = CircleShape)
+        modifier.height(HearthDims.Touch).pressable({ if (g.demo || home == Link.NOT_SET_UP || home == Link.OFFLINE) shell.open(Section.TABLET, TABLET_CONNECTIONS_PAGE) else shell.open(Section.NETWORK, 0) }, shape = CircleShape)
             .glass(CircleShape, HearthColors.Card).padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -435,13 +436,34 @@ fun ShellState.pcPower(ui: Ui, g: AppGraph, lang: Language, action: PcPowerActio
     if (power != PcPower.ON) { ui.say(g.pc.state.value.blocked(lang) ?: "", Tone.WARN); return }
     if (action == PcPowerAction.SCREEN_OFF) { ui.run(lang.t("Đã tắt màn hình PC. Chạm chuột hoặc phím là sáng lại.", "PC screen off. Any key or mouse move wakes it.")) { g.pc.run(action) }; return }
     if (action == PcPowerAction.LOCK) { ui.run(lang.t("Đã khóa PC", "PC locked")) { g.pc.run(action) }; return }
-    if (confirmed) { ui.run { g.pc.run(action) }; return }
+    val sent = when (action) { PcPowerAction.SHUTDOWN -> lang.t("Đã gửi lệnh tắt PC", "Shutdown sent"); PcPowerAction.RESTART -> lang.t("Đã gửi lệnh khởi động lại", "Restart sent"); else -> lang.t("Đã cho PC ngủ", "PC put to sleep") }
+    if (confirmed) { ui.run(sent) { g.pc.run(action) }; return }
     val unsaved = lang.t("Việc chưa lưu trên PC sẽ mất.", "Unsaved work on the PC will be lost.")
     when (action) {
-        PcPowerAction.SHUTDOWN -> ask(lang.t("Tắt PC?", "Shut down the PC?"), unsaved, lang.t("Giữ để tắt máy", "Hold to shut down"), hold = true) { ui.run { g.pc.run(action) } }
-        PcPowerAction.RESTART -> ask(lang.t("Khởi động lại PC?", "Restart the PC?"), unsaved, lang.t("Giữ để khởi động lại", "Hold to restart"), hold = true) { ui.run { g.pc.run(action) } }
-        else -> ask(lang.t("Cho PC ngủ?", "Put the PC to sleep?"), lang.t("Việc đang mở được giữ nguyên. Bật lại bất cứ lúc nào từ đây.", "Open work is kept. Wake it any time from here."), lang.t("Cho ngủ", "Sleep"), hold = false, danger = false) { ui.run { g.pc.run(action) } }
+        PcPowerAction.SHUTDOWN -> ask(lang.t("Tắt PC?", "Shut down the PC?"), unsaved, lang.t("Giữ để tắt máy", "Hold to shut down"), hold = true) { ui.run(sent) { g.pc.run(action) } }
+        PcPowerAction.RESTART -> ask(lang.t("Khởi động lại PC?", "Restart the PC?"), unsaved, lang.t("Giữ để khởi động lại", "Hold to restart"), hold = true) { ui.run(sent) { g.pc.run(action) } }
+        else -> ask(lang.t("Cho PC ngủ?", "Put the PC to sleep?"), lang.t("Việc đang mở được giữ nguyên. Bật lại bất cứ lúc nào từ đây.", "Open work is kept. Wake it any time from here."), lang.t("Cho ngủ", "Sleep"), hold = false, danger = false) { ui.run(sent) { g.pc.run(action) } }
     }
+}
+
+/** Steps that can lose work on the PC, looked for inside If steps too. */
+private fun List<dev.hearth.model.Step>.losesPcWork(): Boolean = any { s ->
+    when (s) {
+        is dev.hearth.model.Step.PcPower -> s.action == PcPowerAction.SHUTDOWN || s.action == PcPowerAction.RESTART
+        is dev.hearth.model.Step.If -> s.then.losesPcWork() || s.otherwise.losesPcWork()
+        else -> false
+    }
+}
+
+/**
+ * The one way to run a scene from a tap, so a scene that shuts down or restarts the PC asks for the same hold
+ * as the PC's own power button. A scene already running is left alone.
+ */
+fun ShellState.runScene(g: AppGraph, s: dev.hearth.model.Scene) {
+    val lang = g.config.config.value.tablet.language
+    g.scenes.current.value?.let { if (it.sceneId == s.id && !it.finished) return }
+    if (s.steps.losesPcWork()) ask(lang.t("Chạy ${s.name}?", "Run ${s.name}?"), lang.t("Cảnh này tắt hoặc khởi động lại PC. Việc chưa lưu trên PC sẽ mất.", "This scene shuts down or restarts the PC. Unsaved work on the PC will be lost."), lang.t("Giữ để chạy", "Hold to run"), hold = true) { g.scenes.run(s) }
+    else g.scenes.run(s)
 }
 
 /** What stops an action from running right now, or null when it can run. */
