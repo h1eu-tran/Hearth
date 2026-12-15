@@ -103,7 +103,7 @@ internal fun AutomationsPage() {
     val cfg by g.config.config.state()
     if (cfg.automations.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Unreachable(tr("Chưa có tự động nào", "No automations yet"), tr("Chọn một sự kiện và một việc để làm, ví dụ bật đèn cổng khi hoàng hôn.", "Pick an event and something to do, such as turning on the porch light at sunset."), tr("Tạo tự động", "Create one"), { shell.editAutomation(null) }, icon = "workflow", actionIcon = "plus")
+            Unreachable(tr("Chưa có tự động hóa nào", "No automations yet"), tr("Chọn một sự kiện và một việc để làm, ví dụ bật đèn cổng khi hoàng hôn.", "Pick an event and something to do, such as turning on the porch light at sunset."), tr("Tạo tự động hóa", "Create one"), { shell.editAutomation(null) }, icon = "workflow", actionIcon = "plus")
         }
         return
     }
@@ -318,7 +318,7 @@ private fun ColumnScope.AutomationEditor(initial: Automation, isNew: Boolean, cl
     val dirty = a != initial || (isNew && (whenPicked || doPicked))
     fun steps(l: List<Step>) { own = l; a = a.copy(action = AutomationAction.RunSteps(l)) }
     editing?.let { i ->
-        StepEditor(own.getOrNull(i), { editing = null }, inForm = true, keep = dirty, place = a.name.ifBlank { if (isNew) lang.t("Tự động mới", "New automation") else initial.name }) { st -> steps(own.put(i, st)) }
+        StepEditor(own.getOrNull(i), { editing = null }, inForm = true, keep = dirty, place = a.name.ifBlank { if (isNew) lang.t("Tự động hóa mới", "New automation") else initial.name }) { st -> steps(own.put(i, st)) }
         return
     }
     val whenText = if (whenPicked && ready(t)) triggerText(t, lang, cfg) else ""
@@ -330,7 +330,7 @@ private fun ColumnScope.AutomationEditor(initial: Automation, isNew: Boolean, cl
     // Named after both pages, so two sunset rules don't get the same name.
     val autoName = listOf(whenText, doText).filter { it.isNotEmpty() }.joinToString(": ")
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(if (isNew) tr("Tự động mới", "New automation") else tr("Sửa tự động", "Edit automation"), style = HearthType.Title, modifier = Modifier.weight(1f))
+        Text(if (isNew) tr("Tự động hóa mới", "New automation") else tr("Sửa tự động hóa", "Edit automation"), style = HearthType.Title, modifier = Modifier.weight(1f))
         if (!isNew) HButton(tr("Xóa", "Delete"), { close(); val old = g.config.config.value.automations; val at = old.indexOfFirst { it.id == a.id }; ui.change(g, lang.t("Đã xóa ${initial.name}", "${initial.name} deleted"), undo = { c -> old.getOrNull(at)?.let { c.copy(automations = c.automations.putBack(it, at)) } ?: c }) { c -> c.copy(automations = c.automations.filterNot { it.id == a.id }) } }, icon = "trash", style = ButtonStyle.DANGER, compact = true)
     }
     Spacer(Modifier.height(14.dp))
@@ -413,7 +413,7 @@ private fun ColumnScope.AutomationEditor(initial: Automation, isNew: Boolean, cl
             act is AutomationAction.RunScene && cfg.scene(act.sceneId) == null -> tr("Cảnh này đã bị xóa, chọn việc khác ở trang Làm gì", "That scene was deleted, pick something else on the second page")
             else -> null
         }
-        SaveBar(dirty, problem == null, if (isNew) tr("Tạo tự động", "Create automation") else tr("Lưu", "Save"), {
+        SaveBar(dirty, problem == null, if (isNew) tr("Tạo tự động hóa", "Create automation") else tr("Lưu", "Save"), {
             // What was left empty is named after the trigger.
             val done = a.copy(name = a.name.trim().ifEmpty { autoName }, action = if (act is AutomationAction.Alert && act.title.isBlank()) act.copy(title = whenText) else act)
             ui.save(g, lang.t("Đã lưu “${done.name}”", "“${done.name}” saved")) { c -> c.copy(automations = if (c.automations.any { it.id == a.id }) c.automations.map { if (it.id == a.id) done else it } else c.automations + done) }

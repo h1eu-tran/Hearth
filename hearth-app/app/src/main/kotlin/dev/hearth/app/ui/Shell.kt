@@ -314,7 +314,7 @@ private fun pageTitle(): Pair<String, String> {
                 else -> tr("$on thiết bị đang bật trong nhà", "$on devices on at home")
             }
         }
-        Section.SCENES -> tr("Cảnh và tự động", "Scenes and automations") to tr("Một chạm chạy nhiều việc theo thứ tự", "One tap runs many things in order")
+        Section.SCENES -> tr("Cảnh và tự động hóa", "Scenes and automations") to tr("Một chạm chạy nhiều việc theo thứ tự", "One tap runs many things in order")
         Section.NETWORK -> tr("Mạng và dịch vụ", "Network and services") to tr("Internet, Tailscale và các máy chủ nhà", "Internet, Tailscale and home servers")
         Section.ACTIONS -> tr("Nút bấm", "Buttons") to tr("Biến webhook hoặc API thành một nút bấm", "Turn any webhook or API into a button")
         Section.TABLET -> tr("Tablet", "Tablet") to tr("Cài đặt của máy này", "Settings for this tablet")

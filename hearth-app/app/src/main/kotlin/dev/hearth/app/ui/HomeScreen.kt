@@ -210,7 +210,7 @@ private fun Ambient(m: Modifier) {
             Text(tr("Sắp tới", "Coming up"), style = HearthType.Small)
             Spacer(Modifier.height(6.dp))
             next.forEach { u ->
-                Row(Modifier.fillMaxWidth().heightIn(min = HearthDims.Touch).pressable({ shell.open(Section.SCENES, 1) }, shape = dev.hearth.ui.theme.HearthShapeSmall), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().heightIn(min = HearthDims.Touch).pressable({ shell.open(Section.SCENES, 0) }, shape = dev.hearth.ui.theme.HearthShapeSmall), verticalAlignment = Alignment.CenterVertically) {
                     HIcon(u.icon, tint = u.tint?.color() ?: HearthColors.Muted, size = 18.dp)
                     Spacer(Modifier.width(12.dp))
                     Text(u.name, Modifier.weight(1f), style = HearthType.Label, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -716,10 +716,10 @@ private fun UpcomingWidget(m: Modifier) {
     val cfg by g.config.config.state()
     rememberNow(60_000)
     HearthCard(m, padding = small) {
-        CardHeader("calendar", tr("Sắp tới", "Coming up")) { TextLink(tr("Lịch", "Schedules"), { shell.open(Section.SCENES, 1) }) }
+        CardHeader("calendar", tr("Sắp tới", "Coming up")) { TextLink(tr("Lịch chạy", "Schedules"), { shell.open(Section.SCENES, 0) }) }
         Spacer(Modifier.height(6.dp))
         val all = upcoming(cfg)
-        if (all.isEmpty()) WidgetEmpty(tr("Chưa có gì hẹn giờ. Đặt lịch cho một cảnh để nó tự chạy.", "Nothing scheduled. Give a scene a time and it runs by itself."), tr("Đặt lịch", "Set a schedule")) { shell.open(Section.SCENES, 1) }
+        if (all.isEmpty()) WidgetEmpty(tr("Chưa có gì hẹn giờ. Đặt lịch cho một cảnh để nó tự chạy.", "Nothing scheduled. Give a scene a time and it runs by itself."), tr("Đặt lịch", "Set a schedule")) { shell.open(Section.SCENES, 0) }
         else BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             var left = maxHeight
             Column {

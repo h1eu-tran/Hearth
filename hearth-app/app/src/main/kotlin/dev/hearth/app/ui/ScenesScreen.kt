@@ -57,19 +57,19 @@ import dev.hearth.ui.theme.HearthShapeSmall
 import dev.hearth.ui.theme.HearthType
 import dev.hearth.ui.theme.color
 
-private const val AUTOMATIONS_PAGE = 2
+private const val AUTOMATIONS_PAGE = 1
 
 @Composable
 fun ScenesScreen() {
     val g = LocalGraph.current
     val shell = LocalShell.current
     val lang = LocalLang.current
-    val state = rememberSectionPager(Section.SCENES, 3)
+    val state = rememberSectionPager(Section.SCENES, 2)
     HearthPager(
-        listOf(tr("Các bước", "Steps"), tr("Lịch và giao diện", "Schedule and look"), tr("Tự động", "Automations")), state = state,
+        listOf(tr("Cảnh", "Scenes"), tr("Tự động hóa", "Automations")), state = state,
         prevLabel = tr("Trang trước", "Previous page"), nextLabel = tr("Trang sau", "Next page"),
         end = {
-            if (state.currentPage == AUTOMATIONS_PAGE) HButton(tr("Tự động mới", "New automation"), { shell.editAutomation(null) }, icon = "plus", compact = true)
+            if (state.currentPage == AUTOMATIONS_PAGE) HButton(tr("Tự động hóa mới", "New automation"), { shell.editAutomation(null) }, icon = "plus", compact = true)
         },
     ) { p ->
         if (p == AUTOMATIONS_PAGE) AutomationsPage()
@@ -83,8 +83,7 @@ fun ScenesScreen() {
                         Unreachable(tr("Chưa có cảnh nào", "No scenes yet"), tr("Một cảnh chạy nhiều việc theo thứ tự: bật PC, chỉnh đèn, mở ứng dụng.", "A scene runs several things in order: turn on the PC, set the lights, open apps."), tr("Tạo cảnh", "Create a scene"), { shell.newScene(g, lang) }, icon = "wand-sparkles", actionIcon = "plus", primary = true)
                     }
                 }
-                p == 0 -> SceneSteps(scene, Modifier.weight(1f).fillMaxHeight())
-                else -> SceneSettings(scene, Modifier.weight(1f).fillMaxHeight())
+                else -> SceneSteps(scene, Modifier.weight(1f).fillMaxHeight())
             }
         }
     }
@@ -92,9 +91,30 @@ fun ScenesScreen() {
 
 private fun ShellState.newScene(g: AppGraph, lang: Language) {
     val id = "scene_" + System.currentTimeMillis()
-    g.scope.launchUpdate(g) { it.copy(scenes = it.scenes + Scene(id, lang.t("Cảnh mới", "New scene"))) }
+    val scene = Scene(id, lang.t("Cảnh mới", "New scene"))
+    g.scope.launchUpdate(g) { it.copy(scenes = it.scenes + scene) }
     sceneId = id
-    pages[Section.SCENES] = 1
+    pages[Section.SCENES] = 0
+    // Its steps are on the page behind; first give it a name and a look.
+    editSceneLook(id)
+}
+
+/** Name, look and schedule of a scene, in a sheet over its steps. Changes save as they are made. */
+internal fun ShellState.editSceneLook(id: String) { sheet = SheetRequest(1080.dp) { close -> SceneLookSheet(id, close) } }
+
+@Composable
+private fun ColumnScope.SceneLookSheet(id: String, close: () -> Unit) {
+    val g = LocalGraph.current
+    val cfg by g.config.config.state()
+    val scene = cfg.scene(id) ?: run { close(); return }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(tr("Tên, giao diện và lịch", "Name, look and schedule"), style = HearthType.Title, modifier = Modifier.weight(1f))
+        SaveBadge()
+        Spacer(Modifier.width(10.dp))
+        HButton(tr("Xong", "Done"), close, compact = true, style = ButtonStyle.TONAL)
+    }
+    Spacer(Modifier.height(14.dp))
+    SceneSettings(scene, Modifier.fillMaxWidth().weight(1f, fill = false).height(620.dp))
 }
 
 /** Edits the newest copy of a scene, so quick taps never overwrite each other. */
@@ -212,10 +232,16 @@ private fun SceneSteps(scene: Scene, m: Modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconBadge(scene.icon, scene.tint.color(), 48.dp)
             Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).pressable({ shell.editSceneLook(scene.id) }, shape = HearthShapeSmall)) {
                 Text(scene.name, style = HearthType.Big, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(tr("${scene.steps.size} bước, chạy từ trên xuống", "${scene.steps.size} steps, top to bottom"), style = HearthType.Small)
+                // The schedule is shown, and changed, where the scene is.
+                val when_ = scene.schedule?.takeIf { it.enabled }?.let { scheduleText(it, lang) }
+                Text(
+                    tr("${scene.steps.size} bước", "${scene.steps.size} steps") + " · " + (when_?.let { tr("tự chạy $it", "runs $it") } ?: tr("chỉ chạy khi bấm", "runs when tapped")),
+                    style = HearthType.Small, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
             }
+            IconButtonH("palette", { shell.editSceneLook(scene.id) }, bare = true, tint = HearthColors.Muted, contentDescription = tr("Tên, giao diện và lịch", "Name, look and schedule"))
             IconButtonH("copy", {
                 val id = "scene_" + System.currentTimeMillis()
                 ui.change(g, lang.t("Đã nhân đôi cảnh", "Scene duplicated"), undo = { c -> c.copy(scenes = c.scenes.filterNot { it.id == id }) }) { c -> c.copy(scenes = c.scenes + scene.copy(id = id, name = lang.t("${scene.name} (bản sao)", "${scene.name} (copy)"), schedule = scene.schedule?.copy(enabled = false))) }
@@ -706,12 +732,12 @@ private fun SceneSettings(scene: Scene, m: Modifier) {
             Spacer(Modifier.height(16.dp))
             if (sch.sun == null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 fun by(n: Int) = set { it.copy(minuteOfDay = (it.minuteOfDay + n).mod(1440), enabled = true) }
-                Stepper("%02d".format(sch.minuteOfDay / 60), { by(-60) }, { by(60) }, enabled = sch.enabled)
+                Stepper("%02d".format(sch.minuteOfDay / 60), { by(-60) }, { by(60) })
                 Text(":", style = HearthType.Big)
-                Stepper("%02d".format(sch.minuteOfDay % 60), { by(-5) }, { by(5) }, enabled = sch.enabled)
+                Stepper("%02d".format(sch.minuteOfDay % 60), { by(-5) }, { by(5) })
             } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("Sớm hoặc muộn hơn", "Earlier or later"), style = HearthType.Small, modifier = Modifier.weight(1f))
-                Stepper("${if (sch.sunOffsetMin > 0) "+" else ""}${sch.sunOffsetMin}′", { set { it.copy(sunOffsetMin = (it.sunOffsetMin - 15).coerceAtLeast(-180)) } }, { set { it.copy(sunOffsetMin = (it.sunOffsetMin + 15).coerceAtMost(180)) } }, enabled = sch.enabled)
+                Stepper("${if (sch.sunOffsetMin > 0) "+" else ""}${sch.sunOffsetMin}′", { set { it.copy(sunOffsetMin = (it.sunOffsetMin - 15).coerceAtLeast(-180), enabled = true) } }, { set { it.copy(sunOffsetMin = (it.sunOffsetMin + 15).coerceAtMost(180), enabled = true) } })
             }
             Spacer(Modifier.height(16.dp))
             DayPicker(sch.days, sch.enabled) { d -> set { it.copy(days = d) } }

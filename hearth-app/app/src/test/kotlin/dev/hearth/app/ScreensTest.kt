@@ -4,6 +4,7 @@ import org.junit.Assert.assertNotNull
 import dev.hearth.app.ui.putBack
 import dev.hearth.app.ui.editAction
 import dev.hearth.app.ui.openPcSetup
+import dev.hearth.app.ui.editSceneLook
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasClickAction
@@ -105,8 +106,8 @@ class ScreensTest {
     @Test fun rooms2() = page("rooms_2", Section.ROOMS, 1)
     @Test fun rooms3() = page("rooms_3", Section.ROOMS, 2)
     @Test fun scenes() = page("scenes_1", Section.SCENES)
-    @Test fun scenesLook() = page("scenes_2", Section.SCENES, 1)
-    @Test fun automations() = page("scenes_3", Section.SCENES, 2)
+    @Test fun scenesLook() = shot("scenes_2") { g -> open(Section.SCENES, 0); editSceneLook(g.config.config.value.scenes.first().id) }
+    @Test fun automations() = page("scenes_3", Section.SCENES, 1)
     @Test fun network() = page("network_1", Section.NETWORK)
     @Test fun networkDevices() = page("network_2", Section.NETWORK, 1)
     @Test fun actions() = page("actions_1", Section.ACTIONS)
@@ -142,7 +143,7 @@ class ScreensTest {
     @Test fun homeBigText() = shot("big_home", fontScale = 1.15f) { open(Section.HOME, 0) }
     @Test fun pcBigText() = shot("big_pc", fontScale = 1.15f) { open(Section.PC, 0) }
     @Test fun roomsBigText() = shot("big_rooms", fontScale = 1.15f) { open(Section.ROOMS, 0) }
-    @Test fun scenesBigText() = shot("big_scenes", fontScale = 1.15f) { open(Section.SCENES, 1) }
+    @Test fun scenesBigText() = shot("big_scenes", fontScale = 1.15f) { g -> open(Section.SCENES, 0); editSceneLook(g.config.config.value.scenes.first().id) }
 
     @Test fun customize() = shot("edit_home", tap = "Tùy chỉnh") { open(Section.HOME, 0) }
     @Test fun stepEditor() = shot("edit_step", tap = "Đèn bàn: sáng 100%") { open(Section.SCENES, 0) }
@@ -152,19 +153,19 @@ class ScreensTest {
     @Test fun customLinkStep() = step("edit_step_link", dev.hearth.model.Step.OpenLink("https://www.youtube.com/"), "Mở link youtube.com")
     @Test fun customKeysStep() = step("edit_step_keys", dev.hearth.model.Step.PcKeys("Ctrl+Shift+S"), "Nhấn Ctrl+Shift+S trên PC")
     @Test fun customHaStep() = step("edit_step_ha", dev.hearth.model.Step.HaRun("notify.iphone", "iPhone", "Nhà đã tắt hết đèn"), "Nhắn iPhone: Nhà đã tắt hết đèn")
-    private fun rule(name: String, t: dev.hearth.model.Trigger, tap: String? = "Thử") = shot(name, graph = { g -> runBlocking { g.config.update { c -> c.copy(automations = listOf(dev.hearth.model.Automation("x", "Thử", trigger = t, action = dev.hearth.model.AutomationAction.Alert("Xong")))) } } }, tap = tap) { open(Section.SCENES, 2) }
+    private fun rule(name: String, t: dev.hearth.model.Trigger, tap: String? = "Thử") = shot(name, graph = { g -> runBlocking { g.config.update { c -> c.copy(automations = listOf(dev.hearth.model.Automation("x", "Thử", trigger = t, action = dev.hearth.model.AutomationAction.Alert("Xong")))) } } }, tap = tap) { open(Section.SCENES, 1) }
     @Test fun personTrigger() = rule("edit_trigger_person", dev.hearth.model.Trigger.HaState("person.hieu", "Hiếu", value = "home"))
     @Test fun readingTrigger() = rule("edit_trigger_reading", dev.hearth.model.Trigger.HaState("sensor.bedroom_pm25", "PM2.5 phòng ngủ", dev.hearth.model.StateOp.ABOVE, "35"))
     @Test fun appTrigger() = rule("edit_trigger_app", dev.hearth.model.Trigger.PcAppChanged("app_spotify", "Spotify"))
     @Test fun batteryTrigger() = rule("edit_trigger_battery", dev.hearth.model.Trigger.TabletBattery())
-    @Test fun newAutomation() = shot("edit_trigger_new", tap = "Tự động mới") { open(Section.SCENES, 2) }
+    @Test fun newAutomation() = shot("edit_trigger_new", tap = "Tự động hóa mới") { open(Section.SCENES, 1) }
     @Test fun webAddresses() {
         fun ok(s: String) = dev.hearth.app.ui.webAddress(s)
         assertEquals("https://youtube.com", ok(" youtube.com "))
         assertEquals("http://nas.lan:80/a?b=1", ok("http://nas.lan:80/a?b=1"))
         listOf("", "xin chào", "file:///C:/a.exe", "C:\\a.exe", "ms-settings:", "javascript:alert(1)", "youtube").forEach { assertNull(it, ok(it)) }
     }
-    @Test fun automationEditor() = shot("edit_automation", tap = "Bật đèn cổng khi hoàng hôn") { open(Section.SCENES, 2) }
+    @Test fun automationEditor() = shot("edit_automation", tap = "Bật đèn cổng khi hoàng hôn") { open(Section.SCENES, 1) }
 
     @Test fun deviceSettings() = shot("edit_device") { g -> openRoomEditor(); sheet = dev.hearth.app.ui.SheetRequest(640.dp) { close -> dev.hearth.app.ui.DeviceSettings(g.config.config.value.devices.first { it.type == DeviceType.FAN }.id, close) } }
     @Test fun deviceSettingsUnsaved() = shot("edit_device_unsaved", tap = "6") { g -> openRoomEditor(); sheet = dev.hearth.app.ui.SheetRequest(640.dp) { close -> dev.hearth.app.ui.DeviceSettings(g.config.config.value.devices.first { it.type == DeviceType.FAN }.id, close) } }
@@ -254,9 +255,9 @@ class ScreensTest {
     /** When on the first page, then its own steps with an "if" on the second. */
     @Test fun anAutomationIsMadeInTwoPages() {
         val g = liveHome()
-        live.open(Section.SCENES, 2)
-        until("page open") { sees("Tự động mới") }
-        press("Tự động mới")
+        live.open(Section.SCENES, 1)
+        until("page open") { sees("Tự động hóa mới") }
+        press("Tự động hóa mới")
         until("first page") { sees("1. Khi nào") }
         press("Hoàng hôn")
         until("its details") { sees("Đúng lúc hoàng hôn") }
@@ -288,7 +289,7 @@ class ScreensTest {
         press(if (sees("Thêm vào Thì")) "Thêm vào Thì" else if (sees("Thêm vào Không thì")) "Thêm vào Không thì" else "Thêm bước này")
         until("its own steps") { sees("Tên (để trống thì lấy theo trang Khi nào)") }
         picture("auto_6_steps")
-        press("Tạo tự động")
+        press("Tạo tự động hóa")
         until("saved") { g.config.config.value.automations.any { it.name == "Hoàng hôn: Nếu PC đang bật và Đèn bàn đang bật" } }
         val made = g.config.config.value.automations.single { it.name == "Hoàng hôn: Nếu PC đang bật và Đèn bàn đang bật" }
         val iff = (made.action as dev.hearth.model.AutomationAction.RunSteps).steps.single() as dev.hearth.model.Step.If
@@ -299,7 +300,7 @@ class ScreensTest {
         picture("auto_7_list")
         // Opening it again changes nothing by itself, and its steps survive a look at a scene.
         press("Hoàng hôn")
-        until("open again") { sees("Sửa tự động") }
+        until("open again") { sees("Sửa tự động hóa") }
         assertTrue(!live.sheetDirty)
         press("2. Làm gì")
         press("Đổi")
@@ -321,7 +322,7 @@ class ScreensTest {
         until("it picked a side") { sees("Chờ 60 giây") && sees("Không đúng: từ 17:00 đến 02:00 và Đèn bàn đang tắt") }
         picture("scene_if_running")
     }
-    @Test fun automationEditorLarge() = shot("large_edit_automation", fontScale = 1.15f, graph = { g -> runBlocking { g.config.update { it.copy(tablet = it.tablet.copy(uiSize = dev.hearth.model.UiSize.LARGE)) } } }, tap = "Bật đèn cổng khi hoàng hôn") { open(Section.SCENES, 2) }
+    @Test fun automationEditorLarge() = shot("large_edit_automation", fontScale = 1.15f, graph = { g -> runBlocking { g.config.update { it.copy(tablet = it.tablet.copy(uiSize = dev.hearth.model.UiSize.LARGE)) } } }, tap = "Bật đèn cổng khi hoàng hôn") { open(Section.SCENES, 1) }
 
     @Test fun aShortPressNeverShutsThePcDown() {
         val g = liveHome()
