@@ -124,11 +124,22 @@ private fun DisplayPage() {
             var day by remember(b.day) { mutableStateOf(b.day.toFloat()) }
             var eve by remember(b.evening) { mutableStateOf(b.evening.toFloat()) }
             var night by remember(b.night) { mutableStateOf(b.night.toFloat()) }
-            HSlider(day, { day = it }, label = tr("Ban ngày, từ ${minuteLabel(b.dayStartMinute)}", "Day, from ${minuteLabel(b.dayStartMinute)}"), icon = "sun", color = HearthColors.Amber, range = 5f..100f, onDone = { v -> bright { it.copy(day = v.toInt()) } }, enabled = b.enabled)
+            // Each part of the day has its level and, beside it, when it starts.
+            @Composable fun Part(name: String, start: Int, onStart: (Int) -> Unit, slider: @Composable (Modifier) -> Unit) = Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                slider(Modifier.weight(1f))
+                Stepper(minuteLabel(start), { onStart(start - BRIGHTNESS_STEP_MIN) }, { onStart(start + BRIGHTNESS_STEP_MIN) }, enabled = b.enabled, label = tr("giờ bắt đầu $name", "start of $name"))
+            }
+            Part(tr("ban ngày", "day"), b.dayStartMinute, { m -> bright { it.copy(dayStartMinute = m.coerceIn(0, it.eveningStartMinute - BRIGHTNESS_STEP_MIN)) } }) { mod ->
+                HSlider(day, { day = it }, label = tr("Ban ngày", "Day"), icon = "sun", color = HearthColors.Amber, range = 5f..100f, onDone = { v -> bright { it.copy(day = v.toInt()) } }, enabled = b.enabled, modifier = mod)
+            }
             Spacer(Modifier.height(10.dp))
-            HSlider(eve, { eve = it }, label = tr("Buổi tối, từ ${minuteLabel(b.eveningStartMinute)}", "Evening, from ${minuteLabel(b.eveningStartMinute)}"), icon = "sunset", color = HearthColors.Amber, range = 5f..100f, onDone = { v -> bright { it.copy(evening = v.toInt()) } }, enabled = b.enabled)
+            Part(tr("buổi tối", "evening"), b.eveningStartMinute, { m -> bright { it.copy(eveningStartMinute = m.coerceIn(it.dayStartMinute + BRIGHTNESS_STEP_MIN, it.nightStartMinute - BRIGHTNESS_STEP_MIN)) } }) { mod ->
+                HSlider(eve, { eve = it }, label = tr("Buổi tối", "Evening"), icon = "sunset", color = HearthColors.Amber, range = 5f..100f, onDone = { v -> bright { it.copy(evening = v.toInt()) } }, enabled = b.enabled, modifier = mod)
+            }
             Spacer(Modifier.height(10.dp))
-            HSlider(night, { night = it }, label = tr("Ban đêm, từ ${minuteLabel(b.nightStartMinute)}", "Night, from ${minuteLabel(b.nightStartMinute)}"), icon = "moon", color = HearthColors.Sky, range = 1f..100f, onDone = { v -> bright { it.copy(night = v.toInt()) } }, enabled = b.enabled)
+            Part(tr("ban đêm", "night"), b.nightStartMinute, { m -> bright { it.copy(nightStartMinute = m.coerceIn(it.eveningStartMinute + BRIGHTNESS_STEP_MIN, 24 * 60 - BRIGHTNESS_STEP_MIN)) } }) { mod ->
+                HSlider(night, { night = it }, label = tr("Ban đêm", "Night"), icon = "moon", color = HearthColors.Sky, range = 1f..100f, onDone = { v -> bright { it.copy(night = v.toInt()) } }, enabled = b.enabled, modifier = mod)
+            }
             Spacer(Modifier.weight(1f))
             Divider()
             val current by g.env.brightness.state()
@@ -156,6 +167,9 @@ private fun DisplayPage() {
         }
     }
 }
+
+/** How far one tap moves when a part of the day starts; the day chart shows half hours too. */
+private const val BRIGHTNESS_STEP_MIN = 30
 
 /** A whole day of screen brightness at a glance, with a marker for now. */
 @Composable

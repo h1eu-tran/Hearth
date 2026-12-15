@@ -313,6 +313,22 @@ class ScreensTest {
         compose.mainClock.advanceTimeBy(600)
         assertTrue("back where it was", !live.sheetDirty)
     }
+    /** Each part of the day starts when it's set to, and never before the one ahead of it. */
+    @Test fun brightnessTimesMove() {
+        val g = liveHome()
+        live.open(Section.TABLET, 0)
+        until("times shown") { sees("22:00") }
+        fun tap(what: String) { compose.onAllNodesWithContentDescription(what).onFirst().performClick(); compose.mainClock.advanceTimeBy(300) }
+        fun b() = g.config.config.value.tablet.brightness
+        tap("Tăng giờ bắt đầu ban đêm")
+        until("night later") { b().nightStartMinute == 22 * 60 + 30 }
+        tap("Giảm giờ bắt đầu ban ngày")
+        until("day earlier") { b().dayStartMinute == 6 * 60 + 30 }
+        // Evening can't pass night: from 18:00 to 22:30 is nine steps, and the tenth stays put.
+        repeat(10) { tap("Tăng giờ bắt đầu buổi tối") }
+        until("evening stops short of night") { b().eveningStartMinute == 22 * 60 }
+        picture("tablet_brightness_times")
+    }
     /** Holding a step and dragging it moves it, without also opening it. */
     @Test fun aStepIsHeldAndDraggedIntoPlace() {
         val g = liveHome()
