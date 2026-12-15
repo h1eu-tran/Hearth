@@ -10,7 +10,7 @@ namespace Hearth.Agent;
 internal sealed class AppCatalog(Action<string> log)
 {
     private static readonly TimeSpan Fresh = TimeSpan.FromMinutes(10);
-    /** Long enough for an app to save and go, short enough that a scene doesn't hang on one that asks a question. */
+    /** How long ended processes get to be gone before the app counts as still open. */
     private static readonly TimeSpan CloseWait = TimeSpan.FromSeconds(4);
 
     private readonly Lock _lock = new();
@@ -48,20 +48,43 @@ internal sealed class AppCatalog(Action<string> log)
         using var p = Process.Start(new ProcessStartInfo($@"shell:AppsFolder\{app.Path}") { UseShellExecute = true });
     }
 
-    /** Asks the app's windows to close, the way its X button does. Nothing is ever killed, so an app can still ask to save. */
+    /**
+     * Ends the app the way Task Manager's End task does: every process of it, also those with no window left
+     * that sit in the tray after the X button. Work it hasn't saved is lost, and it gets no chance to ask.
+     */
     public async Task<CloseResultDto> CloseAsync(PcApp app)
     {
-        HashSet<nint> Own() { var apps = Apps(); return [.. Windows().Where(w => PcApps.Owner(apps, w)?.Id == app.Id).Select(w => w.Handle)]; }
-        var asked = Own();
-        foreach (var h in asked) PostMessage(h, 0x0010 /* WM_CLOSE */, 0, 0);
+        var ended = 0;
+        foreach (var p in Own(app))
+        {
+            try { p.Kill(); ended++; }
+            catch (Exception e) { log($"End {app.Name}: {e.Message}"); } // run as administrator, or already gone
+            finally { p.Dispose(); }
+        }
         var until = DateTime.UtcNow + CloseWait;
-        var left = asked.Count;
+        var left = Count(app);
         while (left > 0 && DateTime.UtcNow < until)
         {
             await Task.Delay(200);
-            left = Own().Count;
+            left = Count(app);
         }
-        return new CloseResultDto(asked.Count, left);
+        return new CloseResultDto(ended, left);
+    }
+
+    private int Count(PcApp app) { var own = Own(app); own.ForEach(p => p.Dispose()); return own.Count; }
+
+    /** The app's processes, matched the way its windows are, so nothing that isn't the app is touched. Never the agent itself. */
+    private List<Process> Own(PcApp app)
+    {
+        var apps = Apps();
+        var mine = new List<Process>();
+        foreach (var p in Process.GetProcesses())
+        {
+            var (exe, appId) = p.Id == Environment.ProcessId ? (null, null) : OfProcess((uint)p.Id);
+            if (exe != null && PcApps.Owner(apps, new PcWindow(0, "", null, appId, exe))?.Id == app.Id) mine.Add(p);
+            else p.Dispose();
+        }
+        return mine;
     }
 
     private static List<PcApp> Read()

@@ -388,7 +388,7 @@ internal fun ColumnScope.StepEditor(
                 PcAppPicker(tr("Mọi app trên PC", "Every app on the PC"), (step as? Step.OpenApp)?.let { PcApp(it.appId, it.name) }) { step = Step.OpenApp(it.id, it.name) }
             }
             StepKind.CLOSE -> {
-                Text(tr("Đóng như khi bấm nút X. App đang có việc chưa lưu sẽ hỏi trên PC, không bị tắt ngang.", "Closes it the way its X button does. An app with unsaved work asks on the PC first."), style = HearthType.Small)
+                Text(tr("Tắt hẳn app, như End task trong Task Manager, kể cả phần còn chạy dưới khay hệ thống. Việc chưa lưu trong app sẽ mất.", "Ends the app like Task Manager's End task, also what is left in the tray. Work it hasn't saved is lost."), style = HearthType.Small)
                 Spacer(Modifier.height(12.dp))
                 PcAppPicker(tr("Tìm app", "Find an app"), (step as? Step.CloseApp)?.let { PcApp(it.appId, it.name) }) { step = Step.CloseApp(it.id, it.name) }
             }

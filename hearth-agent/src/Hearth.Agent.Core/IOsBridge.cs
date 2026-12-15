@@ -30,7 +30,7 @@ public interface IOsBridge
     /** An app by its id, or by name when its id changed with an update. Null when there is none. */
     PcApp? FindApp(string? id, string? name);
     void OpenApp(PcApp app);
-    /** Asks the app's windows to close and waits a moment. An app that asks to save stays open. */
+    /** Ends every process of the app and waits a moment for them to be gone. One the agent can't end, such as one run as administrator, stays open. */
     Task<CloseResultDto> CloseAppAsync(PcApp app);
 
     /** Opens a web address in the default browser. Always one that passed [WebLink.Parse]. */

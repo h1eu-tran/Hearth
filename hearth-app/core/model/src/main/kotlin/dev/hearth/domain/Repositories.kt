@@ -62,7 +62,7 @@ interface PcRepository {
     /** Every app in the PC's Start menu. */
     suspend fun apps(): Result<List<PcApp>>
     suspend fun openApp(id: String, name: String): Result<Unit>
-    /** Fails when the app is still there a few seconds later, usually because it asks to save. */
+    /** Ends the app on the PC. Fails when it is still there a few seconds later, usually because it runs as administrator. */
     suspend fun closeApp(id: String, name: String): Result<Unit>
     /** Opens a web address in the PC's browser. */
     suspend fun openLink(url: String): Result<Unit>

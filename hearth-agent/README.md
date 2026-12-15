@@ -18,7 +18,7 @@ keyboard and mouse, an optional screen preview, and Tailscale status.
   tablet. 5 wrong tries pause pairing for a minute and are logged; a new tablet shows a tray notice.
 - Tokens are stored only as SHA-256 hashes. Remove a tablet from the tray menu → Tablet đã ghép; its open connection is cut at once.
 - The tablet can only open items listed in `agent.json` (`launch`) and apps of the Start menu, by id. It can't send a path or a command.
-- Closing an app does what its X button does. Nothing is killed, so an app can still ask to save.
+- Closing an app ends all of its processes, like Task Manager's End task, also the ones left in the tray. Work it hasn't saved is lost.
 - Screen preview is off by default. Power, input and apps can be turned off from the tray menu.
 
 ## Home Assistant over MQTT
