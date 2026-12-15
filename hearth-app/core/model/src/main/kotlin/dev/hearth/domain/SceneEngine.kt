@@ -57,6 +57,9 @@ class OfflineQueue {
     fun drain(): List<Pair<String, Step>> { val all = _items.value; _items.value = emptyList(); return all }
 }
 
+/** The wait before a failed step is tried again. */
+private const val RETRY_GAP_MS = 2_000L
+
 /** Facts conditions are checked against. */
 data class ConditionContext(
     val pc: PcState,
@@ -104,7 +107,7 @@ class SceneEngine(
     private var job: Job? = null
     private val waiting = ArrayDeque<() -> Unit>()
 
-    fun run(scene: Scene): String = start(scene.id, scene.name, scene.steps, scene.skipOnFail)
+    fun run(scene: Scene): String = start(scene.id, scene.name, scene.steps, scene.skipOnFail, scene.retries)
 
     fun runSteps(name: String, steps: List<Step>): String = start("adhoc", name, steps, skipOnFail = true)
 
@@ -142,7 +145,7 @@ class SceneEngine(
             if (scene != null && !inside && remaining.isNotEmpty() && remaining.all { it.idempotent }) {
                 alerts.log("Resumed ${run.sceneName}", "rotate-ccw")
                 store.clear(run.runId)
-                start(scene.id, scene.name, remaining, scene.skipOnFail)
+                start(scene.id, scene.name, remaining, scene.skipOnFail, scene.retries)
             } else {
                 store.save(run.copy(finished = true, cancelled = true))
                 store.clear(run.runId)
@@ -162,7 +165,7 @@ class SceneEngine(
         }
     }
 
-    private fun start(sceneId: String, name: String, steps: List<Step>, skipOnFail: Boolean): String {
+    private fun start(sceneId: String, name: String, steps: List<Step>, skipOnFail: Boolean, retries: Int = 0): String {
         job?.cancel()
         val runId = UUID.randomUUID().toString()
         val initial = SceneRunState(
@@ -193,17 +196,17 @@ class SceneEngine(
                         continue
                     }
                     mark(i, StepStatus.RUNNING)
-                    val outcome = try {
-                        withTimeout(step.timeoutSec * 1000L) { execute(step) }
-                    } catch (e: TimeoutCancellationException) {
-                        StepOutcome.Failed("Timed out after ${step.timeoutSec}s")
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        StepOutcome.Failed(e.message ?: e::class.simpleName.orEmpty())
+                    var outcome = attempt(step)
+                    var tried = 0
+                    // A device that didn't answer or a PC still waking up often works a moment later.
+                    while (outcome is StepOutcome.Failed && tried < retries) {
+                        tried++
+                        mark(i, StepStatus.RUNNING, "Retry $tried of $retries: ${outcome.reason}")
+                        delay(RETRY_GAP_MS)
+                        outcome = attempt(step)
                     }
                     when (outcome) {
-                        is StepOutcome.Done -> mark(i, StepStatus.DONE, outcome.detail)
+                        is StepOutcome.Done -> mark(i, StepStatus.DONE, outcome.detail ?: if (tried > 0) "Worked on retry $tried" else null)
                         is StepOutcome.Queued -> mark(i, StepStatus.SKIPPED, outcome.detail)
                         is StepOutcome.Failed -> {
                             mark(i, StepStatus.FAILED, outcome.reason)
@@ -240,6 +243,16 @@ class SceneEngine(
         _current.update { s ->
             s?.copy(steps = s.steps.mapIndexed { idx, r -> if (idx == i) r.copy(status = status, detail = detail) else r })
         }
+    }
+
+    private suspend fun attempt(step: Step): StepOutcome = try {
+        withTimeout(step.timeoutSec * 1000L) { execute(step) }
+    } catch (e: TimeoutCancellationException) {
+        StepOutcome.Failed("Timed out after ${step.timeoutSec}s")
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        StepOutcome.Failed(e.message ?: e::class.simpleName.orEmpty())
     }
 
     private sealed interface StepOutcome {

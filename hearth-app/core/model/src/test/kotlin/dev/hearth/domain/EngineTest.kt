@@ -114,6 +114,34 @@ class EngineTest {
     }
 
     @Test
+    fun aFailedStepIsTriedAgainAsOftenAsTheSceneSays() = runTest {
+        val bg = TestScope(StandardTestDispatcher(testScheduler))
+        val cfg = InMemoryConfigRepository(DemoConfig.config)
+        val home = FakeHomeRepository { cfg.config.value }
+        val engine = SceneEngine(bg, cfg, FakePcRepository(bg), home, FakeNetworkRepository(bg) { cfg.config.value }, FakeActionRunner(), NoTabletControl, InMemoryAlertCenter(), InMemorySceneRunStore(), DefaultStepLabeler { cfg.config.value })
+        val cam = Step.DeviceSet("garage_cam", DeviceCommand.Power(true)) // unavailable, so it fails
+        // It comes back between two tries: the step works on the retry.
+        engine.run(Scene("r", "Retry", steps = listOf(cam), skipOnFail = false, retries = 2))
+        bg.testScheduler.advanceTimeBy(500)
+        assertEquals(StepStatus.RUNNING, engine.current.value!!.steps.single().status)
+        assertTrue(engine.current.value!!.steps.single().detail.orEmpty().startsWith("Retry 1 of 2"))
+        home.set("garage_cam") { it.copy(available = true) }
+        bg.testScheduler.advanceTimeBy(5_000)
+        assertEquals(StepStatus.DONE, engine.current.value!!.steps.single().status)
+        assertEquals("Worked on retry 1", engine.current.value!!.steps.single().detail)
+        // Gone for good: it fails only after its last try.
+        home.set("garage_cam") { it.copy(available = false) }
+        engine.run(Scene("r", "Retry", steps = listOf(cam, Step.PcVolume(40)), skipOnFail = false, retries = 1))
+        bg.testScheduler.advanceTimeBy(1_000)
+        assertFalse(engine.current.value!!.finished)
+        bg.testScheduler.advanceTimeBy(5_000)
+        val run = engine.current.value!!
+        assertTrue(run.finished)
+        assertEquals(listOf(StepStatus.FAILED, StepStatus.SKIPPED), run.steps.map { it.status })
+        bg.coroutineContext.cancelChildren()
+    }
+
+    @Test
     fun ifRunsOneSideAndLooksOnlyWhenItsTurnComes() = runTest {
         val bg = TestScope(StandardTestDispatcher(testScheduler))
         val cfg = InMemoryConfigRepository(DemoConfig.config)

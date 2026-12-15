@@ -113,6 +113,8 @@ data class Scene(
     /** Checked when the schedule fires. Running the scene by hand ignores them. */
     val conditions: List<Condition> = emptyList(),
     val skipOnFail: Boolean = true,
+    /** How many more times a failed step is tried before it counts as failed. */
+    val retries: Int = 0,
 )
 
 @Serializable
