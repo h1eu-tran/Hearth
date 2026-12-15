@@ -344,13 +344,11 @@ private fun ColumnScope.PcSetupSheet(close: () -> Unit) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Spacer(Modifier.height(2.dp))
                 Field(tr("Tên hiển thị", "Display name"), p.name, { v -> setPc { it.copy(name = v) } }, key = "pn")
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Field(tr("IP tĩnh của PC", "PC static IP"), p.lanIp.orEmpty(), { v -> setPc { it.copy(lanIp = v.trim().ifBlank { null }) } }, Modifier.weight(1f), hint = "192.168.1.20", mono = true, key = "ip")
-                    Field(tr("MAC (để tablet tự gửi WoL)", "MAC (for the tablet's own WoL)"), p.wolMac.orEmpty(), { v -> setPc { it.copy(wolMac = v.trim().ifBlank { null }) } }, Modifier.weight(1f), hint = "AA:BB:CC:DD:EE:FF", mono = true, key = "mac")
-                }
+                Field(tr("IP tĩnh của PC", "PC static IP"), p.lanIp.orEmpty(), { v -> setPc { it.copy(lanIp = v.trim().ifBlank { null }) } }, hint = "192.168.1.20", mono = true, key = "ip")
+                Field(tr("MAC (để bật PC qua mạng)", "MAC (to wake the PC over the network)"), p.wolMac.orEmpty(), { v -> setPc { it.copy(wolMac = v.trim().ifBlank { null }) } }, hint = "AA:BB:CC:DD:EE:FF", mono = true, key = "mac")
                 Field(tr("Ổ cắm đo điện của PC (entity HA, nếu có)", "PC's power plug (HA entity, optional)"), p.plugPowerEntity.orEmpty(), { v -> setPc { it.copy(plugPowerEntity = v.trim().ifBlank { null }) } }, hint = "sensor.pc_plug_power", mono = true, key = "plug")
-                SettingRow(tr("Chờ PC khởi động tối đa", "Wait for boot up to")) {
-                    Segmented(listOf(120 to lang.t("2 phút", "2 min"), 180 to lang.t("3 phút", "3 min"), 300 to lang.t("5 phút", "5 min")), p.bootTimeoutSec, { v -> setPc { it.copy(bootTimeoutSec = v) } })
+                SettingRow(tr("Chờ PC khởi động tối đa", "Wait for boot up to"), wide = true) {
+                    Segmented(listOf(120 to lang.t("2 phút", "2 min"), 180 to lang.t("3 phút", "3 min"), 300 to lang.t("5 phút", "5 min")), p.bootTimeoutSec, { v -> setPc { it.copy(bootTimeoutSec = v) } }, Modifier.fillMaxWidth(), fill = true)
                 }
                 Text(tr("Thứ tự đoán trạng thái PC: agent, Blynk V0, ổ cắm đo điện, rồi thử kết nối mạng nhà.", "Power state comes from the agent, then Blynk V0, plug watts, and the home network."), style = HearthType.Tiny)
             }

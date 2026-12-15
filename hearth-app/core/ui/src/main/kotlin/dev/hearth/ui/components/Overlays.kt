@@ -232,7 +232,7 @@ fun BoxScope.Sheet(
                     onDragStopped = { v -> release(v) },
                 )
                 .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
-                .background(HearthColors.Sheet)
+                .background(HearthColors.Sheet.copy(alpha = 1f))
                 .border(1.dp, HearthColors.Border2, RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
                 // Swallow taps so they don't reach the scrim.
                 .clickable(remember { MutableInteractionSource() }, indication = null) {}
