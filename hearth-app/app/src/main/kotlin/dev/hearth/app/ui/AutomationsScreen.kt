@@ -391,6 +391,13 @@ private fun ColumnScope.AutomationEditor(initial: Automation, isNew: Boolean, cl
                         is AutomationAction.Alert -> Field(tr("Nội dung báo", "Alert text"), act.title, { ownAlert = act.copy(title = it); a = a.copy(action = ownAlert) }, hint = whenText, key = a.id, autosave = false)
                         is AutomationAction.RunScene -> cfg.scene(act.sceneId)?.let { s ->
                             Text(s.steps.joinToString(", ") { labeler.label(it) }.ifEmpty { tr("Cảnh này chưa có bước nào", "This scene has no steps yet") }, style = HearthType.Small, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(12.dp))
+                            // There is no step that runs a scene, so adding one copies the scene's steps in to sit beside it.
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                HButton(tr("Thêm bước", "Add a step"), { steps(s.steps); editing = s.steps.size }, icon = "plus", compact = true)
+                                Spacer(Modifier.width(14.dp))
+                                Text(tr("Chép các bước của cảnh vào đây để thêm, bớt. Sửa cảnh về sau không đổi tự động hóa này.", "Copies the scene's steps here to add to. Later changes to the scene won't change this automation."), style = HearthType.Tiny, modifier = Modifier.weight(1f))
+                            }
                         }
                     }
                     Spacer(Modifier.height(18.dp))
