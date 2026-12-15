@@ -95,7 +95,7 @@ internal fun DevicesPage() {
         scope.launch {
             runCatching { g.haCandidates() }
                 .onSuccess { candidates = it }
-                .onFailure { error = it.message ?: lang.t("Không đọc được Home Assistant", "Couldn't read Home Assistant") }
+                .onFailure { error = friendlyError(it, lang) }
             loading = false
         }
     }

@@ -63,12 +63,32 @@ class Ui(val scope: CoroutineScope, val toast: ToastState, private val lang: () 
         scope.launch {
             val r = runCatching { block() }.getOrElse { Result.failure<Unit>(it) }
             r.onSuccess { if (success != null) say(success, Tone.GOOD, undo) }
-                .onFailure { toast.show(it.message ?: lang().t("Có lỗi xảy ra", "Something went wrong"), Tone.BAD) }
+                .onFailure { toast.show(friendlyError(it, lang()), Tone.BAD) }
         }
     }
 
     fun say(text: String, tone: Tone = Tone.NEUTRAL, undo: (suspend () -> Unit)? = null) =
         if (undo == null) toast.show(text, tone) else toast.show(text, tone, lang().t("Hoàn tác", "Undo")) { scope.launch { undo() } }
+}
+
+/**
+ * A failure in words a person can act on. Raw exception text ("failed to connect to /100.x… after 10000ms")
+ * never reaches the screen; messages the app wrote itself for people (no stack-trace look) pass through.
+ */
+fun friendlyError(e: Throwable, lang: Language): String {
+    val all = generateSequence(e) { it.cause }.toList()
+    val msg = e.message.orEmpty()
+    return when {
+        all.any { it is java.net.SocketTimeoutException || it is kotlinx.coroutines.TimeoutCancellationException } ->
+            lang.t("Chờ lâu quá mà không có trả lời. Thiết bị có đang bật và cùng mạng không?", "No answer in time. Is it on and on the same network?")
+        all.any { it is java.net.UnknownHostException } -> lang.t("Không tìm thấy địa chỉ này. Kiểm tra Internet hoặc Tailscale.", "Couldn't find that address. Check the internet or Tailscale.")
+        all.any { it is java.net.ConnectException || it is java.net.NoRouteToHostException } -> lang.t("Không kết nối được. Máy kia có đang bật không?", "Couldn't connect. Is the other end on?")
+        all.any { it is javax.net.ssl.SSLException } -> lang.t("Kết nối bảo mật bị từ chối. Thử ghép nối lại.", "The secure connection was refused. Try pairing again.")
+        Regex("\\b401\\b|\\b403\\b|unauthori[sz]ed", RegexOption.IGNORE_CASE).containsMatchIn(msg) -> lang.t("Mã truy cập không đúng hoặc đã hết hạn.", "The access token is wrong or expired.")
+        Regex("\\b404\\b").containsMatchIn(msg) -> lang.t("Không tìm thấy mục này ở phía bên kia.", "The other end doesn't have that.")
+        msg.isBlank() || Regex("Exception|/\\d+\\.\\d+|\\bat [a-z]+\\.|ms\\b|port \\d").containsMatchIn(msg) -> lang.t("Chưa làm được. Thử lại sau chút nữa.", "That didn't work. Try again in a moment.")
+        else -> msg
+    }
 }
 
 /** Changes the configuration and offers Undo. [undo] reverses only this change, so anything edited since then stays. */
