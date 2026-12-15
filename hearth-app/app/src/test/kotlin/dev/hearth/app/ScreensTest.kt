@@ -2,6 +2,7 @@ package dev.hearth.app
 
 import org.junit.Assert.assertNotNull
 import dev.hearth.app.ui.putBack
+import dev.hearth.app.ui.editAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasClickAction
@@ -108,7 +109,7 @@ class ScreensTest {
     @Test fun network() = page("network_1", Section.NETWORK)
     @Test fun networkDevices() = page("network_2", Section.NETWORK, 1)
     @Test fun actions() = page("actions_1", Section.ACTIONS)
-    @Test fun actionEditor() = page("actions_2", Section.ACTIONS, 1)
+    @Test fun actionEditor() = shot("actions_2") { g -> open(Section.ACTIONS, 0); editAction(g.config.config.value.actions.first(), isNew = false) }
     @Test fun tablet() = page("tablet_1", Section.TABLET)
     @Test fun tabletConnections() = page("tablet_2", Section.TABLET, 1)
     @Test fun tabletRooms() = page("tablet_3", Section.TABLET, 2)
