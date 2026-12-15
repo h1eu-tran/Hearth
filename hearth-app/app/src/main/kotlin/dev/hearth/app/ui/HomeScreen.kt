@@ -156,7 +156,7 @@ private fun MoreCell(hidden: Int, m: Modifier, onClick: () -> Unit) {
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text("+$hidden", style = HearthType.Big)
-        Text(tr("thiết bị khác, xem ở Phòng", "more, in Rooms"), style = HearthType.Tiny, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(tr("thiết bị · Xem ở Phòng", "more · See in Rooms"), style = HearthType.Tiny, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
@@ -386,7 +386,7 @@ private fun PcWidget(m: Modifier) {
     val cfg by g.config.config.state()
     val pc by g.pc.state.state()
     // With no way to reach the PC yet, a power button would send a command to nothing: offer setup instead.
-    val reachable = remember(cfg.connections, cfg.pc) { g.demo || cfg.connections.agentCertSha256.isNotBlank() || cfg.pc.wolMac != null || g.vault.get(cfg.connections.blynkToken.name) != null }
+    val reachable = remember(cfg.connections, cfg.pc, shell.sheet == null) { g.demo || cfg.connections.agentCertSha256.isNotBlank() || cfg.pc.wolMac != null || g.vault.get(cfg.connections.blynkToken.name) != null }
     if (!reachable) {
         HearthCard(m, padding = small) {
             CardHeader("monitor", cfg.pc.name)
