@@ -75,16 +75,15 @@ fun TabletScreen(onRestart: () -> Unit, activity: Activity?) {
     var pin by remember { mutableStateOf<PinMode?>(null) }
     Box(Modifier.fillMaxSize()) {
         HearthPager(
-            listOf(tr("Hiển thị", "Display"), tr("Kết nối", "Connections"), tr("Phòng và thiết bị", "Rooms and devices"), tr("Lịch", "Calendar"), tr("PC và Blynk", "PC and Blynk"), tr("Bảo mật", "Security"), tr("Màn hình chờ", "Rest screen")),
-            state = rememberSectionPager(Section.TABLET, 7), prevLabel = tr("Trang trước", "Previous page"), nextLabel = tr("Trang sau", "Next page"),
+            listOf(tr("Hiển thị", "Display"), tr("Kết nối", "Connections"), tr("Phòng và thiết bị", "Rooms and devices"), tr("PC và Blynk", "PC and Blynk"), tr("Bảo mật", "Security"), tr("Màn hình chờ", "Rest screen")),
+            state = rememberSectionPager(Section.TABLET, 6), prevLabel = tr("Trang trước", "Previous page"), nextLabel = tr("Trang sau", "Next page"),
         ) { p ->
             when (p) {
                 0 -> DisplayPage()
                 1 -> ConnectionsPage(onRestart)
                 2 -> DevicesPage()
-                TABLET_CALENDAR_PAGE -> CalendarSettingsPage()
-                4 -> PcPage()
-                5 -> SecurityPage(onRestart, activity) { pin = it }
+                TABLET_PC_PAGE -> PcPage()
+                TABLET_SECURITY_PAGE -> SecurityPage(onRestart, activity) { pin = it }
                 else -> IdleSettingsPage()
             }
         }

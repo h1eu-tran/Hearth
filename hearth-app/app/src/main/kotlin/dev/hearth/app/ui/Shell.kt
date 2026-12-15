@@ -119,8 +119,9 @@ class ShellState {
 
 const val TABLET_CONNECTIONS_PAGE = 1
 const val TABLET_ROOMS_PAGE = 2
-const val TABLET_CALENDAR_PAGE = 3
-const val TABLET_IDLE_PAGE = 6
+const val TABLET_PC_PAGE = 3
+const val TABLET_SECURITY_PAGE = 4
+const val TABLET_IDLE_PAGE = 5
 
 val LocalShell = staticCompositionLocalOf<ShellState> { error("No shell") }
 
