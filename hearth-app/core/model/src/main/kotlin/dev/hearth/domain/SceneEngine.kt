@@ -2,6 +2,8 @@ package dev.hearth.domain
 
 import dev.hearth.model.AlertLevel
 import dev.hearth.model.Condition
+import dev.hearth.model.Measure
+import dev.hearth.model.measure
 import dev.hearth.model.Health
 import dev.hearth.model.HearthConfig
 import dev.hearth.model.NetState
@@ -61,6 +63,8 @@ data class ConditionContext(
     val net: NetState,
     val deviceOn: (String) -> Boolean?,
     val now: LocalTime,
+    /** A device's measurement, null when it has none or can't be reached right now. */
+    val measure: (String, Measure) -> Double? = { _, _ -> null },
 )
 
 object Conditions {
@@ -69,6 +73,8 @@ object Conditions {
         is Condition.DeviceIs -> ctx.deviceOn(c.deviceId) == c.on
         is Condition.InternetUp -> (ctx.net.internet == Health.UP) == c.up
         is Condition.AtHome -> ctx.net.atHome == c.home
+        // Not knowing the number is not the number being high or low.
+        is Condition.ReadingIs -> ctx.measure(c.deviceId, c.measure)?.let { if (c.above) it > c.value else it < c.value } ?: false
         is Condition.TimeBetween -> {
             val m = ctx.now.hour * 60 + ctx.now.minute
             if (c.fromMinute <= c.toMinute) m in c.fromMinute until c.toMinute
@@ -227,6 +233,7 @@ class SceneEngine(
         net = network.state.value,
         deviceOn = { id -> home.devices.value[id]?.on },
         now = LocalDateTime.ofInstant(Instant.ofEpochMilli(clock.nowMs()), ZoneId.systemDefault()).toLocalTime(),
+        measure = { id, m -> home.devices.value[id]?.takeIf { it.available }?.measure(m) },
     )
 
     private fun mark(i: Int, status: StepStatus, detail: String? = null) {

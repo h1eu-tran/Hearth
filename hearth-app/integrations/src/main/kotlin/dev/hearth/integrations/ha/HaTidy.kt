@@ -3,6 +3,7 @@ package dev.hearth.integrations.ha
 import dev.hearth.model.Automation
 import dev.hearth.model.AutomationAction
 import dev.hearth.model.Condition
+import dev.hearth.model.deviceRef
 import dev.hearth.model.Device
 import dev.hearth.model.DeviceChannel
 import dev.hearth.model.DeviceCommand
@@ -142,7 +143,7 @@ object HaTidy {
     private val HearthConfig.allSteps get() = (scenes.flatMap { it.steps } + automations.flatMap { it.steps }).deep()
 
     private fun HearthConfig.watches(id: String) =
-        (scenes.flatMap { it.conditions } + automations.flatMap { it.conditions } + allSteps.filterIsInstance<Step.If>().flatMap { it.conditions }).any { it is Condition.DeviceIs && it.deviceId == id } ||
+        (scenes.flatMap { it.conditions } + automations.flatMap { it.conditions } + allSteps.filterIsInstance<Step.If>().flatMap { it.conditions }).any { it.deviceRef == id } ||
             automations.map { it.trigger }.any { (it is Trigger.DeviceOffline && it.deviceId == id) || (it is Trigger.DeviceSwitched && it.deviceId == id) || (it is Trigger.PersonDetected && it.cameraDeviceId == id) } ||
             home.shown.any { it.arg == id }
 

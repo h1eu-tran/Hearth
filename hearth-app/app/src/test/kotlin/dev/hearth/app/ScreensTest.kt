@@ -313,6 +313,48 @@ class ScreensTest {
         compose.mainClock.advanceTimeBy(600)
         assertTrue("back where it was", !live.sheetDirty)
     }
+    /** A scene picked on the second page takes more steps: its own are copied in, then the new one goes after them. */
+    @Test fun aSceneRunTakesMoreSteps() {
+        val g = liveHome()
+        runBlocking { g.config.update { c -> c.copy(automations = listOf(dev.hearth.model.Automation("x", "Thử cảnh", trigger = dev.hearth.model.Trigger.Sun(dev.hearth.model.SunEvent.SUNSET), action = dev.hearth.model.AutomationAction.RunScene("work")))) } }
+        val work = g.config.config.value.scenes.single { it.id == "work" }
+        live.open(Section.SCENES, 1)
+        until("listed") { sees("Thử cảnh") }
+        press("Thử cảnh")
+        until("open") { sees("Sửa tự động hóa") }
+        press("2. Làm gì")
+        until("the scene") { sees("Thêm bước") }
+        picture("auto_scene_add")
+        press("Thêm bước")
+        until("a step to pick") { sees("Thêm bước này") }
+        press("Chờ")
+        press("5 giây")
+        press("Thêm bước này")
+        until("its own steps") { sees("Chờ 5 giây") }
+        press("Lưu")
+        until("saved") { (g.config.config.value.automations.single().action as? dev.hearth.model.AutomationAction.RunSteps) != null }
+        assertEquals(work.steps + dev.hearth.model.Step.Delay(5), (g.config.config.value.automations.single().action as dev.hearth.model.AutomationAction.RunSteps).steps)
+    }
+    /** An "if" can look at a reading, and each device offered says what it reads now. */
+    @Test fun anIfLooksAtASensor() {
+        liveHome()
+        live.open(Section.SCENES, 1)
+        until("page open") { sees("Tự động hóa mới") }
+        press("Tự động hóa mới")
+        until("first page") { sees("1. Khi nào") }
+        press("Hoàng hôn")
+        press("Tiếp")
+        until("second page") { sees("Nhóm hành động mới") }
+        press("Nhóm hành động mới")
+        until("a step to pick") { sees("Thêm bước này") }
+        press("Nếu")
+        press("Cảm biến…")
+        press("PM2.5")
+        until("devices that read it") { sees("Máy lọc không khí · 29 µg/m³") }
+        picture("auto_if_sensor")
+        press("Máy lọc không khí · 29 µg/m³")
+        until("added") { sees("PM2.5 Máy lọc không khí trên 50 µg/m³") }
+    }
     private val withIf = dev.hearth.model.Step.If(
         listOf(dev.hearth.model.Condition.TimeBetween(17 * 60, 2 * 60), dev.hearth.model.Condition.DeviceIs("desk_lamp", false)),
         listOf(dev.hearth.model.Step.PcVolume(30), dev.hearth.model.Step.Delay(30)), listOf(dev.hearth.model.Step.Delay(60)),

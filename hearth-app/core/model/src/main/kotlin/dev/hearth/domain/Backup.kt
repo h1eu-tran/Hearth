@@ -3,6 +3,7 @@ package dev.hearth.domain
 import dev.hearth.model.ActionAuth
 import dev.hearth.model.AutomationAction
 import dev.hearth.model.Condition
+import dev.hearth.model.deviceRef
 import dev.hearth.model.HearthConfig
 import dev.hearth.model.Step
 import dev.hearth.model.Trigger
@@ -56,7 +57,7 @@ object Backup {
                 is Step.RunAction -> if (s.actionId !in actionIds) warn("$owner uses an action that does not exist.")
                 is Step.OpenOnPc -> if (s.launchId !in launchIds) warn("$owner opens an app that is not in the launcher.")
                 is Step.OpenLink -> if (!s.url.startsWith("http://", true) && !s.url.startsWith("https://", true)) warn("$owner opens a link that isn't a web address.")
-                is Step.If -> if (s.conditions.any { it is Condition.DeviceIs && it.deviceId !in deviceIds }) warn("$owner checks a device that does not exist.")
+                is Step.If -> if (s.conditions.any { c -> c.deviceRef?.let { it !in deviceIds } == true }) warn("$owner checks a device that does not exist.")
                 else -> Unit
             }
         }

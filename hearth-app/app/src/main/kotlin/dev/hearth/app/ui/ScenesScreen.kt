@@ -15,6 +15,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +33,8 @@ import dev.hearth.app.ViStepLabeler
 import dev.hearth.model.Condition
 import dev.hearth.model.Device
 import dev.hearth.domain.ConditionWords
+import dev.hearth.model.Measure
+import dev.hearth.model.measure
 import dev.hearth.domain.DeviceWords
 import dev.hearth.model.ControlKind
 import dev.hearth.model.DeviceCommand
@@ -766,12 +769,22 @@ private fun Condition.clashes(o: Condition) = when (this) {
     is Condition.DeviceIs -> o is Condition.DeviceIs && o.deviceId == deviceId
     is Condition.InternetUp -> o is Condition.InternetUp
     is Condition.AtHome -> o is Condition.AtHome
+    // Above and below the same reading can stand together, to make a range.
+    is Condition.ReadingIs -> o is Condition.ReadingIs && o.deviceId == deviceId && o.measure == measure && o.above == above
 }
+
+/** Where the number starts, and how far one tap moves it. */
+private fun Measure.start() = when (this) { Measure.TEMPERATURE -> 28.0; Measure.HUMIDITY -> 70.0; Measure.PM25 -> 50.0 }
+private fun Measure.step() = when (this) { Measure.TEMPERATURE -> 0.5; Measure.HUMIDITY -> 5.0; Measure.PM25 -> 5.0 }
 
 /** [more] adds choosing a device and other hours, which need room to unfold. */
 @Composable
 internal fun ConditionChips(cfg: HearthConfig, list: List<Condition>, more: Boolean = false, set: (List<Condition>) -> Unit) {
     val lang = LocalLang.current
+    val g = LocalGraph.current
+    val states by g.home.devices.state()
+    // Which measures some device reports, and which devices report each.
+    val measured = Measure.entries.associateWith { m -> cfg.devices.filter { states[it.id]?.measure(m) != null } }.filterValues { it.isNotEmpty() }
     var unfolded by remember { mutableStateOf<String?>(null) }
     val common = listOf(Condition.PcIs(true), Condition.PcIs(false), Condition.AtHome(true), Condition.InternetUp(true), Condition.TimeBetween(17 * 60, 2 * 60))
     fun add(c: Condition) = set(list.filterNot { it.clashes(c) } + c)
@@ -781,6 +794,7 @@ internal fun ConditionChips(cfg: HearthConfig, list: List<Condition>, more: Bool
         }
         if (more) {
             if (cfg.devices.any { isToggleable(it.type) }) Chip(tr("Thiết bị…", "A device…"), false, { unfolded = if (unfolded == "device") null else "device" }, icon = if (unfolded == "device") "chevron-up" else "chevron-down")
+            if (measured.isNotEmpty()) Chip(tr("Cảm biến…", "A sensor…"), false, { unfolded = if (unfolded == "reading") null else "reading" }, icon = if (unfolded == "reading") "chevron-up" else "chevron-down")
             Chip(tr("Giờ khác…", "Other hours…"), false, { unfolded = if (unfolded == "time") null else "time" }, icon = if (unfolded == "time") "chevron-up" else "chevron-down")
         }
     }
@@ -791,6 +805,27 @@ internal fun ConditionChips(cfg: HearthConfig, list: List<Condition>, more: Bool
             Pick(listOf(true, false), on, { if (it) lang.t("Đang bật", "Is on") else lang.t("Đang tắt", "Is off") }) { on = it }
             Spacer(Modifier.height(10.dp))
             Pick(cfg.devices.filter { isToggleable(it.type) }, null, { it.name }) { add(Condition.DeviceIs(it.id, on)); unfolded = null }
+        }
+        "reading" -> {
+            var m by remember { mutableStateOf(measured.keys.first()) }
+            var above by remember { mutableStateOf(true) }
+            var v by remember(m) { mutableDoubleStateOf(m.start()) }
+            Text(tr("Thêm điều kiện: số đo của một thiết bị trên hay dưới mức nào", "Add a condition: a device's reading above or below a level"), style = HearthType.Small, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
+            Pick(measured.keys.toList(), m, { ConditionWords.word(it, lang).replaceFirstChar { c -> c.uppercase() } }) { m = it }
+            Spacer(Modifier.height(10.dp))
+            // The chips take the whole row, so the level goes on its own.
+            Pick(listOf(true, false), above, { if (it) lang.t("Trên", "Above") else lang.t("Dưới", "Below") }) { above = it }
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(tr("Mức", "Level"), style = HearthType.Small)
+                Stepper(ConditionWords.amount(m, v, lang), { v = (v - m.step()).coerceAtLeast(0.0) }, { v += m.step() }, label = ConditionWords.word(m, lang))
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(tr("Thiết bị đo", "Which device"), style = HearthType.Small, modifier = Modifier.padding(bottom = 8.dp))
+            // Each shows what it reads now, so the level can be set against it.
+            Pick(measured[m].orEmpty(), null, { d -> d.name + " · " + (states[d.id]?.measure(m)?.let { ConditionWords.amount(m, it, lang) } ?: "–") }) {
+                add(Condition.ReadingIs(it.id, m, above, v)); unfolded = null
+            }
         }
         "time" -> {
             val now = list.firstNotNullOfOrNull { it as? Condition.TimeBetween }

@@ -74,6 +74,16 @@ class EngineTest {
     }
 
     @Test
+    fun aReadingHoldsOnlyWhenTheNumberIsKnown() {
+        val ctx = ConditionContext(PcState(), NetState(), { null }, LocalTime.NOON, measure = { id, m -> if (id == "purifier" && m == dev.hearth.model.Measure.PM25) 60.0 else null })
+        assertTrue(Conditions.check(Condition.ReadingIs("purifier", dev.hearth.model.Measure.PM25, above = true, value = 50.0), ctx))
+        assertFalse(Conditions.check(Condition.ReadingIs("purifier", dev.hearth.model.Measure.PM25, above = false, value = 50.0), ctx))
+        // No temperature from it, so neither above nor below.
+        assertFalse(Conditions.check(Condition.ReadingIs("purifier", dev.hearth.model.Measure.TEMPERATURE, above = true, value = 0.0), ctx))
+        assertFalse(Conditions.check(Condition.ReadingIs("purifier", dev.hearth.model.Measure.TEMPERATURE, above = false, value = 99.0), ctx))
+    }
+
+    @Test
     fun sunTimesForSaigonAreSensible() {
         val (rise, set) = SunCalc.times(LocalDate.of(2026, 6, 21), 10.7769, 106.7009, ZoneId.of("Asia/Ho_Chi_Minh"))!!
         assertTrue("rise $rise", rise.hour == 5)
