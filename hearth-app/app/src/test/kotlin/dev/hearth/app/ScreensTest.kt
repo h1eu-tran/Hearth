@@ -22,8 +22,10 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import dev.hearth.app.ui.EventDetail
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.hearth.app.ui.HearthRoot
@@ -313,6 +315,87 @@ class ScreensTest {
         compose.mainClock.advanceTimeBy(600)
         assertTrue("back where it was", !live.sheetDirty)
     }
+    /** Another month is a tap away, and a tapped day opens hour by hour. */
+    @Test fun aCalendarMovesMonthsAndShowsADay() {
+        liveHome()
+        live.open(Section.CALENDAR)
+        val month = java.time.YearMonth.now(dev.hearth.domain.CalendarZone)
+        until("this month") { sees("Tháng ${month.monthValue}, ${month.year}") }
+        compose.onAllNodesWithContentDescription("Tháng sau").onFirst().performClick()
+        val next = month.plusMonths(1)
+        until("next month") { sees("Tháng ${next.monthValue}, ${next.year}") && sees("Hôm nay") }
+        press("Hôm nay")
+        until("back") { sees("Tháng ${month.monthValue}, ${month.year}") }
+        // Tomorrow has the weekly meeting at nine.
+        press("Ngày mai")
+        until("day view") { sees("Họp tuần nhóm sản phẩm") && sees("09:00") && sees("23:00") }
+        picture("calendar_day")
+        compose.onAllNodesWithContentDescription("Ngày sau").onFirst().performClick()
+        until("the day after") { sees("Sinh nhật mẹ") }
+    }
+
+    /** An event is added from the day, then deleted, and Undo brings it back. */
+    @Test fun anEventIsAddedAndDeleted() {
+        val g = liveHome()
+        live.open(Section.CALENDAR)
+        until("calendar") { sees("Thêm") }
+        press("Thêm")
+        until("form") { sees("Sự kiện mới") }
+        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction()).onFirst().performTextInput("Đón con")
+        press("Cá nhân")
+        compose.onAllNodesWithContentDescription("Tăng giờ kết thúc").onFirst().performClick()
+        compose.mainClock.advanceTimeBy(300)
+        picture("calendar_new_event")
+        press("Lưu")
+        fun ours() = g.calendar.state.value.events.filter { it.title == "Đón con" }
+        until("added") { ours().size == 1 && live.sheet == null }
+        // Changed in place, in a calendar that allows it.
+        live.sheet = dev.hearth.app.ui.SheetRequest(560.dp) { close -> EventDetail(ours().single(), ours().single().firstDay, g.calendar.state.value, close) }
+        until("detail") { sees("Sửa") }
+        press("Sửa")
+        until("editing") { sees("Sửa sự kiện") }
+        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction()).onFirst().performTextReplacement("Đón con ở trường")
+        compose.mainClock.advanceTimeBy(500)
+        press("Lưu")
+        until("changed") { g.calendar.state.value.events.any { it.title == "Đón con ở trường" } && live.sheet == null }
+        fun renamed() = g.calendar.state.value.events.filter { it.title == "Đón con ở trường" }
+        val e = renamed().single()
+        assertEquals("calendar.ca_nhan", e.calendarId)
+        assertEquals(75L, java.time.temporal.ChronoUnit.MINUTES.between(e.start, e.end))
+        live.sheet = dev.hearth.app.ui.SheetRequest(560.dp) { close -> EventDetail(e, e.firstDay, g.calendar.state.value, close) }
+        until("detail") { sees("Xóa") && sees("Sửa") }
+        press("Xóa")
+        until("asked") { compose.onAllNodes(hasText("Xóa") and hasClickAction()).fetchSemanticsNodes().size >= 2 }
+        press("Xóa")
+        until("deleted") { renamed().isEmpty() }
+        press("Hoàn tác")
+        until("back again") { renamed().size == 1 }
+    }
+
+    /** One that only adds and deletes, like Google, offers Delete but never Edit. */
+    @Test fun aGoogleLikeEventCanOnlyBeDeleted() {
+        val g = liveHome()
+        live.open(Section.CALENDAR)
+        val e = g.calendar.state.value.events.first { it.calendarId == "calendar.gia_dinh" }
+        live.sheet = dev.hearth.app.ui.SheetRequest(560.dp) { close -> EventDetail(e, e.firstDay, g.calendar.state.value, close) }
+        until("detail") { sees("Xóa") }
+        assertTrue(compose.onAllNodes(hasText("Sửa") and hasClickAction()).fetchSemanticsNodes().isEmpty())
+    }
+
+    /** One that runs to midnight fills its evening, and a day it runs right through goes with the all-day ones. */
+    @Test fun eventsEndingAtMidnightKeepTheirLength() {
+        val day = java.time.LocalDate.parse("2026-12-16")
+        fun ev(from: String, to: String) = dev.hearth.domain.CalendarEvent("a", "x", java.time.LocalDateTime.parse(from), java.time.LocalDateTime.parse(to), false)
+        assertEquals(22 * 60 to 24 * 60, dev.hearth.app.ui.minutesOn(ev("2026-12-16T22:00", "2026-12-17T00:00"), day))
+        assertEquals(0 to 24 * 60, dev.hearth.app.ui.minutesOn(ev("2026-12-15T22:00", "2026-12-17T00:00"), day))
+        assertEquals(0 to 60, dev.hearth.app.ui.minutesOn(ev("2026-12-15T22:00", "2026-12-16T01:00"), day))
+        val placed = dev.hearth.app.ui.placeOnDay(day, listOf(ev("2026-12-16T09:00", "2026-12-16T10:00"), ev("2026-12-16T09:30", "2026-12-16T11:00"), ev("2026-12-16T12:00", "2026-12-16T13:00")))
+        assertEquals(listOf(0 to 2, 1 to 2, 0 to 1), placed.map { it.lane to it.lanes })
+    }
+
+    /** A holiday calendar is only read: its events say so and offer nothing to change. */
+    @Test fun aReadOnlyEventSaysSo() = shot("calendar_read_only") { g -> open(Section.CALENDAR); sheet = dev.hearth.app.ui.SheetRequest(560.dp) { close -> val e = g.calendar.state.value.events.first { it.calendarId == "calendar.ngay_le" }; EventDetail(e, e.firstDay, g.calendar.state.value, close) } }
+
     /** Each part of the day starts when it's set to, and never before the one ahead of it. */
     @Test fun brightnessTimesMove() {
         val g = liveHome()
