@@ -272,7 +272,7 @@ private fun RailItem(icon: String, label: String, on: Boolean, dot: Color?, onSp
             if (dot != null) Box(Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 4.dp)) { Dot(dot, 7.dp) }
         }
         Spacer(Modifier.height(4.dp))
-        Text(label, style = HearthType.Tiny.copy(fontSize = 11.sp, lineHeight = 15.sp, color = if (on) HearthColors.Text else HearthColors.Muted, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium), maxLines = 1)
+        Text(label, style = HearthType.Tiny.copy(fontSize = 12.sp, lineHeight = 16.sp, color = if (on) HearthColors.Text else HearthColors.Muted, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium), maxLines = 1)
     }
 }
 
