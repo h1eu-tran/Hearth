@@ -13,12 +13,15 @@ val CalendarZone: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
 
 fun calendarNow(ms: Long): LocalDateTime = Instant.ofEpochMilli(ms).atZone(CalendarZone).toLocalDateTime()
 
-data class CalendarInfo(val id: String, val name: String)
+/** What Home Assistant lets the tablet do to a calendar. Google calendars can be added to and deleted from, but not changed. */
+data class CalendarInfo(val id: String, val name: String, val canCreate: Boolean = false, val canUpdate: Boolean = false, val canDelete: Boolean = false)
 
 /** Times are in [CalendarZone]. [end] is exclusive, so an all-day event on the 5th ends at 00:00 on the 6th. */
 data class CalendarEvent(
     val calendarId: String, val title: String, val start: LocalDateTime, val end: LocalDateTime, val allDay: Boolean,
     val location: String? = null, val description: String? = null,
+    /** Who it is to Home Assistant, needed to change or delete it. [recurrenceId] picks one time of an event that repeats. */
+    val uid: String? = null, val recurrenceId: String? = null, val repeats: Boolean = false,
 ) {
     val firstDay: LocalDate get() = start.toLocalDate()
     /** The last day it touches. One that ends at midnight belongs to the evening before. */
@@ -32,6 +35,11 @@ data class CalendarEvent(
 }
 
 data class CalendarDay(val date: LocalDate, val events: List<CalendarEvent>)
+
+/** What the event form fills in. [end] is exclusive, as on [CalendarEvent]. */
+data class EventDraft(val title: String, val start: LocalDateTime, val end: LocalDateTime, val allDay: Boolean, val location: String? = null, val description: String? = null)
+
+fun CalendarEvent.draft() = EventDraft(title, start, end, allDay, location, description)
 
 data class CalendarState(
     /** Every calendar, in a fixed order that decides its colour. */
@@ -52,6 +60,13 @@ data class CalendarState(
         if (ids.isEmpty() || (readAt.isEmpty() && missed.isEmpty())) return copy(events = kept)
         return copy(events = kept, updatedAtMs = ids.mapNotNull { readAt[it] }.minOrNull(), stale = ids.any { it in missed })
     }
+    fun info(calendarId: String) = calendars.firstOrNull { it.id == calendarId }
+    /**
+     * Only where the calendar changes events in place. Google through Home Assistant can't: putting a new copy in its
+     * place would drop its guests, reminders and meeting link, and deleting the old one can send guests a cancellation.
+     */
+    fun canChange(e: CalendarEvent) = e.uid != null && info(e.calendarId)?.canUpdate == true
+    fun canDelete(e: CalendarEvent) = e.uid != null && info(e.calendarId)?.canDelete == true
     fun colorIndex(calendarId: String) = calendars.indexOfFirst { it.id == calendarId }.coerceAtLeast(0)
     fun name(calendarId: String) = calendars.firstOrNull { it.id == calendarId }?.name.orEmpty()
 }
@@ -59,6 +74,11 @@ data class CalendarState(
 interface CalendarRepository {
     val state: StateFlow<CalendarState>
     suspend fun refresh()
+    /** Reads [month] too from now on, when the screen moves to it; null goes back to just what's near. */
+    suspend fun look(month: YearMonth?) {}
+    suspend fun create(calendarId: String, e: EventDraft): Result<Unit> = Result.failure(UnsupportedOperationException("Lịch này chỉ đọc"))
+    suspend fun update(old: CalendarEvent, e: EventDraft): Result<Unit> = Result.failure(UnsupportedOperationException("Lịch này chỉ đọc"))
+    suspend fun delete(e: CalendarEvent): Result<Unit> = Result.failure(UnsupportedOperationException("Lịch này chỉ đọc"))
 }
 
 object Calendars {
@@ -94,9 +114,14 @@ object Calendars {
         return out.mapValues { it.value.toList() }
     }
 
-    /** What has to be read for the whole month on the rest screen and for what comes after it. */
-    fun range(now: LocalDateTime): Pair<LocalDate, LocalDate> {
+    /** What has to be read for the whole month on the rest screen and for what comes after it, and for a [month] being looked at. */
+    fun range(now: LocalDateTime, month: YearMonth? = null): Pair<LocalDate, LocalDate> {
         val today = now.toLocalDate()
-        return today.withDayOfMonth(1) to maxOf(YearMonth.from(today).atEndOfMonth().plusDays(1), today.plusDays(31))
+        val from = today.withDayOfMonth(1); val to = maxOf(YearMonth.from(today).atEndOfMonth().plusDays(1), today.plusDays(31))
+        return if (month == null) from to to else minOf(from, month.atDay(1)) to maxOf(to, month.atEndOfMonth().plusDays(1))
     }
+
+    /** Everything on [day]: the all-day ones and what carries over from before first, then by time. */
+    fun on(events: List<CalendarEvent>, day: LocalDate): List<CalendarEvent> =
+        events.filter { it.isOn(day) }.sortedWith(compareBy<CalendarEvent>({ !it.allDay && it.timesOn(day).first != null }, { it.timesOn(day).first ?: LocalTime.MIN }).then(order))
 }

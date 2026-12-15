@@ -25,6 +25,11 @@ import kotlinx.serialization.json.contentOrNull
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import dev.hearth.domain.EventDraft
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** Reads what Home Assistant's calendar API answers. Pure, so it is tested on the JVM. */
 object HaCalendar {
@@ -43,6 +48,7 @@ object HaCalendar {
         return CalendarEvent(
             calendarId, o.text("summary") ?: "", start, if (end == null || end < atLeast) atLeast else end, allDay,
             o.text("location"), o.text("description")?.let(::plain)?.ifBlank { null },
+            uid = o.text("uid"), recurrenceId = o.text("recurrence_id"), repeats = o.text("rrule") != null || o.text("recurrence_id") != null,
         )
     }
 
@@ -57,6 +63,26 @@ object HaCalendar {
         return at to false
     }
 
+    /** A calendar entity's `supported_features`: 1 add, 2 delete, 4 change. */
+    fun withFeatures(c: CalendarInfo, features: Int) = c.copy(canCreate = features and 1 != 0, canDelete = features and 2 != 0, canUpdate = features and 4 != 0)
+
+    /** The event as Home Assistant's calendar commands take it. A whole day is a date, a time carries the home's offset. */
+    fun body(e: EventDraft): JsonObject = buildJsonObject {
+        put("summary", e.title)
+        if (e.allDay) { put("dtstart", e.start.toLocalDate().toString()); put("dtend", maxOf(e.end.toLocalDate(), e.start.toLocalDate().plusDays(1)).toString()) }
+        // Home Assistant turns down an event that has no length.
+        else { put("dtstart", stamp(e.start)); put("dtend", stamp(maxOf(e.end, e.start.plusMinutes(15)))) }
+        e.location?.takeIf { it.isNotBlank() }?.let { put("location", it) }
+        e.description?.takeIf { it.isNotBlank() }?.let { put("description", it) }
+    }
+    private fun stamp(t: LocalDateTime) = t.atZone(CalendarZone).toOffsetDateTime().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
+
+    /** Which event a change or delete is about: one time only, for one that repeats. */
+    fun target(e: CalendarEvent): JsonObject = buildJsonObject {
+        put("entity_id", e.calendarId); put("uid", e.uid ?: error("no uid"))
+        e.recurrenceId?.let { put("recurrence_id", it) }
+    }
+
     /** Google keeps descriptions as HTML. */
     internal fun plain(html: String): String = html
         .replace(Regex("(?i)<br\\s*/?>|</p>|</div>|</li>"), "\n").replace(Regex("(?i)<li[^>]*>"), "• ")
@@ -68,11 +94,13 @@ object HaCalendar {
     private fun JsonObject.text(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
 }
 
-/** Google Calendar and any other calendar Home Assistant has. Read only. */
+/** Google Calendar and any other calendar Home Assistant has. Events are added, changed and deleted as far as each calendar allows. */
 class HaCalendarRepository(private val client: HaClient, private val clock: Clock = SystemClock) : CalendarRepository {
     private val _state = MutableStateFlow(CalendarState())
     override val state: StateFlow<CalendarState> = _state.asStateFlow()
     private val lock = Mutex()
+    /** A month the calendar screen moved to, read along with what's near. */
+    @Volatile private var month: YearMonth? = null
     /** How many reads in a row each known calendar has been absent from Home Assistant's list. */
     private var absent = emptyMap<String, Int>()
 
@@ -80,8 +108,12 @@ class HaCalendarRepository(private val client: HaClient, private val clock: Cloc
     override suspend fun refresh() = lock.withLock {
         val old = _state.value
         try {
-            val (from, to) = Calendars.range(calendarNow(clock.nowMs())).let { (a, b) -> a.atStartOfDay(CalendarZone).toInstant() to b.atStartOfDay(CalendarZone).toInstant() }
-            val listed = HaCalendar.calendars(client.calendars())
+            val (from, to) = Calendars.range(calendarNow(clock.nowMs()), month).let { (a, b) -> a.atStartOfDay(CalendarZone).toInstant() to b.atStartOfDay(CalendarZone).toInstant() }
+            // What each may do. When that can't be read this time, it may still do what it could before.
+            val listed = HaCalendar.calendars(client.calendars()).map { c ->
+                val f = try { client.state(c.id)?.int("supported_features") } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                if (f != null) HaCalendar.withFeatures(c, f) else old.info(c.id)?.let { was -> c.copy(canCreate = was.canCreate, canUpdate = was.canUpdate, canDelete = was.canDelete) } ?: c
+            }
             // While Home Assistant starts up, its list is empty or short. A calendar is only gone once it stays away.
             absent = old.calendars.map { it.id }.filter { id -> listed.none { it.id == id } }.associateWith { (absent[it] ?: 0) + 1 }
             val waiting = old.calendars.filter { (absent[it.id] ?: GONE_AFTER) < GONE_AFTER }
@@ -110,6 +142,34 @@ class HaCalendarRepository(private val client: HaClient, private val clock: Cloc
         } catch (_: Exception) {
             _state.value = old.copy(stale = true, missed = old.calendars.map { it.id }.toSet())
         }
+    }
+
+    override suspend fun look(month: YearMonth?) {
+        val near = Calendars.range(calendarNow(clock.nowMs()))
+        val was = this.month
+        this.month = month
+        // Only a month outside what is already read needs a read.
+        if (month != null && month != was && (month.atDay(1) < near.first || month.atEndOfMonth() >= near.second)) refresh()
+    }
+
+    override suspend fun create(calendarId: String, e: EventDraft): Result<Unit> = edit {
+        client.command(buildJsonObject { put("type", "calendar/event/create"); put("entity_id", calendarId); put("event", HaCalendar.body(e)) })
+    }
+
+    /** Only in place: see [CalendarState.canChange] for why a calendar that can't is never worked around. */
+    override suspend fun update(old: CalendarEvent, e: EventDraft): Result<Unit> = edit {
+        client.command(JsonObject(HaCalendar.target(old) + mapOf("type" to JsonPrimitive("calendar/event/update"), "event" to HaCalendar.body(e))))
+    }
+
+    override suspend fun delete(e: CalendarEvent): Result<Unit> = edit {
+        client.command(JsonObject(HaCalendar.target(e) + ("type" to JsonPrimitive("calendar/event/delete"))))
+    }
+
+    /** Does it, then reads again so the wall shows what Home Assistant now has, also after a failure: the answer may be lost after the work was done. */
+    private suspend fun edit(block: suspend () -> Unit): Result<Unit> {
+        val r = try { block(); Result.success(Unit) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+        refresh()
+        return r
     }
 
     private companion object { const val GONE_AFTER = 4 }
