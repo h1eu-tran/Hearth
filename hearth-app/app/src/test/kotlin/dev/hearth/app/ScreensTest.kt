@@ -276,20 +276,20 @@ class ScreensTest {
         assertTrue("no if inside an if", compose.onAllNodes(hasText("Nếu") and hasClickAction()).fetchSemanticsNodes().isEmpty())
         assertTrue("closing would ask first", live.sheetDirty)
         press("Đèn bàn")
-        press("Thêm bước này")
+        press(if (sees("Thêm vào Thì")) "Thêm vào Thì" else if (sees("Thêm vào Không thì")) "Thêm vào Không thì" else "Thêm bước này")
         until("back at the if") { sees("Không thì (không bắt buộc)") }
         press("Thêm bước")
         press("Chờ")
         press("5 giây")
-        press("Thêm bước này")
+        press(if (sees("Thêm vào Thì")) "Thêm vào Thì" else if (sees("Thêm vào Không thì")) "Thêm vào Không thì" else "Thêm bước này")
         until("both sides") { sees("Chờ 5 giây") }
         picture("auto_5_if")
-        press("Thêm bước này")
+        press(if (sees("Thêm vào Thì")) "Thêm vào Thì" else if (sees("Thêm vào Không thì")) "Thêm vào Không thì" else "Thêm bước này")
         until("its own steps") { sees("Tên (để trống thì lấy theo trang Khi nào)") }
         picture("auto_6_steps")
         press("Tạo tự động")
-        until("saved") { g.config.config.value.automations.any { it.name == "Hoàng hôn" } }
-        val made = g.config.config.value.automations.single { it.name == "Hoàng hôn" }
+        until("saved") { g.config.config.value.automations.any { it.name == "Hoàng hôn: Nếu PC đang bật và Đèn bàn đang bật" } }
+        val made = g.config.config.value.automations.single { it.name == "Hoàng hôn: Nếu PC đang bật và Đèn bàn đang bật" }
         val iff = (made.action as dev.hearth.model.AutomationAction.RunSteps).steps.single() as dev.hearth.model.Step.If
         assertEquals(listOf(dev.hearth.model.Condition.PcIs(true), dev.hearth.model.Condition.DeviceIs("desk_lamp", true)), iff.conditions)
         assertEquals("desk_lamp", (iff.then.single() as dev.hearth.model.Step.DeviceSet).deviceId)

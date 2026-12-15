@@ -266,7 +266,7 @@ internal fun BoxScope.SceneRunPanel() {
                     StepIcon(s.status)
                     Spacer(Modifier.width(10.dp))
                     Column {
-                        Text(s.label, style = HearthType.Small.copy(color = if (s.status == StepStatus.PENDING) HearthColors.Muted else HearthColors.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(s.label, style = HearthType.Small.copy(color = if (s.status == StepStatus.PENDING) HearthColors.Muted else HearthColors.Text), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (s.detail != null && s.status == StepStatus.FAILED) Text(s.detail!!, style = HearthType.Tiny, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }

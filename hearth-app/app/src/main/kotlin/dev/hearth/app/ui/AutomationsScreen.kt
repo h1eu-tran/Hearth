@@ -129,7 +129,7 @@ internal fun AutomationsPage() {
 private fun doing(act: AutomationAction, cfg: HearthConfig, labeler: ViStepLabeler, lang: Language): Pair<String, String> = when (act) {
     is AutomationAction.RunScene -> cfg.scene(act.sceneId).let { s -> (s?.icon ?: "circle-alert") to if (s == null) lang.t("Cảnh này đã bị xóa", "That scene was deleted") else lang.t("Chạy cảnh ${s.name}", "Run ${s.name}") }
     is AutomationAction.RunSteps -> (act.steps.firstOrNull()?.let { stepIcon(it, cfg) } ?: "list-checks") to
-        (act.steps.firstOrNull()?.let { labeler.label(it) } ?: lang.t("Chưa có bước nào", "No steps yet")) + if (act.steps.size > 1) lang.t(" và ${act.steps.size - 1} bước nữa", " and ${act.steps.size - 1} more") else ""
+        (act.steps.firstOrNull()?.let { s -> labeler.label(s) + ((s as? Step.If)?.then?.firstOrNull()?.let { lang.t(" thì ", " then ") + labeler.label(it) } ?: "") } ?: lang.t("Chưa có bước nào", "No steps yet")) + if (act.steps.size > 1) lang.t(" và ${act.steps.size - 1} bước nữa", " and ${act.steps.size - 1} more") else ""
     is AutomationAction.Alert -> "bell-ring" to lang.t("Báo “${act.title}”", "Alert “${act.title}”")
 }
 
@@ -238,7 +238,7 @@ private fun TriggerSettings(cfg: HearthConfig, t: Trigger, set: (Trigger) -> Uni
     when (t) {
         is Trigger.Time -> {
             fun by(n: Int) = set(t.copy(minuteOfDay = (t.minuteOfDay + n).mod(1440)))
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) { Stepper("%02d".format(t.minuteOfDay / 60), { by(-60) }, { by(60) }); Stepper("%02d".format(t.minuteOfDay % 60), { by(-5) }, { by(5) }) }
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) { Stepper("%02d".format(t.minuteOfDay / 60), { by(-60) }, { by(60) }, label = tr("Giờ", "Hour")); Stepper("%02d".format(t.minuteOfDay % 60), { by(-5) }, { by(5) }, label = tr("Phút", "Minute")) }
             Spacer(Modifier.height(12.dp))
             DayPicker(t.days, true) { set(t.copy(days = it)) }
         }
@@ -246,7 +246,7 @@ private fun TriggerSettings(cfg: HearthConfig, t: Trigger, set: (Trigger) -> Uni
             t.offsetMin == 0 -> if (t.event == SunEvent.SUNSET) tr("Đúng lúc hoàng hôn", "Right at sunset") else tr("Đúng lúc bình minh", "Right at sunrise")
             t.offsetMin < 0 -> tr("Trước ${-t.offsetMin} phút", "${-t.offsetMin} min before")
             else -> tr("Sau ${t.offsetMin} phút", "${t.offsetMin} min after")
-        }, { set(t.copy(offsetMin = (t.offsetMin - 15).coerceAtLeast(-180))) }, { set(t.copy(offsetMin = (t.offsetMin + 15).coerceAtMost(180))) })
+        }, { set(t.copy(offsetMin = (t.offsetMin - 15).coerceAtLeast(-180))) }, { set(t.copy(offsetMin = (t.offsetMin + 15).coerceAtMost(180))) }, label = tr("Sớm hoặc muộn hơn", "Earlier or later"))
         is Trigger.InternetDown -> Pick(listOf(1, 2, 5, 10), t.forMin, { lang.t("$it phút", "$it min") }) { set(t.copy(forMin = it)) }
         is Trigger.TabletIdle -> Pick(listOf(10, 30, 60, 120), t.minutes, { lang.t("$it phút", "$it min") }) { set(t.copy(minutes = it)) }
         is Trigger.DeviceOffline -> Pick(cfg.devices, cfg.device(t.deviceId), { it.name }) { set(t.copy(deviceId = it.id)) }
@@ -288,7 +288,7 @@ private fun Picked(icon: String, text: String, tint: Color, change: () -> Unit) 
         Spacer(Modifier.width(14.dp))
         Text(text, style = HearthType.Label, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(14.dp))
-        HButton(tr("Đổi", "Change"), change, icon = "list-checks", compact = true)
+        HButton(tr("Đổi", "Change"), change, icon = "pencil", compact = true)
     }
 }
 
@@ -308,6 +308,9 @@ private fun ColumnScope.AutomationEditor(initial: Automation, isNew: Boolean, cl
     var choosingDo by remember { mutableStateOf(isNew) }
     // Its own steps stay here while a scene or an alert is tried instead.
     var own by remember { mutableStateOf((initial.action as? AutomationAction.RunSteps)?.steps.orEmpty()) }
+    var ownAlert by remember { mutableStateOf(initial.action as? AutomationAction.Alert ?: AutomationAction.Alert("")) }
+    // Kept while a step is edited in its place, so coming back finds the page where it was.
+    val scrolls = AutomationPage.entries.associateWith { rememberScrollState() }
     // The step being edited, which takes over the sheet. The place after the last one is a new step.
     var editing by remember { mutableStateOf<Int?>(null) }
     val t = a.trigger
@@ -315,10 +318,17 @@ private fun ColumnScope.AutomationEditor(initial: Automation, isNew: Boolean, cl
     val dirty = a != initial || (isNew && (whenPicked || doPicked))
     fun steps(l: List<Step>) { own = l; a = a.copy(action = AutomationAction.RunSteps(l)) }
     editing?.let { i ->
-        StepEditor(own.getOrNull(i), { editing = null }, inForm = true, keep = dirty) { st -> steps(own.put(i, st)) }
+        StepEditor(own.getOrNull(i), { editing = null }, inForm = true, keep = dirty, place = a.name.ifBlank { if (isNew) lang.t("Tự động mới", "New automation") else initial.name }) { st -> steps(own.put(i, st)) }
         return
     }
-    val autoName = if (whenPicked && ready(t)) triggerText(t, lang, cfg) else ""
+    val whenText = if (whenPicked && ready(t)) triggerText(t, lang, cfg) else ""
+    val doText = if (!doPicked) "" else when (act) {
+        is AutomationAction.RunScene -> cfg.scene(act.sceneId)?.let { lang.t("chạy ${it.name}", "run ${it.name}") }.orEmpty()
+        is AutomationAction.Alert -> lang.t("báo cho tôi", "alert me")
+        is AutomationAction.RunSteps -> act.steps.firstOrNull { it !is Step.If }?.let { labeler.label(it) } ?: act.steps.firstOrNull()?.let { labeler.label(it) }.orEmpty()
+    }
+    // Named after both pages, so two sunset rules don't get the same name.
+    val autoName = listOf(whenText, doText).filter { it.isNotEmpty() }.joinToString(": ")
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(if (isNew) tr("Tự động mới", "New automation") else tr("Sửa tự động", "Edit automation"), style = HearthType.Title, modifier = Modifier.weight(1f))
         if (!isNew) HButton(tr("Xóa", "Delete"), { close(); val old = g.config.config.value.automations; val at = old.indexOfFirst { it.id == a.id }; ui.change(g, lang.t("Đã xóa ${initial.name}", "${initial.name} deleted"), undo = { c -> old.getOrNull(at)?.let { c.copy(automations = c.automations.putBack(it, at)) } ?: c }) { c -> c.copy(automations = c.automations.filterNot { it.id == a.id }) } }, icon = "trash", style = ButtonStyle.DANGER, compact = true)
@@ -327,11 +337,15 @@ private fun ColumnScope.AutomationEditor(initial: Automation, isNew: Boolean, cl
     Segmented(listOf(AutomationPage.WHEN to tr("1. Khi nào", "1. When"), AutomationPage.DO to tr("2. Làm gì", "2. Do what")), page, { page = it }, Modifier.fillMaxWidth(), fill = true)
     Spacer(Modifier.height(14.dp))
     key(page) {
-        val scroll = rememberScrollState()
+        val scroll = scrolls.getValue(page)
         // The same height on both pages, so the buttons stay where they are.
         Column(Modifier.fillMaxWidth().weight(1f, fill = false).height(430.dp).fadeEnd(scroll).verticalScroll(scroll)) {
             if (page == AutomationPage.WHEN) {
-                if (choosingWhen) TriggerChips(cfg, t.takeIf { whenPicked }) { a = a.copy(trigger = it); whenPicked = true; choosingWhen = false }
+                if (choosingWhen) TriggerChips(cfg, t.takeIf { whenPicked }) {
+                    // The one already picked keeps its time, device or level instead of starting over.
+                    if (!(whenPicked && it::class == t::class)) a = a.copy(trigger = it)
+                    whenPicked = true; choosingWhen = false
+                }
                 else {
                     Picked(triggerIcon(t), when {
                         ready(t) -> triggerText(t, lang, cfg)
@@ -343,7 +357,7 @@ private fun ColumnScope.AutomationEditor(initial: Automation, isNew: Boolean, cl
                     ConditionChips(cfg, a.conditions, more = true) { a = a.copy(conditions = it) }
                 }
             } else {
-                if (autoName.isNotEmpty()) { RuleLine(tr("Khi", "When"), triggerIcon(t), autoName, HearthColors.Sky); Spacer(Modifier.height(14.dp)) }
+                if (whenText.isNotEmpty()) { RuleLine(tr("Khi", "When"), triggerIcon(t), whenText, HearthColors.Sky); Spacer(Modifier.height(14.dp)) }
                 if (choosingDo) {
                     fun pick(x: AutomationAction) { a = a.copy(action = x); doPicked = true; choosingDo = false }
                     val chosen = act.takeIf { doPicked }
@@ -356,7 +370,7 @@ private fun ColumnScope.AutomationEditor(initial: Automation, isNew: Boolean, cl
                             if (own.isEmpty()) editing = 0
                         }
                         Choice("bell-ring", tr("Báo cho tôi", "Alert me"), tr("Hiện thông báo trên tablet", "Shows a notification on the tablet"), HearthColors.Amber, chosen is AutomationAction.Alert) {
-                            pick(act as? AutomationAction.Alert ?: initial.action as? AutomationAction.Alert ?: AutomationAction.Alert(""))
+                            pick(ownAlert)
                         }
                     }
                     if (cfg.scenes.isNotEmpty()) Heading(tr("Cảnh đã tạo", "Scenes you made"))
@@ -374,7 +388,7 @@ private fun ColumnScope.AutomationEditor(initial: Automation, isNew: Boolean, cl
                     }, HearthColors.Mint) { choosingDo = true }
                     when (act) {
                         is AutomationAction.RunSteps -> StepDraft(act.steps, ::steps) { editing = it ?: own.size }
-                        is AutomationAction.Alert -> Field(tr("Nội dung báo", "Alert text"), act.title, { a = a.copy(action = act.copy(title = it)) }, hint = autoName, key = a.id, autosave = false)
+                        is AutomationAction.Alert -> Field(tr("Nội dung báo", "Alert text"), act.title, { ownAlert = act.copy(title = it); a = a.copy(action = ownAlert) }, hint = whenText, key = a.id, autosave = false)
                         is AutomationAction.RunScene -> cfg.scene(act.sceneId)?.let { s ->
                             Text(s.steps.joinToString(", ") { labeler.label(it) }.ifEmpty { tr("Cảnh này chưa có bước nào", "This scene has no steps yet") }, style = HearthType.Small, maxLines = 3, overflow = TextOverflow.Ellipsis)
                         }
@@ -395,13 +409,13 @@ private fun ColumnScope.AutomationEditor(initial: Automation, isNew: Boolean, cl
     else {
         val problem = noWhen ?: when {
             !doPicked -> tr("Chọn việc để làm", "Pick something to do")
-            act is AutomationAction.RunSteps && act.steps.isEmpty() -> tr("Thêm ít nhất một bước ở trang Làm gì", "Add at least one step on the second page")
+            act is AutomationAction.RunSteps && act.steps.isEmpty() -> if (page == AutomationPage.DO) tr("Thêm ít nhất một bước", "Add at least one step") else tr("Thêm ít nhất một bước ở trang Làm gì", "Add at least one step on the second page")
             act is AutomationAction.RunScene && cfg.scene(act.sceneId) == null -> tr("Cảnh này đã bị xóa, chọn việc khác ở trang Làm gì", "That scene was deleted, pick something else on the second page")
             else -> null
         }
         SaveBar(dirty, problem == null, if (isNew) tr("Tạo tự động", "Create automation") else tr("Lưu", "Save"), {
             // What was left empty is named after the trigger.
-            val done = a.copy(name = a.name.trim().ifEmpty { autoName }, action = if (act is AutomationAction.Alert && act.title.isBlank()) act.copy(title = autoName) else act)
+            val done = a.copy(name = a.name.trim().ifEmpty { autoName }, action = if (act is AutomationAction.Alert && act.title.isBlank()) act.copy(title = whenText) else act)
             ui.save(g, lang.t("Đã lưu “${done.name}”", "“${done.name}” saved")) { c -> c.copy(automations = if (c.automations.any { it.id == a.id }) c.automations.map { if (it.id == a.id) done else it } else c.automations + done) }
             close()
         }, close, isNew = isNew, problem = problem)

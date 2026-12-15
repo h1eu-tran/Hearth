@@ -279,7 +279,14 @@ private fun kindOf(s: Step?) = when (s) {
  * An "if" inside an "if" can't be added here, only changed when it came from a backup, because the levels would be hard to follow.
  */
 @Composable
-internal fun ColumnScope.StepEditor(initial: Step?, close: () -> Unit, inForm: Boolean = false, keep: Boolean = false, insideIf: Boolean = false, onSave: (Step) -> Unit) {
+internal fun ColumnScope.StepEditor(
+    initial: Step?, close: () -> Unit, inForm: Boolean = false, keep: Boolean = false, insideIf: Boolean = false,
+    /** Where this step goes, such as "New automation › If › Then", so three forms deep still says where. */
+    place: String? = null,
+    /** The save button of a new step, when "Add this step" doesn't say enough. */
+    addLabel: String? = null,
+    onSave: (Step) -> Unit,
+) {
     val shell = LocalShell.current
     val g = LocalGraph.current
     val lang = LocalLang.current
@@ -302,12 +309,17 @@ internal fun ColumnScope.StepEditor(initial: Step?, close: () -> Unit, inForm: B
     if (open != null && iff != null) {
         val (otherwise, at) = open
         val side = if (otherwise) iff.otherwise else iff.then
-        StepEditor(at?.let { side.getOrNull(it) }, { inner = null }, inForm = true, keep = dirty || keep, insideIf = true) { st ->
+        val sideName = if (otherwise) lang.t("Không thì", "Otherwise") else lang.t("Thì", "Then")
+        StepEditor(
+            at?.let { side.getOrNull(it) }, { inner = null }, inForm = true, keep = dirty || keep, insideIf = true,
+            place = listOfNotNull(place, lang.t("Nếu", "If"), sideName).joinToString(" › "), addLabel = lang.t("Thêm vào $sideName", "Add to $sideName"),
+        ) { st ->
             step = if (otherwise) iff.copy(otherwise = side.put(at, st)) else iff.copy(then = side.put(at, st))
         }
         return
     }
-    Text(if (initial == null) tr("Thêm bước", "Add a step") else tr("Sửa bước", "Edit step"), style = HearthType.Title)
+    if (place != null) Text(place, style = HearthType.Tiny, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 4.dp))
+    Text(when { initial != null -> tr("Sửa bước", "Edit step"); kind == StepKind.IF -> tr("Thêm bước Nếu", "Add an if"); else -> tr("Thêm bước", "Add a step") }, style = HearthType.Title)
     Spacer(Modifier.height(14.dp))
     ChipFlow { StepKind.entries.filter { it != StepKind.IF || !insideIf || initial is Step.If }.forEach { k ->
         Chip(lang.t(k.vi, k.en), kind == k, { if (kind != k) { others[kind] = step; kind = k; step = others[k] ?: emptyIf.takeIf { k == StepKind.IF } } }, icon = k.icon)
@@ -369,7 +381,7 @@ internal fun ColumnScope.StepEditor(initial: Step?, close: () -> Unit, inForm: B
         else -> null
     }
     SaveBar(
-        dirty, problem == null, when { initial != null -> tr("Lưu bước", "Save step"); inForm -> tr("Thêm bước này", "Add this step"); else -> tr("Thêm vào cảnh", "Add to scene") },
+        dirty, problem == null, when { initial != null -> tr("Lưu bước", "Save step"); addLabel != null -> addLabel; inForm -> tr("Thêm bước này", "Add this step"); else -> tr("Thêm vào cảnh", "Add to scene") },
         { step?.let { onSave(it) }; close() }, close, isNew = initial == null, problem = problem, keep = keep,
     )
     Spacer(Modifier.height(8.dp))
@@ -736,14 +748,14 @@ internal fun ConditionChips(cfg: HearthConfig, list: List<Condition>, more: Bool
             Chip(ConditionWords.text(c, cfg, lang).replaceFirstChar { it.uppercase() }, c in list, { if (c in list) set(list - c) else add(c) })
         }
         if (more) {
-            if (cfg.devices.any { isToggleable(it.type) }) Chip(tr("Thiết bị…", "A device…"), unfolded == "device", { unfolded = if (unfolded == "device") null else "device" }, icon = "power")
-            Chip(tr("Giờ khác…", "Other hours…"), unfolded == "time", { unfolded = if (unfolded == "time") null else "time" }, icon = "clock")
+            if (cfg.devices.any { isToggleable(it.type) }) Chip(tr("Thiết bị…", "A device…"), false, { unfolded = if (unfolded == "device") null else "device" }, icon = if (unfolded == "device") "chevron-up" else "chevron-down")
+            Chip(tr("Giờ khác…", "Other hours…"), false, { unfolded = if (unfolded == "time") null else "time" }, icon = if (unfolded == "time") "chevron-up" else "chevron-down")
         }
     }
     when (unfolded) {
         "device" -> {
             var on by remember { mutableStateOf(true) }
-            Spacer(Modifier.height(14.dp))
+            Text(tr("Thêm điều kiện: thiết bị nào, đang bật hay đang tắt", "Add a condition: which device, on or off"), style = HearthType.Small, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
             Pick(listOf(true, false), on, { if (it) lang.t("Đang bật", "Is on") else lang.t("Đang tắt", "Is off") }) { on = it }
             Spacer(Modifier.height(10.dp))
             Pick(cfg.devices.filter { isToggleable(it.type) }, null, { it.name }) { add(Condition.DeviceIs(it.id, on)); unfolded = null }
@@ -752,7 +764,7 @@ internal fun ConditionChips(cfg: HearthConfig, list: List<Condition>, more: Bool
             val now = list.firstNotNullOfOrNull { it as? Condition.TimeBetween }
             var from by remember { mutableIntStateOf(now?.fromMinute ?: (22 * 60)) }
             var to by remember { mutableIntStateOf(now?.toMinute ?: (6 * 60)) }
-            Spacer(Modifier.height(14.dp))
+            Text(tr("Thêm điều kiện: chỉ trong khung giờ này", "Add a condition: only between these hours"), style = HearthType.Small, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(tr("Từ", "From"), style = HearthType.Small)
                 Stepper(minuteLabel(from), { from = (from - 30).mod(1440) }, { from = (from + 30).mod(1440) }, label = tr("Từ", "From"))
