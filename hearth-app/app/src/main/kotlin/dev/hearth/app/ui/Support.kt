@@ -86,7 +86,7 @@ fun friendlyError(e: Throwable, lang: Language): String {
         all.any { it is javax.net.ssl.SSLException } -> lang.t("Kết nối bảo mật bị từ chối. Thử ghép nối lại.", "The secure connection was refused. Try pairing again.")
         Regex("\\b401\\b|\\b403\\b|unauthori[sz]ed", RegexOption.IGNORE_CASE).containsMatchIn(msg) -> lang.t("Mã truy cập không đúng hoặc đã hết hạn.", "The access token is wrong or expired.")
         Regex("\\b404\\b").containsMatchIn(msg) -> lang.t("Không tìm thấy mục này ở phía bên kia.", "The other end doesn't have that.")
-        msg.isBlank() || Regex("Exception|/\\d+\\.\\d+|\\bat [a-z]+\\.|ms\\b|port \\d").containsMatchIn(msg) -> lang.t("Chưa làm được. Thử lại sau chút nữa.", "That didn't work. Try again in a moment.")
+        msg.isBlank() || Regex("Exception|/\\d+\\.\\d+|\\bat [a-z]+\\.|\\d+\\s?ms\\b|port \\d").containsMatchIn(msg) -> lang.t("Chưa làm được. Thử lại sau chút nữa.", "That didn't work. Try again in a moment.")
         else -> msg
     }
 }

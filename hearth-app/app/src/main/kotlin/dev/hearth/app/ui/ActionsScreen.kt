@@ -189,6 +189,8 @@ private fun ColumnScope.ActionEditor(initial: CustomAction, isNew: Boolean, clos
         onCancel = close,
         onSave = {
             val saved = a
+            // Where it will sit, counted before the save lands, so the page always exists once it does.
+            val slot = g.config.config.value.actions.count { it.id != saved.id }
             ui.save(g, if (isNew) lang.t("Đã thêm ${saved.name}", "${saved.name} added") else lang.t("Đã lưu ${saved.name}", "${saved.name} saved")) { c ->
                 when {
                     isNew -> c.copy(actions = c.actions + saved)
@@ -197,7 +199,7 @@ private fun ColumnScope.ActionEditor(initial: CustomAction, isNew: Boolean, clos
                 }
             }
             // A new button lands on the last page: show it there.
-            if (isNew) shell.pages[Section.ACTIONS] = g.config.config.value.actions.size / PER_PAGE
+            if (isNew) shell.pages[Section.ACTIONS] = slot / PER_PAGE
             close()
         },
     )
