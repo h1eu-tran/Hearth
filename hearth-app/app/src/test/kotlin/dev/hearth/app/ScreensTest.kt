@@ -333,6 +333,15 @@ class ScreensTest {
         until("saved") { g.config.config.value.scenes.single { it.id == "work" }.steps != before }
         assertEquals(listOf(before[1], before[2], before[0]) + before.drop(3), g.config.config.value.scenes.single { it.id == "work" }.steps)
         assertTrue("holding didn't open the step", live.sheet == null)
+        // A second drag lifts the step now in that place, not the one that was there before the first.
+        val once = g.config.config.value.scenes.single { it.id == "work" }.steps
+        val third = compose.onAllNodes(hasText(dev.hearth.app.ViStepLabeler { g.config.config.value }.label(once[2])) and hasClickAction()).onFirst()
+        third.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(1_000)
+        repeat(20) { compose.onRoot().performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(0f, -h * 1.3f / 20)) }; compose.mainClock.advanceTimeBy(16) }
+        compose.onRoot().performTouchInput { up() }
+        until("saved again") { g.config.config.value.scenes.single { it.id == "work" }.steps != once }
+        assertEquals(listOf(once[0], once[2], once[1]) + once.drop(3), g.config.config.value.scenes.single { it.id == "work" }.steps)
     }
     /** A scene picked on the second page takes more steps: its own are copied in, then the new one goes after them. */
     @Test fun aSceneRunTakesMoreSteps() {

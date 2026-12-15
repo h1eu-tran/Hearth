@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -243,6 +244,8 @@ private fun SceneSteps(scene: Scene, m: Modifier) {
     var from by remember(scene.id) { mutableIntStateOf(-1) }
     var dragY by remember(scene.id) { mutableFloatStateOf(0f) }
     val shown = if (dragged != null) order else scene.steps
+    // The gesture below lives as long as the scene is shown, so it reads the steps as they are now, not as they were when it began.
+    val steps by rememberUpdatedState(scene.steps)
     fun edit(i: Int?) {
         shell.sheet = SheetRequest(720.dp) { close ->
             val old = i?.let { scene.steps.getOrNull(it) }
@@ -293,7 +296,7 @@ private fun SceneSteps(scene: Scene, m: Modifier) {
                 detectDragGesturesAfterLongPress(
                     onDragStart = { at ->
                         list.layoutInfo.visibleItemsInfo.firstOrNull { at.y.toInt() in it.offset until it.offset + it.size }?.let {
-                            order = scene.steps; from = it.index; dragged = it.index; dragY = 0f
+                            order = steps; from = it.index; dragged = it.index; dragY = 0f
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         }
                     },
@@ -314,7 +317,7 @@ private fun SceneSteps(scene: Scene, m: Modifier) {
                     onDragEnd = {
                         val to = dragged
                         if (to != null && to != from && from >= 0) {
-                            val st = scene.steps.getOrNull(from)
+                            val st = steps.getOrNull(from)
                             val was = from
                             if (st != null) ui.change(g, lang.t("Đã chuyển “${labeler.label(st)}” lên bước ${to + 1}", "Moved “${labeler.label(st)}” to step ${to + 1}"),
                                 undo = { c -> c.editScene(scene.id) { s -> if (s.steps.getOrNull(to) == st) s.copy(steps = s.steps.toMutableList().also { it.add(was, it.removeAt(to)) }) else s } },
