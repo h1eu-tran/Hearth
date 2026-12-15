@@ -313,6 +313,27 @@ class ScreensTest {
         compose.mainClock.advanceTimeBy(600)
         assertTrue("back where it was", !live.sheetDirty)
     }
+    /** Holding a step and dragging it moves it, without also opening it. */
+    @Test fun aStepIsHeldAndDraggedIntoPlace() {
+        val g = liveHome()
+        val before = g.config.config.value.scenes.single { it.id == "work" }.steps
+        live.sceneId = "work"
+        live.open(Section.SCENES, 0)
+        until("steps shown") { sees("Bật PC") }
+        val row = compose.onAllNodes(hasText("Bật PC") and hasClickAction()).onFirst()
+        val h = row.fetchSemanticsNode().size.height.toFloat()
+        row.performTouchInput { down(center) }
+        // Held long enough to lift it.
+        compose.mainClock.advanceTimeBy(1_000)
+        // Two rows down, in small moves the way a finger goes.
+        repeat(20) { compose.onRoot().performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(0f, h * 2.3f / 20)) }; compose.mainClock.advanceTimeBy(16) }
+        compose.mainClock.advanceTimeBy(300)
+        picture("scene_drag")
+        compose.onRoot().performTouchInput { up() }
+        until("saved") { g.config.config.value.scenes.single { it.id == "work" }.steps != before }
+        assertEquals(listOf(before[1], before[2], before[0]) + before.drop(3), g.config.config.value.scenes.single { it.id == "work" }.steps)
+        assertTrue("holding didn't open the step", live.sheet == null)
+    }
     /** A scene picked on the second page takes more steps: its own are copied in, then the new one goes after them. */
     @Test fun aSceneRunTakesMoreSteps() {
         val g = liveHome()
@@ -366,6 +387,7 @@ class ScreensTest {
         until("it picked a side") { sees("Chờ 60 giây") && sees("Không đúng: từ 17:00 đến 02:00 và Đèn bàn đang tắt") }
         picture("scene_if_running")
     }
+    @Test fun scenesLarge() = shot("large_scenes", fontScale = 1.15f, graph = { g -> runBlocking { g.config.update { it.copy(tablet = it.tablet.copy(uiSize = dev.hearth.model.UiSize.LARGE)) } } }) { open(Section.SCENES, 0) }
     @Test fun automationEditorLarge() = shot("large_edit_automation", fontScale = 1.15f, graph = { g -> runBlocking { g.config.update { it.copy(tablet = it.tablet.copy(uiSize = dev.hearth.model.UiSize.LARGE)) } } }, tap = "Bật đèn cổng khi hoàng hôn") { open(Section.SCENES, 1) }
 
     @Test fun aShortPressNeverShutsThePcDown() {

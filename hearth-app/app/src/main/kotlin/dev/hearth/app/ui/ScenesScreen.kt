@@ -4,10 +4,19 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -174,12 +183,12 @@ internal fun stepIcon(s: Step, cfg: HearthConfig) = when (s) {
 
 /** One step of a list: tap to change it, arrows to move it. An "if" says underneath what each of its sides does. */
 @Composable
-internal fun StepRow(i: Int, st: Step, last: Boolean, edit: () -> Unit, up: () -> Unit, down: () -> Unit, remove: () -> Unit) {
+internal fun StepRow(i: Int, st: Step, last: Boolean, edit: () -> Unit, up: () -> Unit, down: () -> Unit, remove: () -> Unit, modifier: Modifier = Modifier) {
     val g = LocalGraph.current
     val cfg by g.config.config.state()
     val labeler = remember { ViStepLabeler { g.config.config.value } }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).pressable(edit, shape = HearthShapeSmall).clip(HearthShapeSmall).background(HearthColors.Card2).border(1.dp, HearthColors.Border, HearthShapeSmall).padding(start = 14.dp, end = 2.dp),
+        modifier.fillMaxWidth().heightIn(min = 52.dp).pressable(edit, shape = HearthShapeSmall).clip(HearthShapeSmall).background(HearthColors.Card2).border(1.dp, HearthColors.Border, HearthShapeSmall).padding(start = 14.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("${i + 1}", style = HearthType.Small, modifier = Modifier.width(24.dp))
@@ -211,6 +220,9 @@ internal fun StepDraft(steps: List<Step>, set: (List<Step>) -> Unit, edit: (Int?
 /** Puts [st] at [at], or at the end when there is nothing there yet. */
 internal fun List<Step>.put(at: Int?, st: Step): List<Step> = if (at == null || at !in indices) this + st else mapIndexed { i, old -> if (i == at) st else old }
 
+/** More than this and a scene that can't work keeps the tablet busy for too long. */
+private const val MAX_RETRIES = 5
+
 @Composable
 private fun SceneSteps(scene: Scene, m: Modifier) {
     val g = LocalGraph.current
@@ -222,6 +234,15 @@ private fun SceneSteps(scene: Scene, m: Modifier) {
     fun steps(f: (MutableList<Step>) -> Unit) = g.editScene(scene.id) { it.copy(steps = it.steps.toMutableList().also(f)) }
     /** Moves the step that was tapped. A second tap that lands after it has moved does nothing. */
     fun move(i: Int, st: Step, to: Int) = steps { if (it.getOrNull(i) == st && to in it.indices) it.add(to, it.removeAt(i)) }
+    val list = rememberLazyListState()
+    val haptic = LocalHapticFeedback.current
+    val labeler = remember { ViStepLabeler { g.config.config.value } }
+    // While a step is dragged the list follows the finger here; the saved order changes once, when it is let go.
+    var order by remember(scene.id) { mutableStateOf(scene.steps) }
+    var dragged by remember(scene.id) { mutableStateOf<Int?>(null) }
+    var from by remember(scene.id) { mutableIntStateOf(-1) }
+    var dragY by remember(scene.id) { mutableFloatStateOf(0f) }
+    val shown = if (dragged != null) order else scene.steps
     fun edit(i: Int?) {
         shell.sheet = SheetRequest(720.dp) { close ->
             val old = i?.let { scene.steps.getOrNull(it) }
@@ -266,9 +287,53 @@ private fun SceneSteps(scene: Scene, m: Modifier) {
         if (scene.steps.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             Unreachable(tr("Cảnh này chưa làm gì", "This scene does nothing yet"), tr("Thêm bước đầu tiên, ví dụ bật đèn bàn.", "Add the first step, such as turning on the desk lamp."), tr("Thêm bước", "Add a step"), { edit(null) }, icon = "list-checks", actionIcon = "plus")
         }
-        else LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            itemsIndexed(scene.steps) { i, st ->
-                StepRow(i, st, i == scene.steps.lastIndex, { edit(i) }, { move(i, st, i - 1) }, { move(i, st, i + 1) }, {
+        else LazyColumn(
+            Modifier.weight(1f).fillMaxWidth().pointerInput(scene.id) {
+                // Hold a step, then drag it to its new place. The arrows still do the same one place at a time.
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { at ->
+                        list.layoutInfo.visibleItemsInfo.firstOrNull { at.y.toInt() in it.offset until it.offset + it.size }?.let {
+                            order = scene.steps; from = it.index; dragged = it.index; dragY = 0f
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        }
+                    },
+                    onDrag = { change, by ->
+                        val d = dragged ?: return@detectDragGesturesAfterLongPress
+                        change.consume()
+                        dragY += by.y
+                        val items = list.layoutInfo.visibleItemsInfo
+                        val cur = items.firstOrNull { it.index == d } ?: return@detectDragGesturesAfterLongPress
+                        val middle = (cur.offset + dragY + cur.size / 2f).toInt()
+                        val over = items.firstOrNull { it.index != d && middle in it.offset until it.offset + it.size } ?: return@detectDragGesturesAfterLongPress
+                        // It now sits where the one it passed was, so the finger's offset is counted from there.
+                        val lands = if (over.index > d) over.offset + over.size - cur.size else over.offset
+                        order = order.toMutableList().also { it.add(over.index, it.removeAt(d)) }
+                        dragY -= lands - cur.offset
+                        dragged = over.index
+                    },
+                    onDragEnd = {
+                        val to = dragged
+                        if (to != null && to != from && from >= 0) {
+                            val st = scene.steps.getOrNull(from)
+                            val was = from
+                            if (st != null) ui.change(g, lang.t("Đã chuyển “${labeler.label(st)}” lên bước ${to + 1}", "Moved “${labeler.label(st)}” to step ${to + 1}"),
+                                undo = { c -> c.editScene(scene.id) { s -> if (s.steps.getOrNull(to) == st) s.copy(steps = s.steps.toMutableList().also { it.add(was, it.removeAt(to)) }) else s } },
+                            ) { c -> c.editScene(scene.id) { s -> if (s.steps.getOrNull(was) == st) s.copy(steps = s.steps.toMutableList().also { it.add(to, it.removeAt(was)) }) else s } }
+                        }
+                        dragged = null; dragY = 0f; from = -1
+                    },
+                    onDragCancel = { dragged = null; dragY = 0f; from = -1 },
+                )
+            },
+            // The list holds still while a step is carried, or it would take the finger's movement as a scroll.
+            state = list, userScrollEnabled = dragged == null, verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            itemsIndexed(shown) { i, st ->
+                val lifted = dragged == i
+                // Letting go of a held step isn't a tap on it: the release reaches the row before the list ends the drag.
+                StepRow(i, st, i == shown.lastIndex, { if (dragged == null) edit(i) }, { move(i, st, i - 1) }, { move(i, st, i + 1) }, modifier = Modifier.zIndex(if (lifted) 1f else 0f).graphicsLayer {
+                    if (lifted) { translationY = dragY; scaleX = 1.02f; scaleY = 1.02f; shadowElevation = 16f; alpha = 0.95f }
+                }, remove = {
                     // Nothing to remove when a second quick tap lands on a step that has already gone.
                     if (g.config.config.value.scene(scene.id)?.steps?.getOrNull(i) == st) ui.change(
                         g, lang.t("Đã bỏ một bước", "Step removed"),
@@ -278,12 +343,24 @@ private fun SceneSteps(scene: Scene, m: Modifier) {
             }
         }
         Spacer(Modifier.height(14.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        // The settings go to a line of their own when large text leaves no room beside the buttons.
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             HButton(if (running) tr("Đang chạy…", "Running…") else tr("Chạy ngay", "Run now"), { shell.runScene(g, scene) }, icon = "play", style = ButtonStyle.PRIMARY, enabled = !running && scene.steps.isNotEmpty())
             HButton(tr("Thêm bước", "Add a step"), { edit(null) }, icon = "plus")
             Spacer(Modifier.weight(1f))
-            Text(tr("Lỗi thì chạy tiếp", "Keep going on errors"), style = HearthType.Small)
-            Toggle(scene.skipOnFail, { g.editScene(scene.id) { s -> s.copy(skipOnFail = it) } }, label = tr("Lỗi thì chạy tiếp", "Keep going on errors"))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Short, so both settings fit beside the buttons; the stepper says the rest to a screen reader.
+                Text(tr("Thử lại", "Retry"), style = HearthType.Small)
+                Stepper(
+                    if (scene.retries == 0) tr("Không", "Off") else tr("${scene.retries} lần", "${scene.retries}×"),
+                    { g.editScene(scene.id) { s -> s.copy(retries = (s.retries - 1).coerceAtLeast(0)) } },
+                    { g.editScene(scene.id) { s -> s.copy(retries = (s.retries + 1).coerceAtMost(MAX_RETRIES)) } },
+                    label = tr("Thử lại khi lỗi", "Retry on errors"),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(tr("Lỗi thì chạy tiếp", "Keep going on errors"), style = HearthType.Small)
+                Toggle(scene.skipOnFail, { g.editScene(scene.id) { s -> s.copy(skipOnFail = it) } }, label = tr("Lỗi thì chạy tiếp", "Keep going on errors"))
+            }
         }
     }
 }
