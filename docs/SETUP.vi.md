@@ -340,7 +340,7 @@ Mẹo: đặt tên thiết bị gọn trong HA (Settings → Devices → chọn 
 - **Mở trên PC**, **Đóng trên PC**: chọn app từ danh sách đọc thẳng từ PC. Đóng giống bấm nút X, nên app còn việc chưa lưu sẽ hỏi lại và ở nguyên.
 - **Tùy chỉnh**: mở link web, nhấn phím, gõ chữ, điều khiển nhạc, chạy script/cảnh/nút hoặc gửi thông báo qua Home Assistant, hiện thông báo trên tablet. Nhấn phím và gõ chữ đi vào cửa sổ đang ở trước. Đừng để mật khẩu trong bước gõ chữ, vì nội dung này nằm trong file sao lưu.
 
-- **Nếu**: chọn điều kiện (PC, thiết bị đang bật hay tắt, khung giờ, Internet, tablet ở nhà), rồi thêm bước cho **Thì** và **Không thì**. Phải đúng *tất cả* điều kiện thì mới chạy phần **Thì**. App xét điều kiện đúng lúc đến lượt bước đó, nên thấy được kết quả của các bước trước. Thiết bị mất kết nối thì không tính là đang bật, cũng không tính là đang tắt, nên sẽ chạy **Không thì**.
+- **Nếu**: chọn điều kiện (PC, thiết bị đang bật hay tắt, khung giờ, Internet, tablet ở nhà), rồi thêm bước cho **Thì** và **Không thì**. Phải đúng *tất cả* điều kiện thì mới chạy phần **Thì**. App xét điều kiện đúng lúc đến lượt bước đó, nên thấy được kết quả của các bước trước. Thiết bị mất kết nối thì không tính là đang bật, cũng không tính là đang tắt, nên sẽ chạy **Không thì**. File sao lưu có bước Nếu chỉ mở được bằng app bản này trở lên.
 
 **Cảnh → Tự động → Tự động mới** có hai trang:
 
