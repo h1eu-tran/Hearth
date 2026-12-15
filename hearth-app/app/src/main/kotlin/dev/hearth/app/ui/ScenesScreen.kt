@@ -236,8 +236,9 @@ private fun SceneSteps(scene: Scene, m: Modifier) {
     HearthCard(m) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconBadge(scene.icon, scene.tint.color(), 48.dp)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f).pressable({ shell.editSceneLook(scene.id) }, shape = HearthShapeSmall)) {
+            Spacer(Modifier.width(4.dp))
+            // Padded inside the pressable, whose rounded clip would otherwise shave the first letters.
+            Column(Modifier.weight(1f).pressable({ shell.editSceneLook(scene.id) }, shape = HearthShapeSmall).padding(horizontal = 10.dp, vertical = 4.dp)) {
                 Text(scene.name, style = HearthType.Big, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // The schedule is shown, and changed, where the scene is.
                 val when_ = scene.schedule?.takeIf { it.enabled }?.let { scheduleText(it, lang) }
