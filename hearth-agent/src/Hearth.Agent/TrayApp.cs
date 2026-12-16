@@ -20,13 +20,16 @@ internal sealed class TrayApp : ApplicationContext
     private readonly ToolStripMenuItem _mqttStatus = new("Home Assistant: …") { Enabled = false };
     private readonly ToolStripMenuItem _timer = new() { Visible = false };
     private readonly MqttLink _mqtt;
+    private readonly Updater _updates;
+    private readonly ToolStripMenuItem _update = new("Kiểm tra bản mới");
+    private string? _toldAbout;
     private ToolStripMenuItem? _startItem;
     private volatile bool _quitting;
     private readonly ToolStripMenuItem _devices = new("Tablet đã ghép");
     /** A hidden control whose handle lets background threads post work to the UI thread. */
     private readonly Control _ui = new();
 
-    public TrayApp(AgentSettings settings, Action save, bool showPairing)
+    public TrayApp(AgentSettings settings, Action save, bool showPairing, string? updated = null, bool updateFailed = false)
     {
         _settings = settings;
         _save = save;
@@ -35,7 +38,7 @@ internal sealed class TrayApp : ApplicationContext
         _pairing = new Pairing(settings, save, log: Program.Log);
         var cert = CertStore.LoadOrCreate();
         _fingerprint = CertStore.Fingerprint(cert);
-        _server = new AgentServer(settings, _pairing, _os, cert, Program.Log);
+        _server = new AgentServer(settings, _pairing, _os, cert, Program.Log) { Updates = _updates = SelfUpdate.Create(() => _ui.InvokeAsync(_ => new ValueTask(QuitAsync()))) };
         _mqtt = new MqttLink(settings, _os, Program.Log);
 
         _icon = new NotifyIcon
@@ -53,17 +56,28 @@ internal sealed class TrayApp : ApplicationContext
 
         _mqtt.StatusChanged += () => _ui.BeginInvoke(RefreshMqtt);
         SystemEvents.PowerModeChanged += OnPowerMode;
+        _updates.Changed += () => _ui.BeginInvoke(RefreshUpdate);
+        RefreshUpdate();
 
-        _ = StartAsync(showPairing);
+        _ = StartAsync(showPairing, updated);
+        if (updateFailed) _icon.ShowBalloonTip(8000, "Hearth Agent", $"Bản mới không chạy được nên đã quay lại bản {AgentServer.Version}. Chi tiết trong file log.", ToolTipIcon.Warning);
+        _ = WatchUpdatesAsync();
         StartMqtt();
     }
 
-    private async Task StartAsync(bool showPairing)
+    private async Task StartAsync(bool showPairing, string? updated)
     {
         try
         {
             await _server.StartAsync();
             Program.Log($"Listening on port {_server.Port}");
+            // Only now: an update that can't open its port is taken back.
+            if (updated != null)
+            {
+                SelfUpdate.Signal(updated);
+                _ui.BeginInvoke(() => _icon.ShowBalloonTip(6000, "Hearth Agent", $"Đã cập nhật lên bản {AgentServer.Version}.", ToolTipIcon.Info));
+            }
+            SelfUpdate.CleanUp();
         }
         catch (Exception e)
         {
@@ -103,7 +117,7 @@ internal sealed class TrayApp : ApplicationContext
             MessageBox.Show("Không đọc được agent.json. Kiểm tra dấu phẩy và dấu ngoặc kép rồi thử lại.", "Hearth Agent");
             return;
         }
-        if (!_settings.Mqtt.IsSetUp) MessageBox.Show("Chưa có mật khẩu MQTT. Điền vào \"password\" trong phần \"mqtt\" của agent.json, lưu lại rồi chọn mục này lần nữa.", "Hearth Agent");
+        if (!_settings.Mqtt.IsSetUp) MessageBox.Show("Chưa có địa chỉ hoặc mật khẩu MQTT. Điền vào \"host\" và \"password\" trong phần \"mqtt\" của agent.json, lưu lại rồi chọn mục này lần nữa.", "Hearth Agent");
         // Only the MQTT part is taken from the file. This puts back the rest, such as a tablet unpaired while the file was open in an editor.
         _save();
         StartMqtt();
@@ -121,11 +135,48 @@ internal sealed class TrayApp : ApplicationContext
         else if (e.Mode == PowerModes.Resume) _ = Task.Run(() => _mqtt.StartAsync());
     }
 
+    private async Task WatchUpdatesAsync()
+    {
+        await Task.Delay(TimeSpan.FromMinutes(1));
+        while (!_quitting)
+        {
+            if (_settings.CheckUpdates) await _updates.CheckAsync();
+            await Task.Delay(TimeSpan.FromHours(6));
+        }
+    }
+
+    private void RefreshUpdate()
+    {
+        var s = _updates.State;
+        _update.Enabled = s.Phase is "idle" or "failed";
+        _update.Text = s.Phase switch
+        {
+            "checking" => "Đang kiểm tra bản mới…",
+            "downloading" => $"Đang tải bản {s.Available}…",
+            "installing" => "Đang cập nhật…",
+            _ when s.Available != null => $"Cập nhật lên bản {s.Available}",
+            _ => $"Kiểm tra bản mới (đang dùng {s.Version})",
+        };
+        if (s.Available == null || s.Phase != "idle" || _toldAbout == s.Available) return;
+        _toldAbout = s.Available;
+        _icon.ShowBalloonTip(8000, "Hearth Agent", $"Có bản mới {s.Available}. Bấm chuột phải biểu tượng Hearth để cập nhật.", ToolTipIcon.Info);
+    }
+
+    private async Task UpdateClickedAsync()
+    {
+        var had = _updates.State.Available != null;
+        if (had && _updates.State.CanInstall) await _updates.InstallAsync(); else await _updates.CheckAsync();
+        var s = _updates.State;
+        if (s.Error != null) _icon.ShowBalloonTip(8000, "Hearth Agent", s.Error + ".", ToolTipIcon.Warning);
+        else if (s.Available == null) _icon.ShowBalloonTip(5000, "Hearth Agent", $"Bạn đang dùng bản mới nhất ({s.Version}).", ToolTipIcon.Info);
+        else if (!s.CanInstall) _icon.ShowBalloonTip(5000, "Hearth Agent", $"Có bản {s.Available}, nhưng bản tự build này không tự cập nhật được.", ToolTipIcon.Info);
+    }
+
     private void RefreshMqtt() => _mqttStatus.Text = "Home Assistant: " + _mqtt.Status switch
     {
         MqttStatus.Connected => "đã kết nối",
         MqttStatus.Connecting => "đang kết nối",
-        MqttStatus.NotSetUp => "chưa có mật khẩu MQTT",
+        MqttStatus.NotSetUp => "chưa cài MQTT",
         _ => "mất kết nối, sẽ tự thử lại",
     };
 
@@ -150,6 +201,10 @@ internal sealed class TrayApp : ApplicationContext
             if (v) StartLegacy(); else { _legacy?.Dispose(); _legacy = null; }
         }));
         m.Items.Add(_startItem = Check("Chạy cùng Windows", StartsWithWindows, SetStartWithWindows, save: false));
+        m.Items.Add(new ToolStripSeparator());
+        _update.Click += async (_, _) => await UpdateClickedAsync();
+        m.Items.Add(_update);
+        m.Items.Add(Check("Tự kiểm tra bản mới", () => _settings.CheckUpdates, v => _settings.CheckUpdates = v));
         m.Items.Add(new ToolStripSeparator());
         m.Items.Add("Đọc lại cài đặt MQTT", null, (_, _) => ReloadMqtt());
         m.Items.Add("Mở thư mục cài đặt", null, (_, _) => System.Diagnostics.Process.Start("explorer.exe", Program.AppData));

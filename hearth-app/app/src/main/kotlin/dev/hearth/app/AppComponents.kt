@@ -51,7 +51,7 @@ class HearthService : LifecycleService() {
             .setContentIntent(open)
             .build()
         startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        graph // make sure the graph exists
+        graph.updates.start()
     }
 
     companion object {
@@ -65,8 +65,29 @@ class BootReceiver : BroadcastReceiver() {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             HearthService.start(context)
+            if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) UpdatedNotice.show(context)
         }
     }
+}
+
+/** Android only lets the app come back by itself when it is the home screen. Otherwise this brings the user back after an update. */
+object UpdatedNotice {
+    private const val CHANNEL = "hearth_updated"
+    private const val ID = 2
+
+    fun show(context: Context) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        val vi = context.graph.config.config.value.tablet.language == dev.hearth.model.Language.VI
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, if (vi) "Cập nhật" else "Updates", NotificationManager.IMPORTANCE_HIGH))
+        val open = PendingIntent.getActivity(context, 1, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        nm.notify(ID, NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle(if (vi) "Hearth đã cập nhật" else "Hearth was updated")
+            .setContentText(if (vi) "Chạm để mở lại" else "Tap to open it again")
+            .setContentIntent(open).setAutoCancel(true).build())
+    }
+
+    fun clear(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(ID)
 }
 
 /** Device admin. Becomes Device Owner with `adb shell dpm set-device-owner dev.hearth/.app.HearthAdmin`. */

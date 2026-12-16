@@ -2,6 +2,7 @@ package dev.hearth.integrations.pc
 
 import dev.hearth.integrations.WireJson
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.timeout
 import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
@@ -112,6 +113,9 @@ class AgentClient(private val http: HttpClient, private val baseUrl: String, pri
     suspend fun apps(): List<AgentApp> = WireJson.decodeFromString(check(http.get(url("/v1/apps")) { auth() }).bodyAsText())
     suspend fun openApp(id: String, name: String) = postJson("/v1/apps/open", AgentAppRef(id, name))
     suspend fun closeApp(id: String, name: String): AgentClosed = WireJson.decodeFromString(post("/v1/apps/close", AgentAppRef(id, name)).bodyAsText())
+    suspend fun update(): dev.hearth.model.AgentUpdate = WireJson.decodeFromString(check(http.get(url("/v1/update")) { auth() }).bodyAsText())
+    suspend fun checkUpdate(): dev.hearth.model.AgentUpdate = WireJson.decodeFromString(check(http.post(url("/v1/update/check")) { auth(); timeout { requestTimeoutMillis = 40_000 } }).bodyAsText())
+    suspend fun installUpdate() { check(http.post(url("/v1/update")) { auth() }) }
     suspend fun openLink(url: String) = postJson("/v1/open", AgentLink(url))
     suspend fun text(t: String) = postJson("/v1/input/text", AgentText(t))
     suspend fun keys(combo: String, apps: List<String>) = postJson("/v1/input/keys", AgentKeys(combo, apps))

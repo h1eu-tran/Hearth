@@ -6,12 +6,23 @@ on:
     paths:
       - "hearth-app/**"
       - "hearth-agent/**"
+      - "scripts/**"
       - ".github/workflows/build-hearth.yml"
   pull_request:
     paths:
       - "hearth-app/**"
       - "hearth-agent/**"
+      - "scripts/**"
+      - ".github/workflows/build-hearth.yml"
   workflow_dispatch:
+
+# Pull requests, also from forks, only ever read. The release job asks for more by itself.
+permissions:
+  contents: read
+
+env:
+  # One number for both: the tablet compares the code, the PC the version.
+  VERSION: 0.2.${{ github.run_number }}
 
 jobs:
   tablet:
@@ -28,7 +39,7 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
       - name: Build, test and record screenshots
-        run: ./gradlew --no-daemon assembleDebug testDebugUnitTest recordRoborazziDebug
+        run: ./gradlew --no-daemon assembleDebug assembleRelease test recordRoborazziDebug -x testReleaseUnitTest -PhearthVersion=$VERSION -PhearthCode=${{ github.run_number }}
       - name: Upload APK
         if: always()
         uses: actions/upload-artifact@v4
@@ -36,6 +47,13 @@ jobs:
           name: hearth-debug-apk
           path: hearth-app/app/build/outputs/apk/debug/*.apk
           if-no-files-found: ignore
+      - name: Upload unsigned release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-apk
+          path: hearth-app/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 3
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -65,7 +83,7 @@ jobs:
       - name: Test
         run: dotnet test tests/Hearth.Agent.Tests -c Release --logger "trx;LogFileName=results.trx"
       - name: Publish one-file exe
-        run: dotnet publish src/Hearth.Agent -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
+        run: dotnet publish src/Hearth.Agent -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true "-p:Version=$env:VERSION" -o publish
       - name: Upload HearthAgent.exe
         uses: actions/upload-artifact@v4
         with:
@@ -79,3 +97,35 @@ jobs:
           name: hearth-agent-test-results
           path: hearth-agent/tests/**/TestResults/
           if-no-files-found: ignore
+
+  release:
+    name: Sign and publish
+    # Only what is on main. The keys are never there for a pull request.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [tablet, agent]
+    runs-on: ubuntu-latest
+    concurrency: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: built
+      - name: Sign
+        env:
+          HEARTH_KEYSTORE_PASSWORD: ${{ secrets.HEARTH_KEYSTORE_PASSWORD }}
+          KEYSTORE_B64: ${{ secrets.HEARTH_KEYSTORE_B64 }}
+          UPDATE_KEY: ${{ secrets.HEARTH_UPDATE_KEY }}
+        run: |
+          umask 077
+          keys=$(mktemp -d); trap 'rm -rf "$keys"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$keys/release.keystore"
+          printf '%s\n' "$UPDATE_KEY" > "$keys/update-key.pem"
+          export HEARTH_KEYSTORE="$keys/release.keystore" HEARTH_UPDATE_KEY="$keys/update-key.pem"
+          export APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+          bash scripts/make-release.sh "$VERSION" "${{ github.run_number }}" built/unsigned-apk/app-release-unsigned.apk built/hearth-agent-win-x64/HearthAgent.exe out
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v$VERSION" out/hearth.apk out/HearthAgent.exe out/update.json out/update.json.sig --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Hearth $VERSION" --generate-notes --latest

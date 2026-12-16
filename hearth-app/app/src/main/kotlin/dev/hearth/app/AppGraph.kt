@@ -72,6 +72,7 @@ class AppGraph(private val context: Context, val demo: Boolean) {
     val scenes: SceneEngine
     val automations: AutomationEngine
     val backup: BackupManager
+    val updates: AppUpdates
     /** Whether the last change made by hand has reached the disk. */
     val saves: dev.hearth.domain.SaveTracker
 
@@ -138,6 +139,7 @@ class AppGraph(private val context: Context, val demo: Boolean) {
         automations = AutomationEngine(scope, config, pc, home, network, scenes, alerts, env.lastInteractionMs, battery = env.battery)
         saves = dev.hearth.domain.SaveTracker(config)
         backup = BackupManager(config, saves)
+        updates = AppUpdates(context, scope, pc, alerts, prefs, { config.config.value.tablet.language })
         env.start { config.config.value }
         if (!demo) {
             scope.launch { while (true) { kotlinx.coroutines.delay(if (calendar.state.value.stale) CALENDAR_RETRY_MS else CALENDAR_EVERY_MS); calendar.refresh() } }

@@ -123,7 +123,7 @@ class FakePcRepository(
             power = if (startOn) PcPower.ON else PcPower.OFF,
             agent = if (startOn) Link.CONNECTED else Link.OFFLINE,
             route = Route.LAN,
-            hostname = "DESKTOP-HIEU",
+            hostname = "DESKTOP-HOME",
             audio = AudioState(38, false, "Loa", "spk", listOf(
                 PcAudioDevice("spk", "Loa"), PcAudioDevice("hp", "Headphones (WH-1000XM5)"), PcAudioDevice("tv", "LG TV (NVIDIA High Definition Audio)"), PcAudioDevice("opt", "Realtek Digital Output (Realtek(R) Audio)"),
             )),
@@ -215,6 +215,8 @@ class FakePcRepository(
     override suspend fun apps() = requireOn()?.let { Result.failure(it.exceptionOrNull()!!) } ?: Result.success(installed.map { a -> a.copy(running = _state.value.openApps.orEmpty().any { it.id == a.id }) })
     override suspend fun openApp(id: String, name: String) = requireOn() ?: Result.success(_state.update { s -> s.inFront(name).copy(openApps = s.openApps.orEmpty().filter { it.id != id } + PcApp(id, name, true)) })
     override suspend fun closeApp(id: String, name: String) = requireOn() ?: Result.success(_state.update { s -> s.copy(openApps = s.openApps.orEmpty().filter { it.id != id }) })
+    override suspend fun agentUpdate(check: Boolean) = requireOn()?.let { Result.failure(it.exceptionOrNull()!!) } ?: Result.success(dev.hearth.model.AgentUpdate("0.2.0"))
+    override suspend fun installAgentUpdate() = requireOn() ?: Result.success(Unit)
     override suspend fun openLink(url: String) = requireOn() ?: Result.success(_state.update { it.inFront("Chrome") })
     override suspend fun cancelShutdown() = requireOn() ?: Result.success(_state.update { it.copy(shutdownAtMs = null) })
 
@@ -283,7 +285,7 @@ class FakeHomeRepository(config: () -> HearthConfig) : HomeRepository {
     fun set(id: String, change: (DeviceState) -> DeviceState) = _devices.update { m -> m + (id to change(m.getValue(id))) }
 
     private val list = listOf(
-        HomeThing("person.hieu", "Hiếu", "home"), HomeThing("sensor.phone_battery", "iPhone Battery Level", "64", "%"), HomeThing("binary_sensor.front_door", "Cửa chính", "off"),
+        HomeThing("person.an", "An", "home"), HomeThing("sensor.phone_battery", "iPhone Battery Level", "64", "%"), HomeThing("binary_sensor.front_door", "Cửa chính", "off"),
         HomeThing("sensor.bedroom_temperature", "Nhiệt độ phòng ngủ", "27.4", "°C"), HomeThing("sensor.bedroom_pm25", "PM2.5 phòng ngủ", "29", "µg/m³"), HomeThing("switch.porch", "Đèn cổng", "on"),
         HomeThing("script.water_plants", "Tưới cây", "off"), HomeThing("scene.movie", "Rạp phim", "unknown"), HomeThing("input_boolean.guest_mode", "Có khách", "off"), HomeThing("notify.iphone", "iPhone", "unknown"),
     )
@@ -372,16 +374,16 @@ class FakeNetworkRepository(private val scope: CoroutineScope, config: () -> Hea
     private val _state = MutableStateFlow(
         NetState(
             internet = Health.UP, latencyMs = 17, latencyHistory = List(40) { 13 + Random.nextInt(9) },
-            tailscale = Link.CONNECTED, atHome = true, wifiName = "Hieu-5G", publicIp = "113.161.x.x",
+            tailscale = Link.CONNECTED, atHome = true, wifiName = "Home-5G", publicIp = "203.0.113.x",
             peers = listOf(
-                Peer("desktop-hieu", "100.101.4.12", "windows", true),
+                Peer("desktop-home", "100.101.4.12", "windows", true),
                 Peer("hall-tablet", "100.88.20.3", "android", true, self = true),
                 Peer("nas-01", "100.92.7.41", "linux", true),
                 Peer("pixel-phone", "100.77.1.9", "android", true),
                 Peer("old-laptop", "100.70.3.18", "windows", false, lastSeen = "3 ngày trước"),
             ),
             lan = listOf(
-                LanDevice("Router", "192.168.1.1", null, true), LanDevice("DESKTOP-HIEU", "192.168.1.20", null, true),
+                LanDevice("Router", "192.168.1.1", null, true), LanDevice("DESKTOP-HOME", "192.168.1.20", null, true),
                 LanDevice("nas-01", "192.168.1.30", null, true), LanDevice("Tablet", "192.168.1.41", null, true),
                 LanDevice("ESP32 relay", "192.168.1.60", null, true), LanDevice("Camera nhà xe", "192.168.1.72", null, false),
             ),

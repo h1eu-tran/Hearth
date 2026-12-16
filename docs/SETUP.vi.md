@@ -35,11 +35,11 @@ Làm theo thứ tự. Mỗi phần có dòng **Xong khi** để bạn biết đ�
 
 App mới cài luôn mở ở **chế độ demo**: dữ liệu mẫu, bấm gì cũng không gửi lệnh thật. Dùng để duyệt giao diện trước.
 
-### 1a. Tải APK có sẵn
+### 1a. Tải bản có sẵn
 
-1. Mở https://github.com/h1eu-tran/Hearth → tab **Actions** → workflow **Build Hearth** → lần chạy mới nhất có dấu ✓ xanh.
-2. Kéo xuống **Artifacts**, tải `hearth-debug-apk` (file zip, trong có `app-debug.apk`).
-3. Cùng chỗ đó có `hearth-screenshots` (ảnh chụp từng màn hình) và `hearth-agent-win-x64` (agent cho PC, dùng ở phần 7).
+Mở [trang phát hành mới nhất](https://github.com/h1eu-tran/Hearth/releases/latest), tải `hearth.apk` (app cho tablet) và `HearthAgent.exe` (cho PC, dùng ở phần 7).
+
+Cách dễ nhất: mở trang đó bằng trình duyệt trên tablet, tải `hearth.apk`, chạm vào file rồi cho phép cài. Khi đó bỏ qua 1b đến 1d.
 
 ### 1b. Cài lên tablet qua USB
 
@@ -49,7 +49,7 @@ App mới cài luôn mở ở **chế độ demo**: dữ liệu mẫu, bấm gì
 4. Cắm cáp, trên tablet chọn **Cho phép** khi hỏi. Rồi chạy:
    ```
    adb devices
-   adb install -r app-debug.apk
+   adb install -r hearth.apk
    ```
 
 ### 1c. Cài qua Wi-Fi (không cần cáp, Android 11 trở lên)
@@ -59,7 +59,7 @@ App mới cài luôn mở ở **chế độ demo**: dữ liệu mẫu, bấm gì
    ```
    adb pair 192.168.1.50:37123      ← IP:cổng trong ô ghép nối, rồi nhập mã 6 số
    adb connect 192.168.1.50:41234   ← IP:cổng ở màn Gỡ lỗi không dây (khác cổng lúc ghép)
-   adb install -r app-debug.apk
+   adb install -r hearth.apk
    ```
 
 ### 1d. Chạy thẳng từ mã nguồn bằng Android Studio (sửa là thấy ngay)
@@ -238,7 +238,7 @@ Cách xử lý (theo hướng dẫn chính thức của Xiaomi): trên thanh đ�
 
 `HearthAgent.exe` là một file chạy ở khay hệ thống, cho tablet đọc CPU/GPU/RAM, chỉnh âm lượng, media, mở app, gõ phím, tắt/ngủ máy.
 
-1. Tải artifact `hearth-agent-win-x64` (xem 1a), giải nén, đặt `HearthAgent.exe` vào ví dụ `C:\Hearth\`.
+1. Tải `HearthAgent.exe` (xem 1a), đặt vào một thư mục riêng, ví dụ `C:\Hearth\`. Đừng đặt trong `Program Files`, vì agent cần ghi được vào đó để tự cập nhật.
 2. Chạy. Windows SmartScreen báo "Windows protected your PC" (vì file chưa ký số): **More info → Run anyway**.
 3. Nếu hiện hộp thoại tường lửa: tích **Private networks**, bấm Allow.
 4. Để tablet vào được cả qua Tailscale, mở PowerShell **Run as administrator**, chạy (chỉ cho mạng nội bộ và Tailscale, không cho Internet):
@@ -266,10 +266,10 @@ Tệp của agent: cài đặt `%APPDATA%\Hearth\agent.json`, log `%LOCALAPPDATA
 **Xong khi:** mở `https://localhost:7710/v1/health` trên trình duyệt PC (bỏ qua cảnh báo chứng chỉ) thấy `{"ok":true,...}`.
 
 ### 7b. Đưa PC vào Home Assistant qua MQTT
-1. HA cần có tích hợp **MQTT** trỏ tới broker `192.168.1.199`, và broker có user `mqtt-agent`.
+1. HA cần có tích hợp **MQTT** trỏ tới broker `192.168.1.10`, và broker có user `mqtt-agent`.
 2. Chuột phải biểu tượng agent → **Mở thư mục cài đặt**, mở `agent.json`, điền mật khẩu vào phần `mqtt`, lưu lại:
    ```
-   "mqtt": { "host": "192.168.1.199", "port": 1883, "user": "mqtt-agent", "password": "…", "discoveryPrefix": "homeassistant", "intervalSec": 30 }
+   "mqtt": { "host": "192.168.1.10", "port": 1883, "user": "mqtt-agent", "password": "…", "discoveryPrefix": "homeassistant", "intervalSec": 30 }
    ```
    File này chỉ nằm trên PC của bạn, đừng đưa lên GitHub hay gửi qua chat.
 3. Chuột phải agent → **Đọc lại cài đặt MQTT**. Dòng *Home Assistant* trong menu phải đổi thành **đã kết nối**.
@@ -281,7 +281,7 @@ Lần đầu có mật khẩu, agent tự bật **Chạy cùng Windows** (chạy
 
 ## 8. Chuyển app sang chế độ thật và ghép với PC
 
-1. Trên tablet: **Tablet → Bảo mật & sao lưu → Chế độ demo** → tắt → xác nhận. App khởi động lại, trống trơn (cấu hình thật lưu riêng, không lẫn dữ liệu mẫu).
+1. Trên tablet: **Tablet → Bảo mật → Chế độ demo** → tắt → xác nhận. App khởi động lại, trống trơn (cấu hình thật lưu riêng, không lẫn dữ liệu mẫu).
 2. Trên PC: chuột phải biểu tượng agent → **Ghép tablet (mã QR)…**. Cửa sổ hiện mã QR và mã 6 số.
 3. Trên tablet: **Tablet → Kết nối → Quét mã QR** → cho phép camera → quét.
    - Không quét được: bấm **Nhập tay**, gõ IP mạng nhà, mã ghép và SHA-256 hiện trong cửa sổ trên PC.
@@ -414,7 +414,7 @@ ESP cần một thứ trên PC trả lời `PONG` khi nó hỏi `PING_PC_STATUS`
 
 Kiosk làm tablet chỉ chạy Hearth: không thoát ra màn hình chính, không kéo thanh thông báo. Thoát cần mã PIN.
 
-1. Trong Hearth: **Tablet → Bảo mật & sao lưu → Đặt PIN** (4–8 số). Làm bước này trước.
+1. Trong Hearth: **Tablet → Bảo mật → Đặt PIN** (4–8 số). Làm bước này trước.
 2. Android chỉ cho đặt Device Owner khi tablet **chưa có tài khoản nào**. Vào **Cài đặt → Tài khoản** → tạm xóa mọi tài khoản (Google, Samsung…). Thêm lại được sau khi xong.
 3. Kết nối adb (1b hoặc 1c) rồi chạy:
    ```
@@ -424,7 +424,7 @@ Kiosk làm tablet chỉ chạy Hearth: không thoát ra màn hình chính, khôn
 4. Khởi động lại Hearth. Mục Kiosk báo **Đang khóa vào Hearth**. Android có thể hỏi chọn ứng dụng màn hình chính: chọn **Hearth → Luôn luôn**.
 5. Thêm lại tài khoản Google nếu muốn.
 
-Thoát tạm (để vào Cài đặt): **Tablet → Bảo mật & sao lưu → Thoát kiosk tạm thời** → nhập PIN.
+Thoát tạm (để vào Cài đặt): **Tablet → Bảo mật → Thoát kiosk tạm thời** → nhập PIN.
 Gỡ hẳn: **Gỡ kiosk hẳn (bỏ Device Owner)** → nhập PIN. Sau đó gỡ app như bình thường được.
 
 Lỗi thường gặp khi chạy lệnh dpm:
@@ -435,9 +435,20 @@ Lỗi thường gặp khi chạy lệnh dpm:
 
 ## 13. Sao lưu
 
-**Tablet → Bảo mật & sao lưu → Xuất file**: lưu toàn bộ phòng, thiết bị, cảnh, nút, lịch ra file JSON. File **không chứa** token hay mật khẩu; nhập lại trên tablet mới thì phải nhập lại các mã bí mật.
+**Tablet → Bảo mật → Xuất file**: lưu toàn bộ phòng, thiết bị, cảnh, nút, lịch ra file JSON. File **không chứa** token hay mật khẩu; nhập lại trên tablet mới thì phải nhập lại các mã bí mật.
 
 Khi nhập file, app liệt kê mọi địa chỉ khác với hiện tại (Home Assistant, agent trên PC, Blynk, và nơi các nút hay dịch vụ gửi khóa tới). Chỉ bật địa chỉ bạn nhận ra: địa chỉ không bật thì kết nối giữ như cũ, còn nút và dịch vụ vào mà không kèm khóa. Nhập trên tablet mới thì mọi địa chỉ đều là mới, nên cần bật từng cái.
+
+---
+
+## Cập nhật lên bản mới
+
+App và agent tự xem có bản mới vài giờ một lần và báo cho bạn. Muốn cài thì vào **Tablet → Bảo mật → Cập nhật**: PC cập nhật trước, tablet sau. Cài đặt, ghép nối và token giữ nguyên.
+
+- Lần đầu Android hỏi quyền cài ứng dụng: bật cho Hearth rồi bấm **Cập nhật** lại. Các lần sau không hỏi nữa. Tablet ở chế độ kiosk thì không hỏi lần nào.
+- Cài xong, nếu Hearth không tự mở lại thì chạm vào thông báo hoặc biểu tượng của app.
+- Chỉ cập nhật PC: chuột phải biểu tượng agent → **Kiểm tra bản mới**. Agent mới không chạy được thì PC tự quay lại bản cũ.
+- **Đang dùng bản trước 0.2:** cài tay một lần cuối, vì bản đó chưa có phần tự cập nhật. Cài đè `hearth.apk` lên app cũ (đừng gỡ app, gỡ là mất dữ liệu), thoát agent rồi thay `HearthAgent.exe`.
 
 ---
 

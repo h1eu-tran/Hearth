@@ -35,7 +35,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 class ServiceWatchTest {
     @Test
     fun home_assistant_is_checked_at_the_address_on_the_connections_page() = runTest {
-        val old = "http://192.168.1.199:8123"
+        val old = "http://192.168.1.210:8123"
         val config = InMemoryConfigRepository(HearthConfig(
             connections = Connections(haUrl = old),
             services = listOf(
@@ -49,7 +49,7 @@ class ServiceWatchTest {
             addHandler { req ->
                 asked += req.url.host
                 assertEquals("only the NAS gets its key", if (req.url.host == "nas.lan") "Bearer secret" else null, req.headers["Authorization"])
-                if (req.url.host == "192.168.1.198" || req.url.host == "nas.lan") respond("{}") else throw IOException("gone")
+                if (req.url.host == "192.168.1.211" || req.url.host == "nas.lan") respond("{}") else throw IOException("gone")
             }
         })
         val net = RealNetworkRepository(
@@ -62,14 +62,14 @@ class ServiceWatchTest {
         asked.clear()
         val changed = currentTime
         // The field saves on every key.
-        for (typed in listOf("http://192.168.1.1", "http://192.168.1.19", "http://192.168.1.198:8123")) {
+        for (typed in listOf("http://192.168.1.1", "http://192.168.1.19", "http://192.168.1.211:8123")) {
             config.update { it.copy(connections = it.connections.copy(haUrl = typed)) }
             testScheduler.runCurrent()
         }
         val up = net.state.first { it.services["ha"]?.health == Health.UP }
         assertNull(up.services["ha"]?.detail)
         assertTrue("without waiting for the next round", currentTime - changed < 5_000)
-        assertEquals("half-typed addresses are left alone", setOf("192.168.1.198", "nas.lan"), asked.toSet())
+        assertEquals("half-typed addresses are left alone", setOf("192.168.1.211", "nas.lan"), asked.toSet())
         assertEquals(Health.UP, up.services["nas"]?.health)
     }
 }

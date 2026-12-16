@@ -53,6 +53,8 @@ public sealed class HaDiscoveryTests
             var s = new AgentSettings();
             Assert.False(s.Mqtt.IsSetUp);
             s.Mqtt.Password = "test-only";
+            Assert.False(s.Mqtt.IsSetUp, "no address yet");
+            s.Mqtt.Host = "broker.lan";
             s.Save(path);
             Assert.True(AgentSettings.ReadMqtt(path).IsSetUp);
             // Someone types a password while the agent still holds the old settings in memory.

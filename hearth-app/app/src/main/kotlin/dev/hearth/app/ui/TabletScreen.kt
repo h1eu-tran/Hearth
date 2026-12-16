@@ -57,6 +57,7 @@ import dev.hearth.ui.components.HearthCard
 import dev.hearth.ui.components.HearthPager
 import dev.hearth.ui.components.IconButtonH
 import dev.hearth.ui.components.Segmented
+import dev.hearth.app.UpdatePhase
 import dev.hearth.ui.components.Sheet
 import dev.hearth.ui.components.StatusPill
 import dev.hearth.ui.components.Toggle
@@ -433,7 +434,8 @@ private fun SecurityPage(onRestart: () -> Unit, activity: Activity?, askPin: (Pi
             Text(tr("Cấu hình ở chế độ thật được lưu riêng, không lẫn với dữ liệu mẫu.", "Real mode keeps its own configuration, separate from the demo."), style = HearthType.Small)
         }
         }
-        HearthCard(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(HearthDims.Gap)) {
+        HearthCard(Modifier.fillMaxWidth()) {
             CardHeader("download", tr("Sao lưu", "Backup"))
             Spacer(Modifier.height(8.dp))
             Text(tr("File JSON gồm phòng, thiết bị, cảnh, nút và bố cục. Khóa bí mật không bao giờ nằm trong file.", "A JSON file with rooms, devices, scenes, buttons and layout. Secrets are never in it."), style = HearthType.Small)
@@ -442,11 +444,49 @@ private fun SecurityPage(onRestart: () -> Unit, activity: Activity?, askPin: (Pi
                 HButton(tr("Xuất file", "Export"), { exportDoc.launch("hearth-config.json") }, icon = "download")
                 HButton(tr("Nhập file", "Import"), { importDoc.launch(arrayOf("application/json", "text/plain")) }, icon = "upload", style = ButtonStyle.TONAL)
             }
-            Spacer(Modifier.height(18.dp))
-            Text("Hearth 0.1.0, " + if (g.demo) lang.t("dữ liệu mẫu", "demo data") else lang.t("kết nối thật", "real connections"), style = HearthType.Tiny)
+        }
+        UpdateCard()
         }
     }
 }
+
+/** One button for the tablet's app and the PC's agent. */
+@Composable
+private fun UpdateCard() {
+    val g = LocalGraph.current
+    val u by g.updates.state.state()
+    HearthCard(Modifier.fillMaxWidth()) {
+        CardHeader("refresh-cw", tr("Cập nhật", "Updates")) {
+            when {
+                u.busy -> StatusPill(tr("Đang làm", "Working"), Tone.INFO)
+                u.any -> StatusPill(tr("Có bản mới", "New version"), Tone.GOOD)
+                u.checked -> StatusPill(tr("Mới nhất", "Up to date"), Tone.NEUTRAL)
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        SettingRow(tr("App trên tablet", "Tablet app"), newer(u.version, u.available)) {}
+        u.pc?.let { p ->
+            SettingRow(tr("Hearth Agent trên PC", "Hearth Agent on the PC"), when {
+                p.version.isEmpty() -> tr("Bản cũ. Tải HearthAgent.exe mới và thay bằng tay lần này", "An older one. Download the new HearthAgent.exe and replace it by hand this once")
+                p.available != null && !p.canInstall -> tr("${p.version}, bản tự build nên không tự cập nhật", "${p.version}, built by hand, so it doesn't update itself")
+                else -> newer(p.version, p.available)
+            }) {}
+        }
+        val line = when (u.phase) {
+            UpdatePhase.CHECKING -> tr("Đang kiểm tra…", "Checking…")
+            UpdatePhase.PC -> tr("Đang cập nhật PC. Kết nối sẽ ngắt một lúc…", "Updating the PC. The connection drops for a moment…")
+            UpdatePhase.DOWNLOADING -> tr("Đang tải ${(u.progress * 100).toInt()}%", "Downloading ${(u.progress * 100).toInt()}%")
+            UpdatePhase.INSTALLING -> tr("Đang cài. Nếu Hearth không tự mở lại, chạm vào thông báo hoặc biểu tượng của app.", "Installing. If Hearth doesn't reopen, tap its notification or icon.")
+            UpdatePhase.IDLE -> u.error
+        }
+        line?.let { Text(it, style = HearthType.Small, color = if (u.error != null && !u.busy) HearthColors.Amber else HearthColors.Muted); Spacer(Modifier.height(12.dp)) }
+        if (u.any) HButton(tr("Cập nhật", "Update"), { g.updates.install() }, icon = "download", enabled = !u.busy)
+        else HButton(tr("Kiểm tra bản mới", "Check for updates"), { g.updates.check() }, icon = "refresh-cw", style = ButtonStyle.TONAL, enabled = !u.busy)
+    }
+}
+
+@Composable
+private fun newer(now: String, next: String?) = if (next == null) tr("Bản $now", "Version $now") else tr("Bản $now, có bản $next", "Version $now, $next is out")
 
 @Composable
 private fun BoxScope.PinSheet(mode: PinMode?, activity: Activity?, onClose: () -> Unit) {

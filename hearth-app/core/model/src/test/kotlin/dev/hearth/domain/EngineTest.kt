@@ -278,8 +278,8 @@ class EngineTest {
     }
 
     @Test
-    fun comingHomeFiresOnceAndNotAfterAReconnect() = fires(Trigger.HaState("person.hieu", "Hiếu", StateOp.IS, "home")) { _, home, _, _, count ->
-        fun at(s: String?) { home.followed.value = if (s == null) emptyMap() else mapOf("person.hieu" to s) }
+    fun comingHomeFiresOnceAndNotAfterAReconnect() = fires(Trigger.HaState("person.an", "An", StateOp.IS, "home")) { _, home, _, _, count ->
+        fun at(s: String?) { home.followed.value = if (s == null) emptyMap() else mapOf("person.an" to s) }
         assertEquals("already home at the start", 0, count())
         at("not_home"); assertEquals(0, count())
         at("unavailable"); assertEquals(0, count())

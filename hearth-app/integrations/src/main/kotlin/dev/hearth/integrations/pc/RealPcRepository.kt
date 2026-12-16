@@ -335,6 +335,11 @@ class RealPcRepository(
     }
     override suspend fun openApp(id: String, name: String) = withAgent { it.openApp(id, name) }
     override suspend fun closeApp(id: String, name: String) = withAgent { if (it.closeApp(id, name).stillOpen > 0) error("Không tắt được $name trên PC, có thể app đang hỏi lại, hoặc chạy bằng quyền quản trị") }
+    override suspend fun agentUpdate(check: Boolean): Result<dev.hearth.model.AgentUpdate> {
+        var got: dev.hearth.model.AgentUpdate? = null
+        return withAgent { c -> got = if (check) c.checkUpdate() else c.update() }.map { got!! }
+    }
+    override suspend fun installAgentUpdate() = withAgent { it.installUpdate() }
     override suspend fun openLink(url: String) = withAgent { it.openLink(url) }
     override suspend fun sendText(text: String) = withAgent { it.text(text.take(2000)) }
     override suspend fun sendKeys(combo: String, apps: List<String>) = withAgent { it.keys(combo, apps) }
