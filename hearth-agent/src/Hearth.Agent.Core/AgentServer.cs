@@ -133,7 +133,12 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
         app.MapDelete("/v1/power/timer", () => { Timer.Cancel(); return Results.NoContent(); });
 
         app.MapGet("/v1/audio", () => Results.Json(os.ReadAudio(), Wire.Json));
-        app.MapPost("/v1/audio", (AudioSetDto a) => { os.SetAudio(a.Volume, a.Muted); return Results.Json(os.ReadAudio(), Wire.Json); });
+        app.MapPost("/v1/audio", (AudioSetDto a) =>
+        {
+            if (a.DeviceId is { } id && !os.UseAudioDevice(id)) return Error(404, "not_found", "PC không còn thấy thiết bị âm thanh này. Kiểm tra dây hoặc Bluetooth.");
+            if (a.Volume != null || a.Muted != null) os.SetAudio(a.Volume, a.Muted);
+            return Results.Json(os.ReadAudio(), Wire.Json);
+        });
 
         app.MapPost("/v1/media", async (CmdDto c) =>
         {

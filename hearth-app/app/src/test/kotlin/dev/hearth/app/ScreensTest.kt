@@ -272,6 +272,28 @@ class ScreensTest {
         assertEquals("the tablet keeps no copy", mine, g.config.config.value)
     }
 
+    @Test fun soundDevicesAreNamedHiddenAndSwitched() {
+        val g = liveHome()
+        live.open(Section.PC, 0)
+        until("the PC page") { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Chọn thiết bị âm thanh")).fetchSemanticsNodes().isNotEmpty() }
+        fun tap(what: String) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription(what) and hasClickAction()).onFirst().performClick(); compose.mainClock.advanceTimeBy(900) }
+        tap("Chọn thiết bị âm thanh")
+        picture("pc_audio")
+        // Hide the one nobody uses.
+        tap("Sửa Realtek Digital Output (Realtek(R) Audio)")
+        picture("pc_audio_edit")
+        compose.onAllNodes(androidx.compose.ui.test.isToggleable()).let { it[it.fetchSemanticsNodes().size - 1] }.performClick()
+        press("Lưu")
+        until("hidden") { g.config.config.value.pc.audioPref("opt")?.hidden == true }
+        until("left out of the list") { !sees("Realtek Digital Output (Realtek(R) Audio)") && sees("Hiện 1 thiết bị đã ẩn") }
+        // A name of its own, then one tap to switch.
+        runBlocking { g.config.update { it.copy(pc = it.pc.withAudio(dev.hearth.model.AudioDevicePref("hp", "Tai nghe Sony"))) } }
+        until("renamed") { sees("Tai nghe Sony") }
+        picture("pc_audio_named")
+        press("Tai nghe Sony")
+        until("switched") { g.pc.state.value.audio.deviceId == "hp" }
+    }
+
     /** When on the first page, then its own steps with an "if" on the second. */
     @Test fun anAutomationIsMadeInTwoPages() {
         val g = liveHome()

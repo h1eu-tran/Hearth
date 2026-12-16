@@ -37,6 +37,7 @@ import dev.hearth.model.DeviceType
 import dev.hearth.model.Health
 import dev.hearth.model.HomeLayout
 import dev.hearth.model.Language
+import dev.hearth.model.PcDisk
 import dev.hearth.model.PcPower
 import dev.hearth.model.PcPowerAction
 import dev.hearth.model.PcState
@@ -345,23 +346,32 @@ private fun ColumnScope.WidgetEmpty(text: String, action: String? = null, onActi
 
 // ---------- PC ----------
 
-/** CPU, GPU, RAM and disk as four equal readings. */
+/** "SSD", "HDD", or a plain word when the PC can't tell which it is. */
+@Composable
+fun PcDisk.label() = when (kind) { "ssd" -> "SSD"; "hdd" -> "HDD"; else -> tr("Ổ khác", "Other disk") }
+
+/** CPU, GPU, RAM and each kind of disk as equal readings. Where they don't all fit, only the fullest disk shows. */
 @Composable
 fun PcMetrics(pc: PcState, modifier: Modifier = Modifier, count: Int = 4) {
     val st = pc.stats
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        listOf(
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+    val all = st?.disks.orEmpty()
+    val disks = if (all.size <= 2 && maxWidth >= 330.dp) all else listOfNotNull(all.maxByOrNull { it.percent })
+    val crowded = disks.size > 1
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (crowded) 12.dp else 14.dp)) {
+        (listOf(
             Triple("CPU" + (st?.cpuTempC?.let { " ${it.toInt()}°" } ?: ""), st?.cpuPercent, true),
             Triple("GPU" + (st?.gpuTempC?.let { " ${it.toInt()}°" } ?: ""), st?.gpuPercent, true),
-            Triple("RAM" + (st?.let { " %.0f GB".format(it.ramUsedGb) } ?: ""), st?.let { it.ramUsedGb / it.ramTotalGb.coerceAtLeast(1f) * 100f }, true),
-            Triple(tr("Ổ đĩa", "Disk"), st?.diskPercent, true),
-        ).take(count).forEach { (label, v, _) ->
+            Triple("RAM" + (st?.takeIf { !crowded }?.let { " %.0f GB".format(it.ramUsedGb) } ?: ""), st?.let { it.ramUsedGb / it.ramTotalGb.coerceAtLeast(1f) * 100f }, true),
+        ) + disks.map { Triple(it.label(), it.percent, true) }.ifEmpty { listOf(Triple(tr("Ổ đĩa", "Disk"), st?.diskPercent, true)) })
+            .take(if (count < 4) count else Int.MAX_VALUE).forEach { (label, v, _) ->
             Column(Modifier.weight(1f)) {
                 Stat(v?.let { "${it.toInt()}" } ?: "–", label, unit = if (v != null) "%" else null)
                 Spacer(Modifier.height(6.dp))
                 Meter((v ?: 0f) / 100f, color = loadColor(v ?: 0f), height = 4.dp)
             }
         }
+    }
     }
 }
 
@@ -594,12 +604,15 @@ fun MediaWidget(m: Modifier, sound: Boolean = false) {
     val ui = LocalUi.current
     val lang = LocalLang.current
     val pc by g.pc.state.state()
+    val cfg by g.config.config.state()
+    val shell = LocalShell.current
     val media = pc.media
     BoxWithConstraints(m) {
         // The PC page always has the volume; a small card on Home keeps just the mute button.
         val roomy = sound || (maxHeight >= 250.dp && maxWidth >= 230.dp)
         HearthCard(Modifier.fillMaxSize(), padding = small) {
             CardHeader("music", tr("Đang phát", "Now playing")) {
+                if (pc.isOn && pc.audio.devices.isNotEmpty()) IconButtonH("speaker", { shell.audioDevices() }, size = 40.dp, bare = true, tint = HearthColors.Muted, contentDescription = tr("Chọn thiết bị âm thanh", "Choose the sound device"))
                 if (pc.isOn) IconButtonH(if (pc.audio.muted) "volume-x" else "volume-2", { ui.run { g.pc.setMuted(!pc.audio.muted) } }, size = 40.dp, bare = true, tint = if (pc.audio.muted) HearthColors.Amber else HearthColors.Muted,
                     contentDescription = if (pc.audio.muted) tr("Bật tiếng", "Unmute") else tr("Tắt tiếng", "Mute"))
             }
@@ -622,7 +635,7 @@ fun MediaWidget(m: Modifier, sound: Boolean = false) {
             if (roomy) {
                 Spacer(Modifier.height(10.dp))
                 var vol by remember(pc.audio.volume) { mutableStateOf(pc.audio.volume.toFloat()) }
-                HSlider(vol, { vol = it }, label = pc.audio.device ?: tr("Âm lượng", "Volume"), color = HearthColors.Sky, onDone = { v -> ui.run { g.pc.setVolume(v.toInt()) } })
+                HSlider(vol, { vol = it }, label = pc.audio.device?.let { cfg.pc.audioName(pc.audio.deviceId, it) } ?: tr("Âm lượng", "Volume"), color = HearthColors.Sky, onDone = { v -> ui.run { g.pc.setVolume(v.toInt()) } })
             }
         }
     }

@@ -58,6 +58,8 @@ interface PcRepository {
     suspend fun cancelShutdown(): Result<Unit>
     suspend fun setVolume(level: Int): Result<Unit>
     suspend fun setMuted(muted: Boolean): Result<Unit>
+    /** Sends all sound of the PC to one of [AudioState.devices]. */
+    suspend fun setAudioDevice(id: String): Result<Unit>
     suspend fun media(cmd: MediaCmd): Result<Unit>
     suspend fun launch(id: String): Result<Unit>
     /** Every app in the PC's Start menu. */

@@ -87,7 +87,7 @@ internal sealed class WindowsBridge : IOsBridge, IDisposable
         }
         catch { }
         var (down, up) = NetRates();
-        return new StatsDto(cpuLoad ?? 0, cpuTemp, gpu, gpuTemp, (mem.ullTotalPhys - mem.ullAvailPhys) / gb, mem.ullTotalPhys / gb, disk, down, up, Environment.TickCount64 / 1000);
+        return new StatsDto(cpuLoad ?? 0, cpuTemp, gpu, gpuTemp, (mem.ullTotalPhys - mem.ullAvailPhys) / gb, mem.ullTotalPhys / gb, disk, down, up, Environment.TickCount64 / 1000, Disks());
     }
 
     public IReadOnlyList<DriveDto> ReadDrives()
@@ -96,10 +96,42 @@ internal sealed class WindowsBridge : IOsBridge, IDisposable
         var list = new List<DriveDto>();
         foreach (var d in DriveInfo.GetDrives())
         {
-            try { if (d.DriveType == DriveType.Fixed && d.IsReady) list.Add(new DriveDto(d.Name[..1].ToUpperInvariant(), d.TotalSize / gb, d.AvailableFreeSpace / gb)); }
+            try { if (d.DriveType == DriveType.Fixed && d.IsReady) list.Add(new DriveDto(d.Name[..1].ToUpperInvariant(), d.TotalSize / gb, d.AvailableFreeSpace / gb, KindOf(d.Name[..1]))); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         return list;
+    }
+
+    private readonly Lock _diskLock = new();
+    private IReadOnlyList<DiskDto> _disks = [];
+    private long _disksAt = long.MinValue;
+
+    /** Stats are read every few seconds, and how full a disk is changes slowly. */
+    private IReadOnlyList<DiskDto> Disks()
+    {
+        lock (_diskLock)
+        {
+            if (_disksAt != long.MinValue && Environment.TickCount64 - _disksAt < 30_000) return _disks;
+            try { _disks = DriveDto.Sum(ReadDrives()); }
+            catch (Exception e) { _log($"Disks: {e.Message}"); }
+            _disksAt = Environment.TickCount64;
+            return _disks;
+        }
+    }
+
+    /** Asks the disk behind a drive letter. Opening it without any access rights needs no administrator. */
+    private static string? KindOf(string letter)
+    {
+        using var disk = CreateFile($@"\\.\{letter}:", 0, 3 /* share read and write */, 0, 3 /* OPEN_EXISTING */, 0, 0);
+        if (disk.IsInvalid) return null;
+        var answer = new byte[1024];
+        bool Ask(int property) => DeviceIoControl(disk, 0x2D1400 /* IOCTL_STORAGE_QUERY_PROPERTY */, [property, 0, 0], 12, answer, answer.Length, out _, 0);
+        if (!Ask(0 /* StorageDeviceProperty */)) return "virtual";
+        var bus = BitConverter.ToInt32(answer, 28);
+        if (bus is 14 or 15) return "virtual"; // BusTypeVirtual, BusTypeFileBackedVirtual
+        if (bus == 17) return "ssd"; // BusTypeNvme
+        // Only a disk that turns loses time moving its head.
+        return Ask(7 /* StorageDeviceSeekPenaltyProperty */) ? answer[8] != 0 ? "hdd" : "ssd" : null;
     }
 
     private float CpuFromSystemTimes()
@@ -131,11 +163,27 @@ internal sealed class WindowsBridge : IOsBridge, IDisposable
 
     public AudioDto ReadAudio()
     {
-        try { var (v, m) = Sta(CoreAudio.Read); return new AudioDto(v, m, Sta(CoreAudio.DeviceName)); }
+        try
+        {
+            return Sta(() =>
+            {
+                var (v, m) = CoreAudio.Read();
+                var (id, name) = CoreAudio.Current();
+                return new AudioDto(v, m, name, id, [.. CoreAudio.Devices().Select(d => new AudioDeviceDto(d.Id, d.Name))]);
+            });
+        }
         catch (Exception e) { _log($"Audio: {e.Message}"); return new AudioDto(0, false, null); }
     }
 
     public void SetAudio(int? volume, bool? muted) => Sta(() => { CoreAudio.Set(volume, muted); return 0; });
+
+    public bool UseAudioDevice(string id) => Sta(() =>
+    {
+        // Only one that is there now: Windows takes any text and would then have no sound.
+        if (CoreAudio.Devices().All(d => d.Id != id)) return false;
+        CoreAudio.Use(id);
+        return true;
+    });
 
     /** Core Audio COM objects are happiest on an STA thread. */
     private static T Sta<T>(Func<T> f)

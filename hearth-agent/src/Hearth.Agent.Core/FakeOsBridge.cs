@@ -11,9 +11,18 @@ public sealed class FakeOsBridge : IOsBridge
     public string Hostname => "FAKE-PC";
     public string OsName => "Fake OS";
 
-    public StatsDto ReadStats() => new(23.5f, 51f, 12f, 44f, 9.2f, 32f, 61f, 1200f, 300f, 3600);
-    public IReadOnlyList<DriveDto> ReadDrives() => [new("C", 500, 200), new("D", 1000, 250.04)];
-    public AudioDto ReadAudio() => new(_volume, _muted, "Speakers");
+    public StatsDto ReadStats() => new(23.5f, 51f, 12f, 44f, 9.2f, 32f, 61f, 1200f, 300f, 3600, DriveDto.Sum(ReadDrives()));
+    public IReadOnlyList<DriveDto> ReadDrives() => [new("C", 500, 200, "ssd"), new("D", 1000, 250.04, "hdd")];
+    public readonly List<AudioDeviceDto> Outputs = [new("spk", "Speakers"), new("hp", "Headphones")];
+    private string _output = "spk";
+    public AudioDto ReadAudio() => new(_volume, _muted, Outputs.First(d => d.Id == _output).Name, _output, Outputs);
+    public bool UseAudioDevice(string id)
+    {
+        if (Outputs.All(d => d.Id != id)) return false;
+        _output = id;
+        Calls.Add($"output {id}");
+        return true;
+    }
     public void SetAudio(int? volume, bool? muted)
     {
         if (volume is { } v) _volume = Math.Clamp(v, 0, 100);

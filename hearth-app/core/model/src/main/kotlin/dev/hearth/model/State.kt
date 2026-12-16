@@ -25,9 +25,25 @@ data class PcStats(
     val netDownKbps: Float,
     val netUpKbps: Float,
     val uptimeSec: Long,
+    /** Empty from an older agent, which only tells [diskPercent] of the Windows drive. */
+    val disks: List<PcDisk> = emptyList(),
 )
 
-data class AudioState(val volume: Int = 0, val muted: Boolean = false, val device: String? = null)
+/** All drives of one kind together. [kind] is "ssd", "hdd" or "other". */
+data class PcDisk(val kind: String, val usedGb: Float, val totalGb: Float) {
+    val percent get() = usedGb / totalGb.coerceAtLeast(1f) * 100f
+}
+
+data class AudioState(
+    val volume: Int = 0, val muted: Boolean = false,
+    /** Windows' name of the device in use. */
+    val device: String? = null,
+    val deviceId: String? = null,
+    /** Everything plugged in that plays sound. Empty from an older agent, which can't switch. */
+    val devices: List<PcAudioDevice> = emptyList(),
+)
+
+data class PcAudioDevice(val id: String, val name: String)
 
 data class MediaState(
     val title: String,

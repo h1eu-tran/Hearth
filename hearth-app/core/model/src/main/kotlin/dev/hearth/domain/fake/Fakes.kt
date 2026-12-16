@@ -40,8 +40,10 @@ import dev.hearth.model.NetState
 import dev.hearth.model.HaAutomation
 import dev.hearth.model.HomeThing
 import dev.hearth.model.PcApp
+import dev.hearth.model.PcAudioDevice
 import dev.hearth.model.PhoneState
 import dev.hearth.model.Pressed
+import dev.hearth.model.PcDisk
 import dev.hearth.model.PcPower
 import dev.hearth.model.PcState
 import dev.hearth.model.PcStats
@@ -112,6 +114,7 @@ class FakePcRepository(
     private val launchNames: () -> Map<String, String> = { emptyMap() },
     startOn: Boolean = true,
 ) : PcRepository {
+    private val disks = listOf(PcDisk("ssd", 289f, 466f), PcDisk("hdd", 652f, 1863f))
     private val tracks = listOf("Low Tide" to "Northbound", "Paper Lanterns" to "Hana Sato", "Signal Fires" to "The Marrow", "Glasshouse" to "Ivo & the Lakes")
     private var track = 0
     private val _state = MutableStateFlow(
@@ -120,7 +123,9 @@ class FakePcRepository(
             agent = if (startOn) Link.CONNECTED else Link.OFFLINE,
             route = Route.LAN,
             hostname = "DESKTOP-HIEU",
-            audio = AudioState(38, false, "Loa"),
+            audio = AudioState(38, false, "Loa", "spk", listOf(
+                PcAudioDevice("spk", "Loa"), PcAudioDevice("hp", "Headphones (WH-1000XM5)"), PcAudioDevice("tv", "LG TV (NVIDIA High Definition Audio)"), PcAudioDevice("opt", "Realtek Digital Output (Realtek(R) Audio)"),
+            )),
             media = MediaState(tracks[0].first, tracks[0].second, "Spotify", true, 41, 214),
             foreground = "VS Code",
             openApps = listOf(PcApp("app_vs_code", "VS Code", true), PcApp("app_spotify", "Spotify", true)),
@@ -128,7 +133,7 @@ class FakePcRepository(
             gpuHistory = List(40) { Random.nextFloat() * 6 + 4 },
             lastSeenMs = System.currentTimeMillis(),
             screenPreviewAllowed = true,
-            stats = if (startOn) PcStats(18f, 44f, 7f, 37f, 14f, 32f, 62f, 3200f, 400f, 3600L * 5 + 1234) else null,
+            stats = if (startOn) PcStats(18f, 44f, 7f, 37f, 14f, 32f, 62f, 3200f, 400f, 3600L * 5 + 1234, disks) else null,
             powerDrawW = if (startOn) 128 else 2,
         ),
     )
@@ -160,7 +165,7 @@ class FakePcRepository(
         }
         _state.update {
             it.copy(
-                stats = PcStats(cpu, 36 + cpu * 0.45f, gpu, 34 + gpu * 0.42f, ram, 32f, 62f, 3200f + Random.nextFloat() * 900, 400f, 3600L * 5 + 1234),
+                stats = PcStats(cpu, 36 + cpu * 0.45f, gpu, 34 + gpu * 0.42f, ram, 32f, 62f, 3200f + Random.nextFloat() * 900, 400f, 3600L * 5 + 1234, disks),
                 cpuHistory = (it.cpuHistory + cpu).takeLast(60),
                 gpuHistory = (it.gpuHistory + gpu).takeLast(60),
                 powerDrawW = (95 + cpu * 0.9f + gpu * 2.4f).toInt(),
@@ -216,6 +221,9 @@ class FakePcRepository(
 
     override suspend fun setVolume(level: Int) = requireOn() ?: Result.success(_state.update { it.copy(audio = it.audio.copy(volume = level.coerceIn(0, 100), muted = false)) })
     override suspend fun setMuted(muted: Boolean) = requireOn() ?: Result.success(_state.update { it.copy(audio = it.audio.copy(muted = muted)) })
+    override suspend fun setAudioDevice(id: String): Result<Unit> = requireOn() ?: runCatching {
+        _state.update { s -> s.copy(audio = s.audio.copy(deviceId = id, device = s.audio.devices.first { it.id == id }.name)) }
+    }
     override suspend fun media(cmd: MediaCmd) = requireOn() ?: Result.success(
         _state.update { s ->
             val m = s.media ?: return@update s

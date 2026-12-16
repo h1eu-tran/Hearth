@@ -99,6 +99,15 @@ public sealed class AgentServerTests : IAsyncLifetime
         var stats = await _http.GetFromJsonAsync<JsonElement>("/v1/stats");
         Assert.Equal(23.5, stats.GetProperty("cpu").GetDouble(), 1);
         Assert.Equal(32, stats.GetProperty("ramTotalGb").GetDouble(), 1);
+        Assert.Equal(["ssd", "hdd"], stats.GetProperty("disks").EnumerateArray().Select(d => d.GetProperty("kind").GetString()!));
+    }
+
+    [Fact]
+    public void Drives_are_summed_by_kind_of_disk()
+    {
+        var sums = DriveDto.Sum([new("E", 2000, 500, "hdd"), new("C", 200, 50, "ssd"), new("D", 300, 100, "ssd"), new("G", 15, 10, "virtual"), new("X", 0, 0, "ssd")]);
+        Assert.Equal([new DiskDto("ssd", 500, 150), new DiskDto("hdd", 2000, 500)], sums);
+        Assert.Equal("other", Assert.Single(DriveDto.Sum([new("F", 100, 50)])).Kind);
     }
 
     [Fact]
@@ -186,6 +195,11 @@ public sealed class AgentServerTests : IAsyncLifetime
         _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await PairAsync());
         var audio = await (await _http.PostAsJsonAsync("/v1/audio", new { volume = 70 })).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(70, audio.GetProperty("volume").GetInt32());
+        Assert.Equal(2, audio.GetProperty("devices").GetArrayLength());
+        audio = await (await _http.PostAsJsonAsync("/v1/audio", new { deviceId = "hp" })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Headphones", audio.GetProperty("device").GetString());
+        Assert.Equal("hp", audio.GetProperty("deviceId").GetString());
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.PostAsJsonAsync("/v1/audio", new { deviceId = "gone" })).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await _http.PostAsJsonAsync("/v1/media", new { cmd = "next" })).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await _http.PostAsJsonAsync("/v1/input/keys", new { combo = "Win+D" })).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await _http.PostAsJsonAsync("/v1/launch", new { id = "explorer" })).StatusCode);

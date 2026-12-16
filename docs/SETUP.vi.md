@@ -291,6 +291,8 @@ PC chỉ nhận ghép khi cửa sổ mã QR đang mở, tối đa 10 phút; hế
 
 App tự dùng IP mạng nhà khi ở nhà và IP Tailscale khi ra ngoài (mã QR mang cả hai).
 
+Nút loa ở thẻ *Đang phát* mở danh sách loa và tai nghe của PC: chạm để chuyển, bấm bút chì để đặt tên dễ nhớ hoặc ẩn thiết bị không dùng.
+
 **Xong khi:** tab PC hiện số liệu thật, chỉnh âm lượng trên tablet thấy PC đổi theo.
 
 ---
