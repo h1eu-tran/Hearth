@@ -39,6 +39,7 @@ import dev.hearth.model.MonitorStatus
 import dev.hearth.model.NetState
 import dev.hearth.model.HaAutomation
 import dev.hearth.model.HomeThing
+import dev.hearth.model.PadSpot
 import dev.hearth.model.PcApp
 import dev.hearth.model.PcAudioDevice
 import dev.hearth.model.PhoneState
@@ -127,7 +128,7 @@ class FakePcRepository(
                 PcAudioDevice("spk", "Loa"), PcAudioDevice("hp", "Headphones (WH-1000XM5)"), PcAudioDevice("tv", "LG TV (NVIDIA High Definition Audio)"), PcAudioDevice("opt", "Realtek Digital Output (Realtek(R) Audio)"),
             )),
             media = MediaState(tracks[0].first, tracks[0].second, "Spotify", true, 41, 214),
-            foreground = "VS Code",
+            foreground = "VS Code", foregroundProcess = "Code.exe", foregroundSize = "1920x1080",
             openApps = listOf(PcApp("app_vs_code", "VS Code", true), PcApp("app_spotify", "Spotify", true)),
             cpuHistory = List(40) { Random.nextFloat() * 16 + 10 },
             gpuHistory = List(40) { Random.nextFloat() * 6 + 4 },
@@ -186,7 +187,7 @@ class FakePcRepository(
         delay(1400); _state.update { it.copy(bootSteps = steps(2, "68 W"), powerDrawW = 68) }
         delay(2600); _state.update { it.copy(bootSteps = steps(3), powerDrawW = 120) }
         delay(1600)
-        _state.update { it.copy(power = PcPower.ON, agent = Link.CONNECTED, bootSteps = steps(4), foreground = "Desktop") }
+        _state.update { it.copy(power = PcPower.ON, agent = Link.CONNECTED, bootSteps = steps(4), foreground = "Desktop", foregroundProcess = "explorer.exe") }
         delay(2500)
         _state.update { it.copy(bootSteps = emptyList()) }
         return Result.success(Unit)
@@ -212,9 +213,9 @@ class FakePcRepository(
     override suspend fun shutdownIn(seconds: Int) = requireOn() ?: Result.success(_state.update { it.copy(shutdownAtMs = System.currentTimeMillis() + seconds * 1000L) })
     private val installed = listOf("Calculator", "Claude", "Discord", "Excel", "File Explorer", "Google Chrome", "Notepad", "Photoshop", "Spotify", "Steam", "Telegram", "Terminal", "VS Code", "Word", "Zalo").map { PcApp("app_" + it.lowercase().replace(' ', '_'), it) } + PcApp("app_web_youtube", "YouTube Music", web = true)
     override suspend fun apps() = requireOn()?.let { Result.failure(it.exceptionOrNull()!!) } ?: Result.success(installed.map { a -> a.copy(running = _state.value.openApps.orEmpty().any { it.id == a.id }) })
-    override suspend fun openApp(id: String, name: String) = requireOn() ?: Result.success(_state.update { s -> s.copy(foreground = name, openApps = s.openApps.orEmpty().filter { it.id != id } + PcApp(id, name, true)) })
+    override suspend fun openApp(id: String, name: String) = requireOn() ?: Result.success(_state.update { s -> s.inFront(name).copy(openApps = s.openApps.orEmpty().filter { it.id != id } + PcApp(id, name, true)) })
     override suspend fun closeApp(id: String, name: String) = requireOn() ?: Result.success(_state.update { s -> s.copy(openApps = s.openApps.orEmpty().filter { it.id != id }) })
-    override suspend fun openLink(url: String) = requireOn() ?: Result.success(_state.update { it.copy(foreground = "Chrome") })
+    override suspend fun openLink(url: String) = requireOn() ?: Result.success(_state.update { it.inFront("Chrome") })
     override suspend fun cancelShutdown() = requireOn() ?: Result.success(_state.update { it.copy(shutdownAtMs = null) })
 
     private fun requireOn(): Result<Unit>? = if (_state.value.isOn) null else Result.failure(IllegalStateException("PC đang tắt"))
@@ -242,12 +243,23 @@ class FakePcRepository(
         requireOn()?.let { return it }
         delay(300)
         val name = launchNames()[id] ?: id
-        _state.update { it.copy(foreground = name) }
+        _state.update { it.inFront(name) }
         return Result.success(Unit)
     }
 
     override suspend fun sendText(text: String) = requireOn() ?: Result.success(Unit)
-    override suspend fun sendKeys(combo: String) = requireOn() ?: Result.success(Unit)
+    /** What was pressed, and for a knob how often. */
+    val keys = mutableListOf<String>()
+    override suspend fun sendKeys(combo: String, apps: List<String>) = requireOn() ?: Result.success(Unit).also { keys += combo }
+    override fun turnKeys(combo: String, times: Int, apps: List<String>, at: PadSpot?) { keys += "$combo x$times" }
+    override fun padHold(spot: PadSpot, keys: String?, button: String, regrip: Boolean, apps: List<String>) { this.keys += "hold ${keys.orEmpty()}+$button" }
+    override fun padDrag(dx: Float, dy: Float) { if (dx != 0f || dy != 0f) keys += "drag" }
+    override fun padDragTo(spot: PadSpot) { keys += "to ${"%.2f".format(java.util.Locale.ROOT, spot.x)}" }
+    override fun padRelease() { keys += "release" }
+    var mouseAt = PadSpot(0.2f, 0.7f)
+    override suspend fun pointer() = Result.success((_state.value.foregroundProcess ?: "") to mouseAt)
+    override suspend fun foregroundIcon(process: String): ByteArray? = null
+    private fun PcState.inFront(name: String) = copy(foreground = name, foregroundProcess = when (name) { "Excel" -> "EXCEL.EXE"; "Word" -> "WINWORD.EXE"; "Premiere Pro" -> "Adobe Premiere Pro.exe"; else -> "$name.exe" })
     override fun mouseMove(dx: Float, dy: Float) = Unit
     override fun click(button: MouseButton, double: Boolean) = Unit
     override fun scroll(dy: Float) = Unit

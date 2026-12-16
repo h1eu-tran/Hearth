@@ -51,7 +51,9 @@ Fill in `password` under `mqtt` in `agent.json`, then pick **Đọc lại cài �
 | POST | `/v1/apps/close` | `{id, name?}` | `{asked, stillOpen}`, in processes, or in windows for web apps |
 | POST | `/v1/open` | `{url}`, http or https only | 204 |
 | POST | `/v1/input/text` | `{text}` | 204 |
-| POST | `/v1/input/keys` | `{combo}` e.g. `Ctrl+Shift+Esc`, `Win+D`, `F5` | 204 |
+| POST | `/v1/input/keys` | `{combo, apps?, times?}` e.g. `Ctrl+Shift+Esc`, `F5`, `Ctrl+-`, `Ctrl+WheelUp`, `U U` (one after the other). With `apps` (`["Photoshop.exe"]`) only while one of them is in front | 204, 409 when another app is in front, 403 when it runs as administrator |
+| GET | `/v1/pointer` | – | `{process, x, y}` where the mouse is in the front window, 409 when outside it |
+| GET | `/v1/foreground/icon` | `?process=Photoshop.exe` | PNG, or 404 when that app isn't in front |
 | GET | `/v1/screen.jpg` | `?w=960&q=60` | JPEG |
 | GET | `/v1/tailscale` | | `{running, peers[{name, ip, os, online, self, lastSeen}]}` |
 | WS | `/v1/ws` | | see below |
@@ -59,8 +61,8 @@ Fill in `password` under `mqtt` in `agent.json`, then pick **Đọc lại cài �
 Errors: `{"error": {"code": "...", "message": "..."}}` with a 4xx/5xx status.
 
 WebSocket messages are JSON with a `t` field.
-Agent → tablet: `hello`, `stats` (every 2 s), `audio`, `media`, `foreground`, `power`, `timer {inSec?}`, `apps {running[{id,name}]}`, plus binary JPEG frames while the screen is on.
-Tablet → agent: `mouse {dx,dy}`, `click {button,double}`, `scroll {dy}`, `screen {on,fps}`.
+Agent → tablet: `hello`, `stats` (every 2 s), `audio`, `media`, `foreground {app, process, locked}`, `power`, `timer {inSec?}`, `apps {running[{id,name}]}`, plus binary JPEG frames while the screen is on.
+Tablet → agent: `mouse {dx,dy}`, `click {button,double}`, `scroll {dy}`, `keys {combo, apps, times, x?, y?}`, `hold {x, y, keys?, button, regrip, apps}` then `drag {dx, dy}` or `drag {x, y}` at least every 2 s, then `release` (places are parts of the front window, 0 to 1), `screen {on,fps}`.
 
 Pairing QR text: `hearth://pair?h=<lan ip>&t=<tailscale ip>&p=7710&c=<code>&s=<sha256>&n=<pc name>`.
 There is no mDNS discovery: the QR carries both addresses.

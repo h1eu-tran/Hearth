@@ -13,6 +13,7 @@ import dev.hearth.model.BlynkPowerMethod
 import dev.hearth.model.BootStep
 import dev.hearth.model.Link
 import dev.hearth.model.MediaState
+import dev.hearth.model.PadSpot
 import dev.hearth.model.PcApp
 import dev.hearth.model.PcAudioDevice
 import dev.hearth.model.PcConfig
@@ -42,6 +43,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -154,7 +157,7 @@ class RealPcRepository(
                     gpuHistory = (it.gpuHistory + (s.gpu ?: 0f)).takeLast(60),
                 )
             }
-            is AgentEvent.Foreground -> _state.update { it.copy(foreground = e.app) }
+            is AgentEvent.Foreground -> _state.update { it.copy(foreground = e.app, foregroundProcess = e.process, foregroundLocked = e.locked, foregroundSize = e.size) }
             is AgentEvent.Audio -> _state.update { it.copy(audio = e.audio.toState()) }
             is AgentEvent.Media -> _state.update { it.copy(media = e.media?.let { m -> MediaState(m.title, m.artist, m.app, m.playing, m.positionSec, m.durationSec) }) }
             is AgentEvent.Power -> if (e.state == "shutting_down") _state.update { it.copy(power = PcPower.SHUTTING_DOWN) } else if (e.state == "sleeping") _state.update { it.copy(power = PcPower.SLEEPING) }
@@ -334,7 +337,24 @@ class RealPcRepository(
     override suspend fun closeApp(id: String, name: String) = withAgent { if (it.closeApp(id, name).stillOpen > 0) error("Không tắt được $name trên PC, có thể app đang hỏi lại, hoặc chạy bằng quyền quản trị") }
     override suspend fun openLink(url: String) = withAgent { it.openLink(url) }
     override suspend fun sendText(text: String) = withAgent { it.text(text.take(2000)) }
-    override suspend fun sendKeys(combo: String) = withAgent { it.keys(combo) }
+    override suspend fun sendKeys(combo: String, apps: List<String>) = withAgent { it.keys(combo, apps) }
+    override fun turnKeys(combo: String, times: Int, apps: List<String>, at: PadSpot?) =
+        send(buildJsonObject { put("t", "keys"); put("combo", combo); put("times", times); put("apps", JsonArray(apps.map { JsonPrimitive(it) })); at?.let { put("x", it.x); put("y", it.y) } }.toString())
+    override fun padHold(spot: PadSpot, keys: String?, button: String, regrip: Boolean, apps: List<String>) = send(buildJsonObject {
+        put("t", "hold"); put("x", spot.x); put("y", spot.y); keys?.let { put("keys", it) }; put("button", button); put("regrip", regrip); put("apps", JsonArray(apps.map { JsonPrimitive(it) }))
+    }.toString())
+    override fun padDrag(dx: Float, dy: Float) = send(buildJsonObject { put("t", "drag"); put("dx", dx); put("dy", dy) }.toString())
+    override fun padDragTo(spot: PadSpot) = send(buildJsonObject { put("t", "drag"); put("x", spot.x); put("y", spot.y) }.toString())
+    override fun padRelease() = send(buildJsonObject { put("t", "release") }.toString())
+    override suspend fun pointer(): Result<Pair<String, PadSpot>> {
+        var at: Pair<String, PadSpot>? = null
+        return withAgent { at = it.pointer().let { p -> p.process to PadSpot(p.x, p.y) } }.map { at!! }
+    }
+    override suspend fun foregroundIcon(process: String): ByteArray? {
+        var png: ByteArray? = null
+        withAgent { png = it.foregroundIcon(process) }
+        return png
+    }
 
     private fun send(json: String) { if (_state.value.agent == Link.CONNECTED) outgoing.trySend(json) }
 

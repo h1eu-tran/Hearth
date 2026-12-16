@@ -47,6 +47,7 @@ import dev.hearth.model.Route
 import dev.hearth.model.Step
 import dev.hearth.ui.components.*
 import dev.hearth.ui.icons.HIcon
+import dev.hearth.ui.icons.Logos
 import dev.hearth.ui.theme.HearthColors
 import dev.hearth.ui.theme.HearthDims
 import dev.hearth.ui.theme.HearthShapeSmall
@@ -57,13 +58,14 @@ import dev.hearth.ui.theme.color
 @Composable
 fun PcScreen() {
     HearthPager(
-        listOf(tr("Tổng quan", "Overview"), tr("Điều khiển", "Remote"), tr("Mở nhanh", "Launcher")),
-        state = rememberSectionPager(Section.PC, 3),
+        listOf(tr("Tổng quan", "Overview"), tr("Điều khiển", "Remote"), tr("Phím tắt", "Shortcuts"), tr("Mở nhanh", "Launcher")),
+        state = rememberSectionPager(Section.PC, 4),
         prevLabel = tr("Trang trước", "Previous page"), nextLabel = tr("Trang sau", "Next page"),
     ) { p ->
         when (p) {
             0 -> PcOverview()
             1 -> PcRemote()
+            2 -> PcShortcuts()
             else -> PcLauncher()
         }
     }
@@ -331,7 +333,7 @@ private fun PinnedCard(m: Modifier) {
     val cfg by g.config.config.state()
     val pins = cfg.launch.filter { it.pinned }.ifEmpty { cfg.launch.take(4) }
     HearthCard(m, padding = PaddingValues(HearthDims.PadSmall)) {
-        CardHeader("star", tr("Mở nhanh", "Pinned")) { if (cfg.launch.size > 4) TextLink(tr("Tất cả", "All"), { shell.open(Section.PC, 2) }) }
+        CardHeader("star", tr("Mở nhanh", "Pinned")) { if (cfg.launch.size > 4) TextLink(tr("Tất cả", "All"), { shell.open(Section.PC, 3) }) }
         Spacer(Modifier.height(10.dp))
         if (pins.isEmpty()) Text(tr("Danh sách lấy từ Hearth Agent. Ghép nối PC để thấy ứng dụng.", "The list comes from Hearth Agent. Pair the PC to see its apps."), style = HearthType.Small)
         else FitGrid(pins, Modifier.weight(1f).fillMaxWidth(), 84.dp, 76.dp, maxCols = 2) { l, tm ->
@@ -339,7 +341,7 @@ private fun PinnedCard(m: Modifier) {
                 tm.pressable({ shell.launchOnPc(ui, g, lang, l) }, shape = HearthShapeTile).clip(HearthShapeTile).background(HearthColors.Card2).border(1.dp, HearthColors.Border, HearthShapeTile).padding(6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
             ) {
-                IconBadge(l.icon, l.tint.color(), 40.dp)
+                IconBadge(Logos.or(l.name, l.icon), l.tint.color(), 40.dp)
                 Spacer(Modifier.height(7.dp))
                 Text(l.name, style = HearthType.TileLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -419,7 +421,7 @@ private fun PcRemote() {
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = gap) {
             TypeCard(ready)
             HearthCard(Modifier.weight(1f).fillMaxWidth()) {
-                CardHeader("command", tr("Phím tắt", "Shortcuts"))
+                CardHeader("command", tr("Phím thường dùng", "Everyday keys"))
                 Spacer(Modifier.height(14.dp))
                 FitGrid(combos, Modifier.weight(1f).fillMaxWidth().graphicsLayer { alpha = if (ready) 1f else 0.5f }, 80.dp, 48.dp, maxCols = 3) { combo, tm ->
                     Box(
@@ -514,7 +516,7 @@ private fun LaunchTile(item: LaunchItem, m: Modifier) {
         m.pressable({ shell.launchOnPc(ui, g, lang, item) }, { pin() }, shape = HearthShapeTile).clip(HearthShapeTile).background(HearthColors.Card).border(1.dp, HearthColors.Border, HearthShapeTile).padding(start = 14.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconBadge(item.icon, if (item.kind == LaunchKind.SCRIPT) null else item.tint.color(), 44.dp)
+        IconBadge(Logos.or(item.name, item.icon), if (item.kind == LaunchKind.SCRIPT) null else item.tint.color(), 44.dp)
         Spacer(Modifier.width(12.dp))
         Text(if (item.kind == LaunchKind.SCRIPT) item.name.substringBeforeLast('.') else item.name, style = HearthType.Label, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         IconButtonH("star", { pin() }, bare = true, solid = item.pinned, tint = if (item.pinned) HearthColors.Amber else HearthColors.Faint, contentDescription = if (item.pinned) tr("Bỏ ghim", "Unpin") else tr("Ghim", "Pin"))

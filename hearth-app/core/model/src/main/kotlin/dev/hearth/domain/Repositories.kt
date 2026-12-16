@@ -12,6 +12,7 @@ import dev.hearth.model.HaAutomation
 import dev.hearth.model.HomeThing
 import dev.hearth.model.Link
 import dev.hearth.model.NetState
+import dev.hearth.model.PadSpot
 import dev.hearth.model.PcApp
 import dev.hearth.model.PcPowerAction
 import dev.hearth.model.PcState
@@ -70,7 +71,22 @@ interface PcRepository {
     /** Opens a web address in the PC's browser. */
     suspend fun openLink(url: String): Result<Unit>
     suspend fun sendText(text: String): Result<Unit>
-    suspend fun sendKeys(combo: String): Result<Unit>
+    /** With [apps], program file names, only while one of them is in front on the PC. Fails when another one is. */
+    suspend fun sendKeys(combo: String, apps: List<String> = emptyList()): Result<Unit>
+    /** The same from a knob: many in a row, so nothing comes back. */
+    fun turnKeys(combo: String, times: Int, apps: List<String> = emptyList(), at: PadSpot? = null)
+    /**
+     * Holds a mouse button, and [keys] with it, at a place in the window in front. Follow it with [padDrag] or [padDragTo] at
+     * least every second or the PC lets go by itself, and always end it with [padRelease].
+     */
+    fun padHold(spot: PadSpot, keys: String?, button: String, regrip: Boolean, apps: List<String>)
+    fun padDrag(dx: Float, dy: Float)
+    fun padDragTo(spot: PadSpot)
+    fun padRelease()
+    /** Where the PC's mouse is in the window in front, with that program's file name. */
+    suspend fun pointer(): Result<Pair<String, PadSpot>>
+    /** The icon of the program in front, as a picture file. Null when it is no longer in front or has none. */
+    suspend fun foregroundIcon(process: String): ByteArray?
     fun mouseMove(dx: Float, dy: Float)
     fun click(button: MouseButton, double: Boolean = false)
     fun scroll(dy: Float)

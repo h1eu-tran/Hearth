@@ -61,6 +61,7 @@ import dev.hearth.ui.components.Sheet
 import dev.hearth.ui.components.StatusPill
 import dev.hearth.ui.components.Toggle
 import dev.hearth.ui.components.Tone
+import dev.hearth.ui.icons.Logos
 import dev.hearth.ui.theme.HearthColors
 import dev.hearth.ui.theme.HearthDims
 import dev.hearth.ui.theme.HearthType
@@ -244,7 +245,7 @@ private fun ConnectionsPage(onRestart: () -> Unit) {
     val c = cfg.connections
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(HearthDims.Gap)) {
         HearthCard(Modifier.weight(1f)) {
-            CardHeader("house", tr("Home Assistant", "Home Assistant")) { StatusPill(home.label(lang), home.tone()) }
+            CardHeader(Logos.or("Home Assistant", "house"), "Home Assistant") { StatusPill(home.label(lang), home.tone()) }
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Spacer(Modifier.height(2.dp))
                 Field(tr("Địa chỉ (qua Tailscale)", "Address (over Tailscale)"), c.haUrl, { v -> g.scope.launchUpdate(g) { it.copy(connections = it.connections.copy(haUrl = v.trim())) } }, hint = "http://100.x.y.z:8123", mono = true, key = "ha")
@@ -354,7 +355,7 @@ private fun ColumnScope.PcSetupSheet(close: () -> Unit) {
             }
         }
         HearthCard(Modifier.weight(1f).fillMaxHeight()) {
-            CardHeader("zap", tr("Blynk (không bắt buộc)", "Blynk (optional)"))
+            CardHeader(Logos.or("Blynk", "zap"), tr("Blynk (không bắt buộc)", "Blynk (optional)"))
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(tr("Thêm một cách bật PC qua ESP, và cách tắt PC khi agent không chạy. Không dùng thì để trống token.", "One more way to turn the PC on, through an ESP, and a way to turn it off when the agent isn't running. Leave the token empty if you don't use it."), style = HearthType.Tiny)
                 Field(tr("Máy chủ Blynk", "Blynk server"), c.blynkServer, { v -> g.scope.launchUpdate(g) { it.copy(connections = it.connections.copy(blynkServer = v.trim())) } }, mono = true, key = "bs")

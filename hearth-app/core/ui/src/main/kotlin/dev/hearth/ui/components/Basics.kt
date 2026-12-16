@@ -158,6 +158,8 @@ fun TextLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, i
  */
 @Composable
 fun IconBadge(icon: String, tint: Color? = null, size: Dp = 36.dp, active: Boolean = false, modifier: Modifier = Modifier) {
+    // A logo has its own shape and colours, so no disc goes behind it.
+    if (dev.hearth.ui.icons.Logos.isLogo(icon)) { Box(modifier.size(size), contentAlignment = Alignment.Center) { HIcon(icon, size = size * 0.88f) }; return }
     val reduce = LocalReduceMotion.current
     val fill by animateFloatAsState(if (active) 1f else 0f, if (reduce) snap() else HearthMotion.normal(), label = "badge")
     val c = tint ?: HearthColors.Mint

@@ -38,6 +38,7 @@ import dev.hearth.model.Step
 import dev.hearth.model.SunEvent
 import dev.hearth.model.Trigger
 import dev.hearth.ui.components.*
+import dev.hearth.ui.icons.Logos
 import dev.hearth.ui.theme.HearthColors
 import dev.hearth.ui.theme.HearthDims
 import dev.hearth.ui.theme.HearthType
@@ -52,7 +53,7 @@ private fun triggerIcon(t: Trigger) = when (t) {
     is Trigger.PersonDetected -> "scan-face"
     is Trigger.TabletIdle -> "tablet-smartphone"
     is Trigger.InternetDown, is Trigger.InternetBack -> "globe"
-    is Trigger.PcAppChanged -> if (t.opened) "app-window" else "x"
+    is Trigger.PcAppChanged -> if (t.opened) Logos.or(t.name, "app-window") else "x"
     is Trigger.DeviceSwitched -> "power"
     is Trigger.TabletBattery -> if (t.below) "battery-low" else "battery-full"
     is Trigger.TabletCharging -> "battery-charging"
@@ -151,7 +152,7 @@ private fun HaAutomationCard(a: HaAutomation) {
         }
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            StatusPill("Home Assistant", Tone.INFO, icon = "house")
+            StatusPill("Home Assistant", Tone.INFO, icon = Logos.or("Home Assistant", "house"))
             Spacer(Modifier.width(12.dp))
             Text(
                 when {

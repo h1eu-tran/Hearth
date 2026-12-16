@@ -68,6 +68,12 @@ data class PcState(
     val audio: AudioState = AudioState(),
     val media: MediaState? = null,
     val foreground: String? = null,
+    /** File name of the program in front, such as "Photoshop.exe". Null when there is none, or the agent is too old to say. */
+    val foregroundProcess: String? = null,
+    /** It runs with more rights than the agent, so Windows lets no key through. */
+    val foregroundLocked: Boolean = false,
+    /** The size of its window, such as "1920x1080". */
+    val foregroundSize: String? = null,
     val bootSteps: List<BootStep> = emptyList(),
     val powerDrawW: Int? = null,
     val lastSeenMs: Long? = null,
@@ -78,6 +84,8 @@ data class PcState(
     val openApps: List<PcApp>? = null,
 ) {
     val isOn get() = power == PcPower.ON
+    /** It names the app in front but not the program. */
+    val agentIsOld get() = foreground != null && foregroundProcess == null
 }
 
 /** The tablet's own battery. */

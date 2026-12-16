@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
+import dev.hearth.ui.icons.Logos
 import dev.hearth.ui.theme.HearthShapeTile
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.border
@@ -259,7 +260,7 @@ private fun DevicesPage(onEditDevice: (String) -> Unit) {
             }
         }
         HearthCard(Modifier.weight(1f)) {
-            CardHeader("house", "Home Assistant") {
+            CardHeader(Logos.or("Home Assistant", "house"), "Home Assistant") {
                 val real = candidates.orEmpty().filter { it.main }
                 if (real.size > 1 && room != null) HButton(tr("Thêm cả ${real.size} theo phòng HA", "Add all ${real.size} to their HA rooms"), {
                     // Each device goes to the room it has in Home Assistant when there is one with that name, otherwise to the open one.

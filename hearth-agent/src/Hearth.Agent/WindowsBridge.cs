@@ -239,17 +239,65 @@ internal sealed class WindowsBridge : IOsBridge, IDisposable
         Send(Key(vk, false, true), Key(vk, true, true));
     }
 
-    public string? ForegroundApp()
+    private readonly Lock _foregroundLock = new();
+    private (uint Pid, string? Path, ForegroundDto? App) _foreground;
+
+    public ForegroundDto? Foreground()
     {
+        GetWindowThreadProcessId(GetForegroundWindow(), out var pid);
+        lock (_foregroundLock)
+        {
+            if (pid != 0 && pid == _foreground.Pid) return _foreground.App;
+            var path = pid == 0 ? null : PathOf(pid);
+            ForegroundDto? app = null;
+            if (path != null)
+            {
+                string? name = null;
+                try { name = FileVersionInfo.GetVersionInfo(path).FileDescription; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                app = new ForegroundDto(string.IsNullOrWhiteSpace(name) ? Path.GetFileNameWithoutExtension(path) : name, Path.GetFileName(path), IsOutOfReach(pid));
+            }
+            _foreground = (pid, path, app);
+            return app;
+        }
+    }
+
+    public byte[]? ForegroundIcon(string process)
+    {
+        string? path;
+        Foreground();
+        lock (_foregroundLock) path = _foreground.App?.Process.Equals(process, StringComparison.OrdinalIgnoreCase) == true ? _foreground.Path : null;
+        if (path == null) return null;
         try
         {
-            GetWindowThreadProcessId(GetForegroundWindow(), out var pid);
-            if (pid == 0) return null;
-            using var p = Process.GetProcessById((int)pid);
-            var desc = p.MainModule?.FileVersionInfo.FileDescription;
-            return string.IsNullOrWhiteSpace(desc) ? p.ProcessName : desc;
+            using var icon = Icon.ExtractIcon(path, 0, 128);
+            if (icon == null) return null;
+            using var bmp = icon.ToBitmap();
+            using var ms = new MemoryStream();
+            bmp.Save(ms, ImageFormat.Png);
+            return ms.ToArray();
         }
-        catch { return null; }
+        catch (Exception e) { _log($"Icon of {process}: {e.Message}"); return null; }
+    }
+
+    private static string? PathOf(uint pid)
+    {
+        var p = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid);
+        if (p == 0) return null;
+        try
+        {
+            var path = new System.Text.StringBuilder(1024);
+            var len = path.Capacity;
+            return QueryFullProcessImageName(p, 0, path, ref len) ? path.ToString() : null;
+        }
+        finally { CloseHandle(p); }
+    }
+
+    /** Windows drops keys sent to a program with more rights than the sender, and doesn't say so. Such a program can't be ended by it either. */
+    private static bool IsOutOfReach(uint pid)
+    {
+        var p = OpenProcess(1 /* PROCESS_TERMINATE */, false, pid);
+        if (p != 0) CloseHandle(p);
+        return p == 0;
     }
 
     // ---------- Power ----------
@@ -307,30 +355,123 @@ internal sealed class WindowsBridge : IOsBridge, IDisposable
         Send([.. inputs]);
     }
 
-    private static readonly Dictionary<string, ushort> Keys = new(StringComparer.OrdinalIgnoreCase)
+    public void SendKeys(string combo, int times = 1, SpotDto? at = null)
     {
-        ["ctrl"] = 0x11, ["control"] = 0x11, ["shift"] = 0x10, ["alt"] = 0x12, ["win"] = 0x5B, ["esc"] = 0x1B, ["escape"] = 0x1B,
-        ["enter"] = 0x0D, ["tab"] = 0x09, ["space"] = 0x20, ["backspace"] = 0x08, ["delete"] = 0x2E, ["del"] = 0x2E,
-        ["up"] = 0x26, ["down"] = 0x28, ["left"] = 0x25, ["right"] = 0x27, ["home"] = 0x24, ["end"] = 0x23,
-        ["pageup"] = 0x21, ["pagedown"] = 0x22, ["printscreen"] = 0x2C,
-        ["volumeup"] = 0xAF, ["volumedown"] = 0xAE, ["mute"] = 0xAD,
-    };
-
-    private static readonly HashSet<ushort> Extended = [0x5B, 0x2E, 0x26, 0x28, 0x25, 0x27, 0x24, 0x23, 0x21, 0x22, 0xAF, 0xAE, 0xAD];
-
-    /** A combo such as "Ctrl+Shift+Esc", "Win+D" or "F5". */
-    public void SendKeys(string combo)
-    {
-        var vks = new List<ushort>();
-        foreach (var raw in combo.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        if (at != null) lock (_dragLock) { if (_held != null) return; if (Place(at) is { } p) { Borrow(); Send(MouseTo(p.X, p.Y)); Thread.Sleep(15); } }
+        var once = new List<INPUT>();
+        foreach (var press in KeyCombo.Parse(combo))
         {
-            if (Keys.TryGetValue(raw, out var vk)) vks.Add(vk);
-            else if (raw.Length == 1 && char.IsLetterOrDigit(raw[0])) vks.Add(char.ToUpperInvariant(raw[0]));
-            else if ((raw.StartsWith('F') || raw.StartsWith('f')) && int.TryParse(raw[1..], out var f) && f is >= 1 and <= 24) vks.Add((ushort)(0x6F + f));
-            else throw new ArgumentException($"Không biết phím '{raw}'");
+            // With Ctrl, Alt or Win held, typing programs keep out by themselves, and tools such as PowerToys should still hear it.
+            var info = press.IsPlainTyping ? PastTyping : 0;
+            once.AddRange(press.Keys.Select(v => Key(v, false, KeyCombo.IsExtended(v), info)));
+            if (press.Wheel is { } w) once.Add(Mouse(w is "wheelleft" or "wheelright" ? MOUSEEVENTF_HWHEEL : MOUSEEVENTF_WHEEL, data: w is "wheelup" or "wheelright" ? 120 : -120));
+            once.AddRange(Enumerable.Reverse(press.Keys).Select(v => Key(v, true, KeyCombo.IsExtended(v), info)));
         }
-        var inputs = vks.Select(v => Key(v, false, Extended.Contains(v))).Concat(Enumerable.Reverse(vks).Select(v => Key(v, true, Extended.Contains(v)))).ToArray();
-        Send(inputs);
+        SendPastTyping([.. Enumerable.Repeat(once, times).SelectMany(x => x)]);
+    }
+
+    // ---------- Dragging for the tablet ----------
+
+    private sealed record Held(SpotDto Spot, IReadOnlyList<ushort> Keys, uint Down, uint Up, bool Regrip);
+    private readonly Lock _dragLock = new();
+    private Held? _held;
+    private float _dragX, _dragY;
+    /** Where the mouse was before the tablet took it. */
+    private POINT? _home;
+    private System.Threading.Timer? _homeTimer;
+
+    /** The app's main window, also when one of its own small windows is in front. */
+    private static RECT? FrontWindow()
+    {
+        var h = GetAncestor(GetForegroundWindow(), 3 /* GA_ROOTOWNER */);
+        return h != 0 && GetWindowRect(h, out var r) && r.Right > r.Left && r.Bottom > r.Top ? r : null;
+    }
+
+    private static POINT? Place(SpotDto at) => FrontWindow() is { } r
+        ? new POINT { X = r.Left + (int)(at.X * (r.Right - r.Left - 1)), Y = r.Top + (int)(at.Y * (r.Bottom - r.Top - 1)) } : null;
+
+    public string? FrontSize() => FrontWindow() is { } r ? $"{r.Right - r.Left}x{r.Bottom - r.Top}" : null;
+
+    public PointerDto? Pointer()
+    {
+        if (Foreground() is not { } app || FrontWindow() is not { } r || !GetCursorPos(out var p)) return null;
+        if (p.X < r.Left || p.X >= r.Right || p.Y < r.Top || p.Y >= r.Bottom) return null;
+        return new PointerDto(app.Process, (p.X - r.Left) / (float)(r.Right - r.Left), (p.Y - r.Top) / (float)(r.Bottom - r.Top));
+    }
+
+    /** Remembers the mouse's place, and takes it back there shortly after the last use. Programs look at where it is a little after the click. */
+    private void Borrow()
+    {
+        if (_home == null && GetCursorPos(out var p)) _home = p;
+        _homeTimer ??= new System.Threading.Timer(_ => { lock (_dragLock) { if (_held != null || _home is not { } to) return; _home = null; SetCursorPos(to.X, to.Y); } });
+        _homeTimer.Change(300, Timeout.Infinite);
+    }
+
+    public void Hold(SpotDto spot, string? keys, string button, bool regrip)
+    {
+        lock (_dragLock)
+        {
+            Release();
+            if (Place(spot) is not { } p) return;
+            var (down, up) = button switch
+            {
+                "right" => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
+                "middle" => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
+                _ => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
+            };
+            Borrow();
+            _held = new Held(spot, keys == null ? [] : KeyCombo.Parse(keys)[0].Keys, down, up, regrip);
+            (_dragX, _dragY) = (p.X, p.Y);
+            Send(MouseTo(p.X, p.Y));
+            Thread.Sleep(15);
+            if (_held.Keys.Count > 0)
+            {
+                // The program changes its tool first. A button that came sooner would draw on the picture.
+                SendPastTyping([.. _held.Keys.Select(k => Key(k, false, KeyCombo.IsExtended(k), PastTyping))]);
+                Thread.Sleep(60);
+            }
+            Send(Mouse(down));
+        }
+    }
+
+    public void DragBy(float dx, float dy)
+    {
+        lock (_dragLock)
+        {
+            if (_held == null || FrontWindow() is not { } r) return;
+            (_dragX, _dragY) = (_dragX + dx, _dragY + dy);
+            int mx = (r.Right - r.Left) / 8, my = (r.Bottom - r.Top) / 8;
+            if (_held.Regrip && (_dragX < r.Left + mx || _dragX > r.Right - mx || _dragY < r.Top + my || _dragY > r.Bottom - my) && Place(_held.Spot) is { } p)
+            {
+                Send(Mouse(_held.Up)); Thread.Sleep(15);
+                (_dragX, _dragY) = (p.X, p.Y);
+                Send(MouseTo(p.X, p.Y), Mouse(_held.Down)); Thread.Sleep(15);
+                return;
+            }
+            Send(MouseTo((int)_dragX, (int)_dragY));
+        }
+    }
+
+    public void DragTo(SpotDto spot)
+    {
+        lock (_dragLock)
+        {
+            if (_held == null || Place(spot) is not { } p) return;
+            (_dragX, _dragY) = (p.X, p.Y);
+            Send(MouseTo(p.X, p.Y));
+        }
+    }
+
+    public void Release()
+    {
+        lock (_dragLock)
+        {
+            if (_held is not { } h) return;
+            _held = null;
+            Send(Mouse(h.Up));
+            if (h.Keys.Count > 0) { Thread.Sleep(15); SendPastTyping([.. h.Keys.Reverse().Select(k => Key(k, true, KeyCombo.IsExtended(k), PastTyping))]); }
+            Borrow();
+        }
     }
 
     public void MouseMove(float dx, float dy) => Send(Mouse(MOUSEEVENTF_MOVE, (int)Math.Round(dx), (int)Math.Round(dy)));

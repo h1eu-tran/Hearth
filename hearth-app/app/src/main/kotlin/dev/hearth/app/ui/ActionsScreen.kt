@@ -30,6 +30,7 @@ import dev.hearth.model.SecretRef
 import dev.hearth.model.Tint
 import dev.hearth.ui.components.*
 import dev.hearth.ui.icons.HIcon
+import dev.hearth.ui.icons.Logos
 import dev.hearth.ui.theme.HearthColors
 import dev.hearth.ui.theme.HearthDims
 import dev.hearth.ui.theme.HearthShape
@@ -45,9 +46,9 @@ private data class Template(val vi: String, val en: String, val icon: String, va
 
 private val json = mapOf("Content-Type" to "application/json")
 private val templates = listOf(
-    Template("Webhook n8n", "n8n webhook", "workflow", Tint.SKY) { CustomAction(it, "Webhook n8n", "workflow", Tint.SKY, HttpMethod.POST, "https://n8n.example/webhook/my-flow", json, body = "{ \"source\": \"hearth\" }", requires = setOf(Requirement.INTERNET)) },
-    Template("Home Assistant", "Home Assistant", "house", Tint.SKY) { CustomAction(it, "Home Assistant", "house", Tint.SKY, HttpMethod.POST, "http://homeassistant.local:8123/api/services/light/toggle", json, ActionAuth.Bearer(SecretRef("action_$it")), "{ \"entity_id\": \"light.desk_lamp\" }") },
-    Template("Khởi động lại Docker", "Restart Docker", "box", Tint.AMBER) { CustomAction(it, "Khởi động lại container", "box", Tint.AMBER, HttpMethod.POST, "http://portainer.example:9000/api/endpoints/1/docker/containers/NAME/restart", emptyMap(), ActionAuth.ApiKeyHeader("X-API-Key", SecretRef("action_$it")), confirm = Confirm.HOLD_1S, requires = setOf(Requirement.TAILSCALE)) },
+    Template("Webhook n8n", "n8n webhook", "logo:n8n", Tint.SKY) { CustomAction(it, "Webhook n8n", "logo:n8n", Tint.SKY, HttpMethod.POST, "https://n8n.example/webhook/my-flow", json, body = "{ \"source\": \"hearth\" }", requires = setOf(Requirement.INTERNET)) },
+    Template("Home Assistant", "Home Assistant", "logo:home assistant", Tint.SKY) { CustomAction(it, "Home Assistant", "logo:home assistant", Tint.SKY, HttpMethod.POST, "http://homeassistant.local:8123/api/services/light/toggle", json, ActionAuth.Bearer(SecretRef("action_$it")), "{ \"entity_id\": \"light.desk_lamp\" }") },
+    Template("Khởi động lại Docker", "Restart Docker", "logo:docker", Tint.AMBER) { CustomAction(it, "Khởi động lại container", "logo:docker", Tint.AMBER, HttpMethod.POST, "http://portainer.example:9000/api/endpoints/1/docker/containers/NAME/restart", emptyMap(), ActionAuth.ApiKeyHeader("X-API-Key", SecretRef("action_$it")), confirm = Confirm.HOLD_1S, requires = setOf(Requirement.TAILSCALE)) },
     Template("Gọi API đơn giản", "Simple GET", "globe", Tint.MINT) { CustomAction(it, "Gọi API", "globe", Tint.MINT, HttpMethod.GET, "https://example.com/api/status") },
 )
 
@@ -107,7 +108,7 @@ private fun ActionTile(a: CustomAction, m: Modifier, onEdit: () -> Unit) {
     var busy by remember(a.id) { mutableStateOf(false) }
     HearthCard(m, onClick = { if (!busy) shell.runAction(ui, g, lang, a) { busy = it } }, padding = PaddingValues(HearthDims.PadSmall)) {
         Row(verticalAlignment = Alignment.Top) {
-            IconBadge(if (busy) "loader-circle" else a.icon, if (blocked != null) null else a.tint.color(), 44.dp, active = busy)
+            IconBadge(if (busy) "loader-circle" else Logos.or(a.name, a.icon), if (blocked != null) null else a.tint.color(), 44.dp, active = busy)
             Spacer(Modifier.weight(1f))
             IconButtonH("pencil", onEdit, Modifier.offset(x = 8.dp, y = (-6).dp), bare = true, tint = HearthColors.Muted, contentDescription = tr("Sửa ${a.name}", "Edit ${a.name}"))
         }
@@ -126,7 +127,7 @@ private fun ActionTile(a: CustomAction, m: Modifier, onEdit: () -> Unit) {
 
 // ---------- Editor ----------
 
-private val actionIcons = listOf("zap", "send", "upload", "download", "rotate-ccw", "refresh-cw", "workflow", "box", "shield", "shield-off", "house", "globe", "bell-ring", "server")
+private val actionIcons = listOf("zap", "send", "upload", "download", "rotate-ccw", "refresh-cw", "workflow", "box", "shield", "shield-off", "house", "globe", "bell-ring", "server", "logo:home assistant", "logo:n8n", "logo:docker")
 
 /** The whole button in one sheet: how it looks, what it sends, a test, and Save. Nothing is kept until Save. */
 @Composable

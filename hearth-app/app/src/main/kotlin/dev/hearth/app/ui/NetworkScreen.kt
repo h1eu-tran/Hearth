@@ -20,6 +20,7 @@ import dev.hearth.model.Route
 import dev.hearth.model.SpeedProgress
 import dev.hearth.model.liveServices
 import dev.hearth.ui.components.*
+import dev.hearth.ui.icons.Logos
 import dev.hearth.ui.theme.HearthColors
 import dev.hearth.ui.theme.HearthDims
 import dev.hearth.ui.theme.HearthType
@@ -125,7 +126,7 @@ private fun TailscaleCard(m: Modifier) {
     val lang = LocalLang.current
     val net by g.network.state.state()
     HearthCard(m, padding = pad) {
-        CardHeader("shield", "Tailscale")
+        CardHeader(Logos.or("Tailscale", "shield"), "Tailscale")
         Spacer(Modifier.weight(1f))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Dot(net.tailscale.tone().color(), 10.dp); Spacer(Modifier.width(10.dp))
@@ -156,13 +157,13 @@ private fun ServicesCard(m: Modifier) {
     val setUp = { shell.open(Section.TABLET, TABLET_CONNECTIONS_PAGE) }
     // The two links the app itself needs come first, then the services. Anything broken rises to the top.
     val core = buildList {
-        if (cfg.services.none { it.kind == dev.hearth.model.ServiceKind.HOME_ASSISTANT }) add(Line("Home Assistant", "house", tr("Điều khiển thiết bị trong nhà", "Controls the devices at home"), home.tone(), null, home.label(lang), setUp))
+        if (cfg.services.none { it.kind == dev.hearth.model.ServiceKind.HOME_ASSISTANT }) add(Line("Home Assistant", Logos.or("Home Assistant", "house"), tr("Điều khiển thiết bị trong nhà", "Controls the devices at home"), home.tone(), null, home.label(lang), setUp))
         add(Line(tr("Agent trên PC", "PC agent"), "monitor", when (pc.route) { Route.LAN -> tr("Qua mạng nhà", "Over the home network"); Route.TAILSCALE -> tr("Qua Tailscale", "Over Tailscale"); Route.NONE -> tr("Điều khiển và đọc số liệu PC", "Controls the PC and reads its stats") }, pc.agent.tone(), null, pc.agent.label(lang), setUp))
     }
     val services = cfg.liveServices().map { s ->
         val st = net.services[s.id]
         val h = st?.health ?: Health.UNKNOWN
-        Line(s.name, s.icon, st?.detail ?: s.url.substringAfter("://"), healthTone(h), st?.latencyMs?.takeIf { h != Health.DOWN }, healthLabel(h, lang), null)
+        Line(s.name, Logos.or(s.name, s.icon), st?.detail ?: s.url.substringAfter("://"), healthTone(h), st?.latencyMs?.takeIf { h != Health.DOWN }, healthLabel(h, lang), null)
     }
     val lines = (core + services).sortedBy { when (it.tone) { Tone.BAD -> 0; Tone.WARN -> 1; else -> 2 } }
     val bad = lines.count { it.tone == Tone.BAD }
