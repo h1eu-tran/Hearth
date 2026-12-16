@@ -28,6 +28,12 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args is ["--install", var target, var pid, var started] && int.TryParse(pid, out var oldPid))
+        {
+            try { SelfUpdate.Install(target, oldPid, started); }
+            catch (Exception e) { Log($"Update failed: {e}"); }
+            return;
+        }
         using var mutex = new Mutex(true, @"Local\HearthAgent", out var first);
         if (!first)
         {
@@ -60,7 +66,8 @@ internal static class Program
         // Written out once so the new MQTT part is there to be filled in.
         if (!File.Exists(SettingsPath) || !File.ReadAllText(SettingsPath).Contains("\"mqtt\"")) Save();
 
-        using var tray = new TrayApp(settings, Save, showPairing: args.Contains("--pair") || (settings.Devices.Count == 0 && !args.Contains("--background")));
+        using var tray = new TrayApp(settings, Save, showPairing: args.Contains("--pair") || (settings.Devices.Count == 0 && !args.Contains("--background")),
+            updated: Array.IndexOf(args, "--updated") is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : null, updateFailed: args.Contains("--update-failed"));
         Application.Run(tray);
     }
 }

@@ -3,8 +3,8 @@
 A small tray app that lets the Hearth tablet control this PC: stats, volume, media, power, launching apps,
 keyboard and mouse, an optional screen preview, and Tailscale status.
 
-- One file: `HearthAgent.exe` (self-contained, no .NET install needed). Build it on GitHub Actions
-  (workflow **Build Hearth**, artifact `hearth-agent-win-x64`) or locally with
+- One file: `HearthAgent.exe` (self-contained, no .NET install needed). Get it from the
+  [latest release](https://github.com/h1eu-tran/Hearth/releases/latest) or build it with
   `dotnet publish src/Hearth.Agent -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish`.
 - Settings: `%APPDATA%\Hearth\agent.json`. Log: `%LOCALAPPDATA%\Hearth\agent.log`.
 - Certificate: `%LOCALAPPDATA%\Hearth\agent-cert.bin`, protected with Windows DPAPI (only your Windows user can open it).
@@ -22,10 +22,21 @@ keyboard and mouse, an optional screen preview, and Tailscale status.
 - A web app shares its browser's processes, so closing one closes its windows. Closing a browser while one of its web apps is open closes only the browser's windows.
 - Screen preview is off by default. Power, input and apps can be turned off from the tray menu.
 
+## Updates
+
+The agent looks at the latest GitHub release a minute after it starts and then every 6 hours (tray menu → Tự kiểm tra bản mới). Installing waits for a click in the tray menu or on a paired tablet.
+
+1. `update.json` names the version, sizes and SHA-256 hashes. `update.json.sig` is its ECDSA P-256 signature, checked against the key in `Updater.cs`. An older version is never offered.
+2. The exe is downloaded to `%LOCALAPPDATA%\Hearth\update` and checked against its hash.
+3. The downloaded exe starts as the installer, waits for the agent to quit, and puts itself in the agent's place.
+4. The new agent has 45 seconds to open its port. If it doesn't, the old exe comes back and starts again.
+
+Only the one-file exe updates itself, not `dotnet run`. Its folder must be writable.
+
 ## Home Assistant over MQTT
 
 The PC shows up in Home Assistant as one device through MQTT discovery (prefix `homeassistant`).
-Fill in `password` under `mqtt` in `agent.json`, then pick **Đọc lại cài đặt MQTT** in the tray menu. No password means MQTT is off.
+Fill in `host` and `password` under `mqtt` in `agent.json`, then pick **Đọc lại cài đặt MQTT** in the tray menu. No password means MQTT is off.
 
 - Sensors every 30 s: CPU %, RAM %, used % and free GB of each built-in drive, uptime.
 - Buttons: Lock, Sleep, Restart, Shutdown. They obey **Cho tắt máy / khởi động lại** in the tray menu, and retained commands are ignored.
@@ -40,6 +51,9 @@ Fill in `password` under `mqtt` in `agent.json`, then pick **Đọc lại cài �
 | GET | `/v1/health` | | `{ok, name, version}` |
 | POST | `/v1/pair` | `{code, deviceName}` | `{token, name}` |
 | GET | `/v1/info` | | `{hostname, os, version, screenPreview, launch[{id,name,kind}]}` |
+| GET | `/v1/update` | | `{version, available?, phase, error?, canInstall}`; `phase` is `idle`, `checking`, `downloading`, `installing` or `failed` |
+| POST | `/v1/update/check` | | the same, after looking again |
+| POST | `/v1/update` | | 202, then the agent updates and restarts; 409 when this build can't |
 | GET | `/v1/stats` | | `{cpu, cpuTemp, gpu, gpuTemp, ramUsedGb, ramTotalGb, diskPercent, netDownKbps, netUpKbps, uptimeSec, disks[{kind, totalGb, freeGb}]}`; `diskPercent` is the Windows drive, `disks` sums all drives per kind: `ssd`, `hdd`, `other` |
 | GET/POST | `/v1/audio` | `{volume?, muted?, deviceId?}` | `{volume, muted, device, deviceId, devices[{id, name}]}`; `deviceId` picks where the sound goes |
 | POST | `/v1/media` | `{cmd: play_pause\|next\|prev\|stop}` | 204 |

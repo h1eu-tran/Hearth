@@ -78,6 +78,7 @@ private val Context.prefs: DataStore<Preferences> by preferencesDataStore("heart
 class AppPrefs(private val context: Context) {
     private val demoKey = booleanPreferencesKey("demo_mode")
     private val pinKey = stringPreferencesKey("kiosk_pin_sha256")
+    private val toldUpdateKey = stringPreferencesKey("told_about_update")
     private val onboardedKey = booleanPreferencesKey("onboarded")
 
     val demoMode: Flow<Boolean> = context.prefs.data.map { it[demoKey] ?: true }
@@ -87,6 +88,10 @@ class AppPrefs(private val context: Context) {
     suspend fun demoModeNow() = demoMode.first()
     suspend fun setDemoMode(on: Boolean) { context.prefs.edit { it[demoKey] = on } }
     suspend fun setOnboarded() { context.prefs.edit { it[onboardedKey] = true } }
+
+    /** The last new version there was an alert for. */
+    suspend fun toldAboutUpdate(): String? = context.prefs.data.first()[toldUpdateKey]
+    suspend fun setToldAboutUpdate(version: String) { context.prefs.edit { it[toldUpdateKey] = version } }
 
     /** The kiosk exit PIN is stored only as a salted hash. */
     suspend fun setPin(pin: String?) {

@@ -19,7 +19,10 @@ namespace Hearth.Agent.Core;
  */
 public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBridge os, X509Certificate2? cert, Action<string>? log = null) : IAsyncDisposable
 {
-    public const string Version = "0.1.0";
+    /** Set by the build, see Directory.Build.props. */
+    public static string Version { get; } = typeof(AgentServer).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+    /** Looks for newer versions. Null in tests. */
+    public Updater? Updates { get; init; }
     private WebApplication? _app;
     /** Turns the PC off later, see [ShutdownTimer]. */
     public ShutdownTimer Timer { get; } = new(settings, os, log);
@@ -64,6 +67,7 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
 
     private static IResult Error(int status, string code, string message) => Results.Json(new ErrorDto(new ErrorBody(code, message)), Wire.Json, statusCode: status);
 
+    private static IResult NoUpdates() => Error(503, "off", "Agent này không kiểm tra được bản mới.");
     private static IResult AppsOff() => Error(403, "disabled", "Mở và đóng app đang tắt trong Hearth Agent.");
     private static IResult NoApp(AppRefDto r) => Error(404, "not_found", $"Không còn thấy {r.Name ?? "app này"} trên PC.");
 
@@ -107,6 +111,21 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
         });
 
         app.MapGet("/v1/info", () => Results.Json(Info(), Wire.Json));
+        app.MapGet("/v1/update", () => Updates is { } u ? Results.Json(u.State, Wire.Json) : NoUpdates());
+        app.MapPost("/v1/update/check", async () =>
+        {
+            if (Updates is not { } u) return NoUpdates();
+            await u.CheckAsync();
+            return Results.Json(u.State, Wire.Json);
+        });
+        // Answers at once: the agent restarts itself on the way. The caller asks GET /v1/update how it goes.
+        app.MapPost("/v1/update", () =>
+        {
+            if (Updates is not { } u) return NoUpdates();
+            if (!u.State.CanInstall) return Error(409, "cant_install", "Bản agent này không tự cập nhật được, hãy tải HearthAgent.exe từ trang phát hành.");
+            _ = Task.Run(u.InstallAsync);
+            return Results.Accepted();
+        });
         app.MapGet("/v1/stats", () => Results.Json(os.ReadStats(), Wire.Json));
 
         app.MapPost("/v1/power", (PowerDto p) =>

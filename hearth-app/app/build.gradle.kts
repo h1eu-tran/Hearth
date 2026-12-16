@@ -14,26 +14,14 @@ android {
         applicationId = "dev.hearth"
         minSdk = 31
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        // The release build passes its own numbers, see build-hearth.yml.
+        versionCode = (findProperty("hearthCode") as String?)?.toInt() ?: 1
+        versionName = findProperty("hearthVersion") as String? ?: "0.1.0"
     }
 
-    signingConfigs {
-        // A committed debug key, so each CI build installs over the last one without uninstalling.
-        getByName("debug") {
-            storeFile = rootProject.file("debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
-        }
-    }
-
+    // Debug builds use each developer's own debug key. Releases come out unsigned and are signed in CI, where the key is.
     buildTypes {
-        debug { signingConfig = signingConfigs.getByName("debug") }
-        release {
-            isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
-        }
+        release { isMinifyEnabled = false }
     }
 
     compileOptions {

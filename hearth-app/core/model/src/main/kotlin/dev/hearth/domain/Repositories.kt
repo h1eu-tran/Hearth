@@ -95,6 +95,11 @@ interface PcRepository {
     suspend fun pair(host: String, port: Int, code: String, certSha256: String, deviceName: String): Result<Unit>
     suspend fun refresh()
 
+    /** The agent's version and whether a newer one is out. With [check] it looks again first. Fails on agents from before updates. */
+    suspend fun agentUpdate(check: Boolean = false): Result<dev.hearth.model.AgentUpdate>
+    /** Starts the update on the PC. The connection drops on the way; [agentUpdate] tells how it goes. */
+    suspend fun installAgentUpdate(): Result<Unit>
+
     /** Waits until the agent is connected, or fails after [timeoutSec]. */
     suspend fun awaitAgent(timeoutSec: Int): Boolean
 }

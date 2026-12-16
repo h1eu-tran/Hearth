@@ -16,6 +16,9 @@ public sealed class AgentSettings
     public bool LegacyEspListener { get; set; }
     public int LegacyEspPort { get; set; } = 49999;
 
+    /** Looks for a newer version now and then, and says so. Installing always waits for a click. */
+    public bool CheckUpdates { get; set; } = true;
+
     public string? TailscaleHost { get; set; }
 
     /** Home Assistant over MQTT. Off until a password is typed into agent.json. */
@@ -74,7 +77,7 @@ public sealed class AgentSettings
 /** The password is only ever kept in agent.json on this PC. It is never logged. */
 public sealed class MqttSettings
 {
-    public string Host { get; set; } = "192.168.1.199";
+    public string Host { get; set; } = "";
     public int Port { get; set; } = 1883;
     public string User { get; set; } = "mqtt-agent";
     public string Password { get; set; } = "";

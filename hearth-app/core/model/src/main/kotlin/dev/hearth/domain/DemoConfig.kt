@@ -35,7 +35,7 @@ import dev.hearth.model.SunEvent
 import dev.hearth.model.Tint
 import dev.hearth.model.Trigger
 
-/** Sample home used by demo mode. Shaped like Hiếu's real setup: Tuya switches, Xiaomi fan and purifier, a Tuya IR AC. */
+/** Sample home used by demo mode. Shaped like An's real setup: Tuya switches, Xiaomi fan and purifier, a Tuya IR AC. */
 object DemoConfig {
     val config: HearthConfig by lazy { build() }
 

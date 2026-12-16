@@ -2,5 +2,16 @@
 build/
 local.properties
 .idea/
+.kotlin/
 *.iml
 *.zip
+
+# Keys never belong in the repo
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+password*.txt
+.env
+agent.json

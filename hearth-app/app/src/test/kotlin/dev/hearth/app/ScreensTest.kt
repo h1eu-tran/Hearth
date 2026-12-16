@@ -123,6 +123,23 @@ class ScreensTest {
     @Test fun roomEditor() = shot("rooms_editor") { open(Section.ROOMS, 0); openRoomEditor() }
     @Test fun pcSetup() = shot("pc_setup") { open(Section.PC, 0); openPcSetup() }
     @Test fun tabletSecurity() = page("tablet_5", Section.TABLET, 2)
+    /** The README's pictures, in English. Scaled to 1280 px wide they are in docs/images. */
+    private fun readme(name: String, section: Section, page: Int = 0) = shot("readme_$name", graph = { g ->
+        runBlocking { g.config.update { it.copy(tablet = it.tablet.copy(language = dev.hearth.model.Language.EN)) } }
+    }) { open(section, page) }
+    @Test fun readmeHome() = readme("home", Section.HOME)
+    @Test fun readmePc() = readme("pc", Section.PC)
+    @Test fun readmeRooms() = readme("rooms", Section.ROOMS)
+    @Test fun readmeScenes() = readme("scenes", Section.SCENES)
+    @Test fun readmeCalendar() = readme("calendar", Section.CALENDAR)
+    @Test fun readmeNetwork() = readme("network", Section.NETWORK)
+
+    @Test fun tabletUpdate() = shot("tablet_update", graph = { g ->
+        g.updates.state.value = UpdateState("0.2.60", "0.2.61", dev.hearth.model.AgentUpdate("0.2.58", "0.2.61"), checked = true)
+    }) { open(Section.TABLET, 2) }
+    @Test fun tabletUpdating() = shot("tablet_updating", fontScale = 1.3f, graph = { g ->
+        g.updates.state.value = UpdateState("0.2.60", "0.2.61", dev.hearth.model.AgentUpdate("", canInstall = false), UpdatePhase.DOWNLOADING, 0.42f, checked = true)
+    }) { open(Section.TABLET, 2) }
 
     @Test fun tabletLast() = page("tablet_7", Section.TABLET, 3)
 
@@ -160,7 +177,7 @@ class ScreensTest {
     @Test fun customKeysStep() = step("edit_step_keys", dev.hearth.model.Step.PcKeys("Ctrl+Shift+S"), "Nhấn Ctrl+Shift+S trên PC")
     @Test fun customHaStep() = step("edit_step_ha", dev.hearth.model.Step.HaRun("notify.iphone", "iPhone", "Nhà đã tắt hết đèn"), "Nhắn iPhone: Nhà đã tắt hết đèn")
     private fun rule(name: String, t: dev.hearth.model.Trigger, tap: String? = "Thử") = shot(name, graph = { g -> runBlocking { g.config.update { c -> c.copy(automations = listOf(dev.hearth.model.Automation("x", "Thử", trigger = t, action = dev.hearth.model.AutomationAction.Alert("Xong")))) } } }, tap = tap) { open(Section.SCENES, 1) }
-    @Test fun personTrigger() = rule("edit_trigger_person", dev.hearth.model.Trigger.HaState("person.hieu", "Hiếu", value = "home"))
+    @Test fun personTrigger() = rule("edit_trigger_person", dev.hearth.model.Trigger.HaState("person.an", "An", value = "home"))
     @Test fun readingTrigger() = rule("edit_trigger_reading", dev.hearth.model.Trigger.HaState("sensor.bedroom_pm25", "PM2.5 phòng ngủ", dev.hearth.model.StateOp.ABOVE, "35"))
     @Test fun appTrigger() = rule("edit_trigger_app", dev.hearth.model.Trigger.PcAppChanged("app_spotify", "Spotify"))
     @Test fun batteryTrigger() = rule("edit_trigger_battery", dev.hearth.model.Trigger.TabletBattery())
