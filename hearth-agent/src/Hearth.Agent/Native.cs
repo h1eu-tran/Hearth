@@ -43,6 +43,8 @@ internal static partial class Native
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(nint hWnd, System.Text.StringBuilder name, int max);
     [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(nint hWnd, int attribute, out int value, int size);
     [DllImport("kernel32.dll", SetLastError = true)] public static extern nint OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "CreateFileW")] public static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string path, uint access, uint share, nint security, uint creation, uint flags, nint template);
+    [DllImport("kernel32.dll", SetLastError = true)] public static extern bool DeviceIoControl(Microsoft.Win32.SafeHandles.SafeFileHandle device, uint code, int[] input, int inputBytes, byte[] output, int outputBytes, out int returned, nint overlapped);
     [DllImport("kernel32.dll")] public static extern bool CloseHandle(nint handle);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "QueryFullProcessImageNameW")] public static extern bool QueryFullProcessImageName(nint process, uint flags, System.Text.StringBuilder path, ref int size);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern int GetApplicationUserModelId(nint process, ref int length, System.Text.StringBuilder id);
@@ -85,15 +87,35 @@ internal class MMDeviceEnumeratorCom { }
 [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IMMDeviceEnumerator
 {
-    int NotImpl1();
+    [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IMMDeviceCollection ppDevices);
     [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppDevice);
 }
+
+[ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IMMDeviceCollection
+{
+    [PreserveSig] int GetCount(out int count);
+    [PreserveSig] int Item(int index, out IMMDevice device);
+}
+
+/** What the sound settings of Windows use to pick the default device. Not documented, but the same since Windows 7. */
+[ComImport, Guid("F8679F50-850A-41CF-9C72-430F290290C8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IPolicyConfig
+{
+    void GetMixFormat(); void GetDeviceFormat(); void ResetDeviceFormat(); void SetDeviceFormat(); void GetProcessingPeriod();
+    void SetProcessingPeriod(); void GetShareMode(); void SetShareMode(); void GetPropertyValue(); void SetPropertyValue();
+    [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string deviceId, int role);
+}
+
+[ComImport, Guid("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9")]
+internal class PolicyConfigCom { }
 
 [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IMMDevice
 {
     [PreserveSig] int Activate(ref Guid iid, int dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
     [PreserveSig] int OpenPropertyStore(int stgmAccess, out IPropertyStore ppProperties);
+    [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
 }
 
 [ComImport, Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -162,14 +184,40 @@ internal static class CoreAudio
         if (muted is { } m) v.SetMute(m, ref _ctx);
     }
 
-    public static string? DeviceName()
+    /** The speakers and headphones that are plugged in and not turned off in Windows. */
+    public static List<(string Id, string Name)> Devices()
+    {
+        var list = new List<(string, string)>();
+        var e = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+        Marshal.ThrowExceptionForHR(e.EnumAudioEndpoints(0 /* render */, 1 /* DEVICE_STATE_ACTIVE */, out var all));
+        all.GetCount(out var count);
+        for (var i = 0; i < count; i++)
+            if (all.Item(i, out var d) == 0 && d.GetId(out var id) == 0) list.Add((id, Name(d) ?? "?"));
+        return list;
+    }
+
+    /** For everything: sounds, music and calls. Windows keeps a default for each. */
+    public static void Use(string id)
+    {
+        var policy = (IPolicyConfig)new PolicyConfigCom();
+        for (var role = 0; role < 3; role++) Marshal.ThrowExceptionForHR(policy.SetDefaultEndpoint(id, role));
+    }
+
+    public static (string? Id, string? Name) Current()
+    {
+        var d = Speakers();
+        return (d.GetId(out var id) == 0 ? id : null, Name(d));
+    }
+
+    private static string? Name(IMMDevice device)
     {
         try
         {
-            if (Speakers().OpenPropertyStore(0, out var store) != 0) return null;
+            if (device.OpenPropertyStore(0, out var store) != 0) return null;
             var key = new PROPERTYKEY { fmtid = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), pid = 14 }; // PKEY_Device_FriendlyName
-            if (store.GetValue(ref key, out var pv) != 0 || pv.vt != 31 /* VT_LPWSTR */) return null;
-            return Marshal.PtrToStringUni(pv.pointerValue);
+            if (store.GetValue(ref key, out var pv) != 0) return null;
+            try { return pv.vt == 31 /* VT_LPWSTR */ ? Marshal.PtrToStringUni(pv.pointerValue) : null; }
+            finally { Native.PropVariantClear(ref pv); }
         }
         catch { return null; }
     }

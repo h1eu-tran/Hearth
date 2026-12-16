@@ -493,7 +493,21 @@ data class PcConfig(
     val bootTimeoutSec: Int = 180,
     /** Blynk Free allows 30k messages a month, so the state is read at most this often (every 2 minutes is about 22k a month). */
     val blynkPollSec: Int = 120,
-)
+    /** Names and hiding chosen here for the PC's sound devices. Only those that were changed. */
+    val audioDevices: List<AudioDevicePref> = emptyList(),
+) {
+    fun audioPref(id: String?) = audioDevices.firstOrNull { it.id == id }
+    fun audioName(id: String?, windowsName: String) = audioPref(id)?.label?.ifBlank { null } ?: windowsName
+
+    fun withAudio(pref: AudioDevicePref): PcConfig {
+        val rest = audioDevices.filter { it.id != pref.id }
+        return copy(audioDevices = if (pref.label.isBlank() && !pref.hidden) rest else rest + pref)
+    }
+}
+
+/** [id] is Windows' own, so it stays with the device when it is unplugged and comes back. */
+@Serializable
+data class AudioDevicePref(val id: String, val label: String = "", val hidden: Boolean = false)
 
 @Serializable
 data class Connections(

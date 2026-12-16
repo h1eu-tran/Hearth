@@ -40,6 +40,7 @@ import dev.hearth.model.Language
 import dev.hearth.model.LaunchItem
 import dev.hearth.model.LaunchKind
 import dev.hearth.model.Link
+import dev.hearth.model.PcDisk
 import dev.hearth.model.PcPower
 import dev.hearth.model.PcPowerAction
 import dev.hearth.model.Route
@@ -275,9 +276,10 @@ private fun PcPerformance(m: Modifier) {
             LoadGraph("GPU", st.gpuPercent, st.gpuTempC, pc.gpuHistory, Modifier.weight(1f))
         }
         Spacer(Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(if (st.disks.size > 1) 20.dp else 28.dp)) {
             MeterRow("RAM", st?.let { "%.1f / %.0f GB".format(it.ramUsedGb, it.ramTotalGb) }, st?.let { it.ramUsedGb / it.ramTotalGb.coerceAtLeast(1f) }, Modifier.weight(1f))
-            MeterRow(tr("Ổ đĩa", "Disk"), st?.diskPercent?.let { "${it.toInt()}%" }, st?.diskPercent?.div(100f), Modifier.weight(1f))
+            if (st.disks.isEmpty()) MeterRow(tr("Ổ đĩa", "Disk"), st.diskPercent?.let { "${it.toInt()}%" }, st.diskPercent?.div(100f), Modifier.weight(1f))
+            st.disks.forEach { d -> MeterRow(d.label(), if (st.disks.size > 2) "${d.percent.toInt()}%" else d.size(), d.percent / 100f, Modifier.weight(1f)) }
         }
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -289,6 +291,8 @@ private fun PcPerformance(m: Modifier) {
         }
     }
 }
+
+private fun PcDisk.size() = if (totalGb >= 1000f) "%.1f / %.1f TB".format(usedGb / 1024f, totalGb / 1024f) else "%.0f / %.0f GB".format(usedGb, totalGb)
 
 /** The agent reports kilobits per second. */
 private fun speed(kbps: Float) = if (kbps >= 1000f) "%.1f Mbps".format(kbps / 1000f) else "%.0f Kbps".format(kbps)

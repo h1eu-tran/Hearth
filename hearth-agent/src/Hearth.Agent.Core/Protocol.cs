@@ -13,9 +13,13 @@ public sealed record InfoDto(string Hostname, string Os, string Version, bool Sc
 public sealed record StatsDto(
     float Cpu, float? CpuTemp, float? Gpu, float? GpuTemp,
     float RamUsedGb, float RamTotalGb, float? DiskPercent,
-    float NetDownKbps, float NetUpKbps, long UptimeSec);
-public sealed record AudioDto(int Volume, bool Muted, string? Device);
-public sealed record AudioSetDto(int? Volume, bool? Muted);
+    float NetDownKbps, float NetUpKbps, long UptimeSec, IReadOnlyList<DiskDto>? Disks = null);
+/** All drives of one [Kind] together: "ssd", "hdd" or "other". */
+public sealed record DiskDto(string Kind, double TotalGb, double FreeGb);
+/** [Device] is the name of the one in use, [Devices] all that can be picked. Only what plays sound, no microphones. */
+public sealed record AudioDto(int Volume, bool Muted, string? Device, string? DeviceId = null, IReadOnlyList<AudioDeviceDto>? Devices = null);
+public sealed record AudioDeviceDto(string Id, string Name);
+public sealed record AudioSetDto(int? Volume, bool? Muted, string? DeviceId = null);
 public sealed record MediaDto(string Title, string? Artist, string? App, bool Playing, int? PositionSec, int? DurationSec);
 public sealed record PowerDto(string Action, int DelaySec = 0);
 public sealed record TimerSetDto(int InSec);

@@ -37,9 +37,12 @@ import kotlinx.serialization.json.jsonPrimitive
     val cpu: Float, val cpuTemp: Float? = null, val gpu: Float? = null, val gpuTemp: Float? = null,
     val ramUsedGb: Float, val ramTotalGb: Float, val diskPercent: Float? = null,
     val netDownKbps: Float = 0f, val netUpKbps: Float = 0f, val uptimeSec: Long = 0,
+    val disks: List<AgentDisk> = emptyList(),
 )
-@Serializable data class AgentAudio(val volume: Int, val muted: Boolean, val device: String? = null)
-@Serializable data class AgentAudioSet(val volume: Int? = null, val muted: Boolean? = null)
+@Serializable data class AgentDisk(val kind: String, val totalGb: Float, val freeGb: Float)
+@Serializable data class AgentAudio(val volume: Int, val muted: Boolean, val device: String? = null, val deviceId: String? = null, val devices: List<AgentAudioDevice>? = null)
+@Serializable data class AgentAudioDevice(val id: String, val name: String)
+@Serializable data class AgentAudioSet(val volume: Int? = null, val muted: Boolean? = null, val deviceId: String? = null)
 @Serializable data class AgentMedia(val title: String, val artist: String? = null, val app: String? = null, val playing: Boolean, val positionSec: Int? = null, val durationSec: Int? = null)
 @Serializable data class AgentPower(val action: String, val delaySec: Int = 0)
 @Serializable data class AgentTimerSet(val inSec: Int)
@@ -102,7 +105,7 @@ class AgentClient(private val http: HttpClient, private val baseUrl: String, pri
     suspend fun power(action: String, delaySec: Int) = postJson("/v1/power", AgentPower(action, delaySec))
     suspend fun shutdownIn(seconds: Int) = postJson("/v1/power/timer", AgentTimerSet(seconds))
     suspend fun cancelShutdown() { check(http.delete(url("/v1/power/timer")) { auth() }) }
-    suspend fun audio(set: AgentAudioSet) = postJson("/v1/audio", set)
+    suspend fun audio(set: AgentAudioSet): AgentAudio = WireJson.decodeFromString(post("/v1/audio", set).bodyAsText())
     suspend fun media(cmd: String) = postJson("/v1/media", AgentCmd(cmd))
     suspend fun launch(id: String) = postJson("/v1/launch", AgentLaunch(id))
     suspend fun apps(): List<AgentApp> = WireJson.decodeFromString(check(http.get(url("/v1/apps")) { auth() }).bodyAsText())

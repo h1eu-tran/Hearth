@@ -14,7 +14,9 @@ import dev.hearth.model.BootStep
 import dev.hearth.model.Link
 import dev.hearth.model.MediaState
 import dev.hearth.model.PcApp
+import dev.hearth.model.PcAudioDevice
 import dev.hearth.model.PcConfig
+import dev.hearth.model.PcDisk
 import dev.hearth.model.PcPower
 import dev.hearth.model.PcState
 import dev.hearth.model.PcStats
@@ -147,13 +149,13 @@ class RealPcRepository(
                 val s = e.stats
                 it.copy(
                     power = PcPower.ON, lastSeenMs = t,
-                    stats = PcStats(s.cpu, s.cpuTemp, s.gpu, s.gpuTemp, s.ramUsedGb, s.ramTotalGb, s.diskPercent, s.netDownKbps, s.netUpKbps, s.uptimeSec),
+                    stats = PcStats(s.cpu, s.cpuTemp, s.gpu, s.gpuTemp, s.ramUsedGb, s.ramTotalGb, s.diskPercent, s.netDownKbps, s.netUpKbps, s.uptimeSec, s.disks.map { d -> PcDisk(d.kind, d.totalGb - d.freeGb, d.totalGb) }),
                     cpuHistory = (it.cpuHistory + s.cpu).takeLast(60),
                     gpuHistory = (it.gpuHistory + (s.gpu ?: 0f)).takeLast(60),
                 )
             }
             is AgentEvent.Foreground -> _state.update { it.copy(foreground = e.app) }
-            is AgentEvent.Audio -> _state.update { it.copy(audio = AudioState(e.audio.volume, e.audio.muted, e.audio.device)) }
+            is AgentEvent.Audio -> _state.update { it.copy(audio = e.audio.toState()) }
             is AgentEvent.Media -> _state.update { it.copy(media = e.media?.let { m -> MediaState(m.title, m.artist, m.app, m.playing, m.positionSec, m.durationSec) }) }
             is AgentEvent.Power -> if (e.state == "shutting_down") _state.update { it.copy(power = PcPower.SHUTTING_DOWN) } else if (e.state == "sleeping") _state.update { it.copy(power = PcPower.SLEEPING) }
             is AgentEvent.Timer -> _state.update { it.copy(shutdownAtMs = e.inSec?.let { s -> t + s * 1000L }) }
@@ -313,6 +315,14 @@ class RealPcRepository(
 
     override suspend fun setMuted(muted: Boolean) = withAgent { it.audio(AgentAudioSet(muted = muted)) }
         .onSuccess { _state.update { s -> s.copy(audio = s.audio.copy(muted = muted)) } }
+
+    // Each device has a volume of its own, so the answer is taken whole.
+    override suspend fun setAudioDevice(id: String) = withAgent { c ->
+        val audio = c.audio(AgentAudioSet(deviceId = id)).toState()
+        _state.update { s -> s.copy(audio = audio) }
+    }
+
+    private fun AgentAudio.toState() = AudioState(volume, muted, device, deviceId, devices.orEmpty().map { PcAudioDevice(it.id, it.name) })
 
     override suspend fun media(cmd: MediaCmd) = withAgent { it.media(cmd.name.lowercase()) }
     override suspend fun launch(id: String) = withAgent { it.launch(id) }

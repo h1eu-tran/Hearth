@@ -40,8 +40,8 @@ Fill in `password` under `mqtt` in `agent.json`, then pick **Đọc lại cài �
 | GET | `/v1/health` | | `{ok, name, version}` |
 | POST | `/v1/pair` | `{code, deviceName}` | `{token, name}` |
 | GET | `/v1/info` | | `{hostname, os, version, screenPreview, launch[{id,name,kind}]}` |
-| GET | `/v1/stats` | | `{cpu, cpuTemp, gpu, gpuTemp, ramUsedGb, ramTotalGb, diskPercent, netDownKbps, netUpKbps, uptimeSec}` |
-| GET/POST | `/v1/audio` | `{volume?, muted?}` | `{volume, muted, device}` |
+| GET | `/v1/stats` | | `{cpu, cpuTemp, gpu, gpuTemp, ramUsedGb, ramTotalGb, diskPercent, netDownKbps, netUpKbps, uptimeSec, disks[{kind, totalGb, freeGb}]}`; `diskPercent` is the Windows drive, `disks` sums all drives per kind: `ssd`, `hdd`, `other` |
+| GET/POST | `/v1/audio` | `{volume?, muted?, deviceId?}` | `{volume, muted, device, deviceId, devices[{id, name}]}`; `deviceId` picks where the sound goes |
 | POST | `/v1/media` | `{cmd: play_pause\|next\|prev\|stop}` | 204 |
 | POST | `/v1/power` | `{action: shutdown\|restart\|sleep\|hibernate\|lock\|logoff\|monitor_off, delaySec}` | 204 |
 | GET/POST/DELETE | `/v1/power/timer` | `{inSec}`, 60 to 86400 | `{inSec}`, left out when no timer is set |

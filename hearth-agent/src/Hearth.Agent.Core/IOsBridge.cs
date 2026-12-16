@@ -11,6 +11,8 @@ public interface IOsBridge
     IReadOnlyList<DriveDto> ReadDrives();
     AudioDto ReadAudio();
     void SetAudio(int? volume, bool? muted);
+    /** Sends all sound to this device. False when it isn't there. */
+    bool UseAudioDevice(string id);
     MediaDto? ReadMedia();
     Task MediaAsync(string cmd);
     string? ForegroundApp();
@@ -48,7 +50,15 @@ public interface IOsBridge
     Task<TailscaleDto> TailscaleAsync();
 }
 
-public sealed record DriveDto(string Letter, double TotalGb, double FreeGb);
+/** [Kind] is "ssd", "hdd", "virtual" for one that is no real disk (a mounted image, a cloud folder), or null when Windows can't tell. */
+public sealed record DriveDto(string Letter, double TotalGb, double FreeGb, string? Kind = null)
+{
+    /** One sum for all SSDs and one for all HDDs, so a disk split into several drives counts once. */
+    public static IReadOnlyList<DiskDto> Sum(IEnumerable<DriveDto> drives) =>
+        [.. drives.Where(d => d.Kind != "virtual" && d.TotalGb > 0).GroupBy(d => d.Kind ?? "other")
+            .Select(g => new DiskDto(g.Key, g.Sum(d => d.TotalGb), g.Sum(d => d.FreeGb)))
+            .OrderBy(d => d.Kind switch { "ssd" => 0, "hdd" => 1, _ => 2 })];
+}
 
 /** A program, file, folder or link the tablet can open on the PC. Configured in agent.json, never sent by the tablet. */
 public sealed record LaunchItem(string Id, string Name, string Target, string Kind = "app", string? Args = null);
