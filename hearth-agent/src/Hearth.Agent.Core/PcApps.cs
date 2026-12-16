@@ -7,8 +7,9 @@ namespace Hearth.Agent.Core;
 /**
  * One entry of the Start menu, or a web app a browser installed. [Path] is its name in shell:AppsFolder, which is also its taskbar id.
  * [Exe] is the program behind it when Windows tells, [Shortcut] the file that opens it when the Start menu doesn't have it.
+ * A game of Riot is opened by [Shortcut] with [Args], and every program in [Home] is the game's.
  */
-public sealed record PcApp(string Id, string Name, string Path, string? Exe = null, bool HasArgs = false, bool Web = false, string? Shortcut = null);
+public sealed record PcApp(string Id, string Name, string Path, string? Exe = null, bool HasArgs = false, bool Web = false, string? Shortcut = null, string? Args = null, string? Home = null);
 
 /** A window someone could close. [WindowAppId] and [ProcessAppId] are the taskbar ids Windows keeps for them, if any. */
 public sealed record PcWindow(nint Handle, string Class, string? WindowAppId, string? ProcessAppId, string? Exe, uint Pid = 0);
@@ -46,6 +47,25 @@ public static partial class PcApps
     public static PcApp? ReadWeb(string? name, string? appId, string? target, string? args, string shortcut) =>
         IsWeb(appId, args) && Read(name, appId, target, args) is { } app ? app with { Shortcut = shortcut } : null;
 
+    /**
+     * A game the Riot Client installed, from its entry in Windows' list of programs. The Start menu often has only the
+     * Riot Client itself, which opens without starting a game. [uninstall] names the client and the game:
+     * "C:\Riot Games\Riot Client\RiotClientServices.exe" --uninstall-product=league_of_legends --uninstall-patchline=live
+     */
+    public static PcApp? ReadRiot(string? name, string? uninstall, string? folder)
+    {
+        if (string.IsNullOrWhiteSpace(name) || uninstall == null || Riot().Match(uninstall) is not { Success: true } m) return null;
+        var (product, line) = (m.Groups[2].Value, m.Groups[3].Value);
+        if (product.Equals("riot_client", StringComparison.OrdinalIgnoreCase)) return null;
+        var home = folder?.Trim().Replace('/', '\\').TrimEnd('\\') + "\\";
+        var path = $"riot:{product}.{line}";
+        // Without the last argument the client may only show the game's page. Closing goes by the folder, so one that is missing or a whole drive is not used.
+        return new PcApp(IdOf(path), name.Trim(), path, Shortcut: m.Groups[1].Value.Replace('/', '\\'),
+            Args: $"--launch-product={product} --launch-patchline={line} --allow-direct-launch", Home: home.Count(c => c == '\\') > 1 ? home : null);
+    }
+
+    [GeneratedRegex(@"^\s*""?([^""]+[\\/]RiotClientServices\.exe)""?\s.*--uninstall-product=([\w.-]+)\s+--uninstall-patchline=([\w.-]+)", RegexOptions.IgnoreCase)] private static partial Regex Riot();
+
     private static bool IsWeb(string? appId, string? args) =>
         appId != null && (appId.Contains("._crx_", StringComparison.OrdinalIgnoreCase) || EdgeWeb().IsMatch(appId) || args?.Contains("--app-id=", StringComparison.OrdinalIgnoreCase) == true);
 
@@ -74,6 +94,7 @@ public static partial class PcApps
         if (w.WindowAppId?.Contains("._crx_", StringComparison.OrdinalIgnoreCase) == true) return null; // a web app that isn't in the Start menu
         if (ByPath(w.ProcessAppId) is { } proc) return proc;
         if (w.Exe == null || FileName(w.Exe).Equals("explorer.exe", StringComparison.OrdinalIgnoreCase)) return null;
+        if (apps.FirstOrDefault(a => a.Home != null && w.Exe.StartsWith(a.Home, StringComparison.OrdinalIgnoreCase)) is { } game) return game;
         var plain = apps.Where(a => a.Exe != null && (!a.HasArgs || OwnsProgram(apps, a))).ToList();
         if (plain.FirstOrDefault(a => a.Exe!.Equals(w.Exe, StringComparison.OrdinalIgnoreCase)) is { } same) return same;
         var file = FileName(w.Exe);

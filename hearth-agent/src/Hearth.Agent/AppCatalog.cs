@@ -2,11 +2,12 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using Hearth.Agent.Core;
+using Microsoft.Win32;
 using static Hearth.Agent.Native;
 
 namespace Hearth.Agent;
 
-/** The apps of the Start menu and the web apps of the browsers, which of them have a window open, and opening or closing one. */
+/** The apps of the Start menu, the web apps of the browsers and the games of Riot, which of them have a window open, and opening or closing one. */
 internal sealed class AppCatalog(Action<string> log)
 {
     private static readonly TimeSpan Fresh = TimeSpan.FromMinutes(10);
@@ -48,7 +49,7 @@ internal sealed class AppCatalog(Action<string> log)
 
     public static void Open(PcApp app)
     {
-        using var p = Process.Start(new ProcessStartInfo(app.Shortcut ?? $@"shell:AppsFolder\{app.Path}") { UseShellExecute = true });
+        using var p = Process.Start(new ProcessStartInfo(app.Shortcut ?? $@"shell:AppsFolder\{app.Path}") { UseShellExecute = true, Arguments = app.Args ?? "" });
     }
 
     /**
@@ -153,7 +154,33 @@ internal sealed class AppCatalog(Action<string> log)
         // The caller holds a lock, so a shell that hangs must not hold everyone.
         if (!t.Join(TimeSpan.FromSeconds(10))) throw new TimeoutException("Windows didn't answer");
         if (failed != null) throw failed;
+        try
+        {
+            // A Start menu entry of the same game only knows how to open it, not which programs are its own.
+            var games = RiotGames();
+            list.RemoveAll(a => a.HasArgs && games.Any(g => g.Name.Equals(a.Name, StringComparison.OrdinalIgnoreCase)));
+            list.AddRange(games);
+        }
+        catch { /* the rest is still worth having */ }
         return [.. list.DistinctBy(a => a.Id).OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase)];
+    }
+
+    private static List<PcApp> RiotGames()
+    {
+        var list = new List<PcApp>();
+        foreach (var hive in new[] { RegistryHive.CurrentUser, RegistryHive.LocalMachine })
+        foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+        {
+            using var root = RegistryKey.OpenBaseKey(hive, view);
+            using var all = root.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall");
+            foreach (var key in all?.GetSubKeyNames() ?? [])
+            {
+                if (!key.StartsWith("Riot Game", StringComparison.OrdinalIgnoreCase)) continue;
+                using var k = all!.OpenSubKey(key);
+                if (PcApps.ReadRiot(k?.GetValue("DisplayName") as string, k?.GetValue("UninstallString") as string, k?.GetValue("InstallLocation") as string) is { } game) list.Add(game);
+            }
+        }
+        return list;
     }
 
     private static readonly string[] Browsers = [@"Google\Chrome", @"Microsoft\Edge", @"BraveSoftware\Brave-Browser", "Vivaldi", @"CocCoc\Browser", "Chromium"];
