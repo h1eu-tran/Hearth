@@ -21,6 +21,7 @@ import dev.hearth.model.ServiceKind
 import dev.hearth.model.ServiceStatus
 import dev.hearth.model.SpeedProgress
 import dev.hearth.model.SpeedResult
+import dev.hearth.model.liveServices
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -42,7 +43,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -155,7 +159,7 @@ class RealNetworkRepository(
         jobs.forEach { it.cancel() }
         jobs = listOf(
             scope.launch { while (isActive) { pingOnce(); delay(5_000) } },
-            scope.launch { while (isActive) { servicesOnce(); delay(60_000) } },
+            scope.launch { watchServices() },
             scope.launch { while (isActive) { monitorsOnce(); delay(10_000) } },
             scope.launch { while (isActive) { peersOnce(); delay(30_000) } },
         )
@@ -178,8 +182,18 @@ class RealNetworkRepository(
         }
     }
 
+    /** Checks every minute, and again soon after an address changes. Addresses save on every key, so it waits for the typing to stop. */
+    internal suspend fun watchServices() {
+        var first = true
+        config.config.map { it.liveServices() }.distinctUntilChanged().collectLatest {
+            if (!first) delay(1_500)
+            first = false
+            while (true) { servicesOnce(); delay(60_000) }
+        }
+    }
+
     private suspend fun servicesOnce() = coroutineScope {
-        val list = config.config.value.services
+        val list = config.config.value.liveServices()
         val results = list.map { s -> async { probe.check(s) } }.awaitAll()
         val prev = _state.value.services
         results.forEach { r ->

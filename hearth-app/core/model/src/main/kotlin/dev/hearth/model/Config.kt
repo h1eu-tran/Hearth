@@ -369,6 +369,13 @@ data class Service(
     val icon: String = "server",
 )
 
+/**
+ * The services as they are checked and shown. Home Assistant's address is the one set on the Connections page, so it
+ * can't go stale here when the server moves. Its check needs no key, so none is sent there.
+ */
+fun HearthConfig.liveServices(): List<Service> =
+    services.map { if (it.kind == ServiceKind.HOME_ASSISTANT) it.copy(url = connections.haUrl, auth = ActionAuth.None) else it }
+
 @Serializable
 data class Monitor(
     val id: String,
