@@ -18,6 +18,7 @@ import dev.hearth.model.Health
 import dev.hearth.model.Link
 import dev.hearth.model.Route
 import dev.hearth.model.SpeedProgress
+import dev.hearth.model.liveServices
 import dev.hearth.ui.components.*
 import dev.hearth.ui.theme.HearthColors
 import dev.hearth.ui.theme.HearthDims
@@ -158,7 +159,7 @@ private fun ServicesCard(m: Modifier) {
         if (cfg.services.none { it.kind == dev.hearth.model.ServiceKind.HOME_ASSISTANT }) add(Line("Home Assistant", "house", tr("Điều khiển thiết bị trong nhà", "Controls the devices at home"), home.tone(), null, home.label(lang), setUp))
         add(Line(tr("Agent trên PC", "PC agent"), "monitor", when (pc.route) { Route.LAN -> tr("Qua mạng nhà", "Over the home network"); Route.TAILSCALE -> tr("Qua Tailscale", "Over Tailscale"); Route.NONE -> tr("Điều khiển và đọc số liệu PC", "Controls the PC and reads its stats") }, pc.agent.tone(), null, pc.agent.label(lang), setUp))
     }
-    val services = cfg.services.map { s ->
+    val services = cfg.liveServices().map { s ->
         val st = net.services[s.id]
         val h = st?.health ?: Health.UNKNOWN
         Line(s.name, s.icon, st?.detail ?: s.url.substringAfter("://"), healthTone(h), st?.latencyMs?.takeIf { h != Health.DOWN }, healthLabel(h, lang), null)
