@@ -51,7 +51,7 @@ class LaunchListTest {
             if (r.url.encodedPath == "/v1/info") respond("""{"hostname":"PC","launch":[{"id":"terminal","name":"Terminal","kind":"app"}]}""")
             else respond("", HttpStatusCode.NotFound)
         })
-        val repo = RealPcRepository(backgroundScope, config, vault, BlynkClient(http, { "http://x" }, { null }), MutableStateFlow(true), { null }, { Backoff(ReconnectPolicy.GENTLE) }, { _, _ -> http })
+        val repo = RealPcRepository(backgroundScope, config, vault, BlynkClient(http, { "http://x" }, { null }), MutableStateFlow(true), { null }, { Backoff(ReconnectPolicy.GENTLE) }, { _, _ -> http }) { _, _ -> }
         repo.start()
         assertEquals(listOf("Terminal"), config.config.first { it.launch.isNotEmpty() }.launch.map { it.name })
     }
@@ -64,7 +64,7 @@ class LaunchListTest {
         val vault = InMemorySecretVault().apply { put(base.connections.agentToken.name, "t") }
         var info = """{"hostname":"PC","screenPreview":false,"launch":[{"id":"a","name":"A"}]}"""
         val http = HttpClient(MockEngine { r -> if (r.url.encodedPath == "/v1/info") respond(info) else respond("", HttpStatusCode.NotFound) })
-        val repo = RealPcRepository(backgroundScope, config, vault, BlynkClient(http, { "http://x" }, { null }), MutableStateFlow(true), { null }, { Backoff(ReconnectPolicy.GENTLE) }, { _, _ -> http })
+        val repo = RealPcRepository(backgroundScope, config, vault, BlynkClient(http, { "http://x" }, { null }), MutableStateFlow(true), { null }, { Backoff(ReconnectPolicy.GENTLE) }, { _, _ -> http }) { _, _ -> }
         repo.start()
         config.config.first { it.launch.isNotEmpty() }
         repo.stop()

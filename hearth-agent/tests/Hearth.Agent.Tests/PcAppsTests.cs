@@ -65,6 +65,45 @@ public sealed class PcAppsTests
     public void Entries_with_arguments_do_not_claim_their_program() => Assert.Equal("Command Prompt", Owner(exe: @"C:\Windows\System32\cmd.exe"));
 
     [Fact]
+    public void Programs_left_in_the_tray_are_found()
+    {
+        IReadOnlyList<PcApp> apps =
+        [
+            PcApps.Read("PowerToys (Preview)", "Microsoft.PowerToysWin32", @"C:\PowerToys\PowerToys.exe", null)!,
+            PcApps.Read("Slack", "91750D7E.Slack_8she8kybcnzg4!Slack", null, null)!,
+            PcApps.Read("Discord", "com.squirrel.Discord.Discord", @"C:\Discord\Update.exe", "--processStart Discord.exe")!,
+            PcApps.Read("Brave", "Brave", @"C:\Brave\brave.exe", "--source-shortcut-location=start-menu")!,
+            PcApps.Read("League", "lol", @"C:\Riot\RiotClientServices.exe", "--launch-product=league_of_legends")!,
+            PcApps.Read("Valorant", "val", @"C:\Riot\RiotClientServices.exe", "--launch-product=valorant")!,
+            PcApps.Read("Task Manager", "tm", @"C:\WINDOWS\system32\taskmgr.exe", "/7")!,
+        ];
+        string? Of(string exe, string? id = null) => PcApps.Owner(apps, new PcWindow(0, "", null, id, exe))?.Name;
+        Assert.Equal("PowerToys (Preview)", Of(@"C:\PowerToys\PowerToys.exe"));
+        Assert.Equal("PowerToys (Preview)", Of(@"C:\PowerToys\WinUI3Apps\PowerToys.Peek.UI.exe"));
+        Assert.Null(Of(@"C:\Elsewhere\PowerToys.Peek.UI.exe"));
+        Assert.Equal("Slack", Of(@"C:\WindowsApps\Slack.exe", "91750D7E.Slack_8she8kybcnzg4!Slack"));
+        Assert.Equal("Discord", Of(@"C:\Discord\app-1.0.9\Discord.exe"));
+        Assert.Equal("Brave", Of(@"C:\Brave\brave.exe"));
+        Assert.Null(Of(@"C:\Riot\RiotClientServices.exe")); // which game it is for can't be told
+        Assert.Null(Of(@"C:\WINDOWS\system32\taskmgr.exe"));
+    }
+
+    [Fact]
+    public void Web_apps_are_marked_and_found_without_the_start_menu()
+    {
+        Assert.True(Apps.Single(a => a.Name == "Spotify").Web);
+        Assert.False(Apps.Single(a => a.Name == "Brave").Web);
+        Assert.True(PcApps.Read("YouTube", "www.youtube.com-54E21B02_pd8mbgmqs65xy!App", null, null)!.Web);
+        Assert.False(PcApps.Read("Slack", "91750D7E.Slack_8she8kybcnzg4!Slack", null, null)!.Web);
+
+        const string link = @"C:\Brave\User Data\Default\Web Applications\_crx_pjib\Spotify.lnk";
+        var web = PcApps.ReadWeb("Spotify", "Brave._crx_pjib", @"C:\Brave\chrome_proxy.exe", "--app-id=pjib", link)!;
+        Assert.Equal(link, web.Shortcut);
+        Assert.Equal(Apps.Single(a => a.Name == "Spotify").Id, web.Id); // the same app, however it was found
+        Assert.Null(PcApps.ReadWeb("Spotify", null, @"C:\Brave\chrome_proxy.exe", "--app-id=pjib", link));
+    }
+
+    [Fact]
     public void Two_apps_of_one_name_are_not_guessed_between()
     {
         IReadOnlyList<PcApp> two = [new("1", "Quick Assist", "a"), new("2", "Quick Assist", "b")];

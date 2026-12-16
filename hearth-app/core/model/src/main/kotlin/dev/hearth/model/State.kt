@@ -39,7 +39,7 @@ data class MediaState(
 )
 
 /** An app of the PC's Start menu. */
-data class PcApp(val id: String, val name: String, val running: Boolean = false)
+data class PcApp(val id: String, val name: String, val running: Boolean = false, /** Installed from a browser. */ val web: Boolean = false)
 
 data class PcState(
     val power: PcPower = PcPower.UNKNOWN,
@@ -82,6 +82,14 @@ data class PhoneState(
     val walkedAtMs: Long = 0,
     val storageFreePercent: Int? = null,
     val heardAtMs: Long = 0,
+)
+
+/** An automation that lives and runs in Home Assistant. The tablet only shows it, and turns it on or off or runs it there. */
+data class HaAutomation(
+    val id: String, val name: String, val enabled: Boolean,
+    /** False while it can't be reached, or when Home Assistant couldn't load it. */
+    val available: Boolean = true,
+    val lastRunMs: Long? = null,
 )
 
 /** An entity of Home Assistant, for automations and steps that need no tile. */

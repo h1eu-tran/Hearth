@@ -25,7 +25,7 @@ public sealed record CmdDto(string Cmd);
 public sealed record LaunchDto(string Id);
 /** [Name] finds the app again after an update gave it another id. */
 public sealed record AppRefDto(string Id, string? Name = null);
-public sealed record AppDto(string Id, string Name, bool Running);
+public sealed record AppDto(string Id, string Name, bool Running, bool Web = false);
 public sealed record RunningAppsDto(IReadOnlyList<AppRefDto> Running);
 /** How many windows were asked to close, and how many are still there a few seconds later. */
 public sealed record CloseResultDto(int Asked, int StillOpen);

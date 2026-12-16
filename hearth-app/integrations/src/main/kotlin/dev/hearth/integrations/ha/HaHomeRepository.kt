@@ -12,6 +12,7 @@ import dev.hearth.model.DeviceSource
 import dev.hearth.model.DeviceState
 import dev.hearth.model.DeviceType
 import dev.hearth.model.FanLevels
+import dev.hearth.model.HaAutomation
 import dev.hearth.model.HomeThing
 import dev.hearth.model.Link
 import dev.hearth.model.Trigger
@@ -61,6 +62,8 @@ class HaHomeRepository(
     private val looked = mutableSetOf<String>()
     private val _followed = MutableStateFlow<Map<String, String>>(emptyMap())
     override val followed: StateFlow<Map<String, String>> = _followed.asStateFlow()
+    private val _automations = MutableStateFlow<List<HaAutomation>>(emptyList())
+    override val automations: StateFlow<List<HaAutomation>> = _automations.asStateFlow()
     private var job: Job? = null
     /** False from the moment the connection drops. Old states are kept for later, but must not look current. */
     @Volatile private var live = false
@@ -78,13 +81,17 @@ class HaHomeRepository(
                 }
                 try {
                     _link.value = Link.CONNECTING
-                    client.states().forEach { raw[it.entity_id] = it }
+                    val all = client.states()
+                    // Ones deleted while the connection was down.
+                    raw.keys.removeAll(raw.keys.filter { it.startsWith(AUTOMATION) }.toSet() - all.map { it.entity_id }.toSet())
+                    all.forEach { raw[it.entity_id] = it }
                     live = true
                     rebuild()
                     client.streamStates(
                         onConnected = { _link.value = Link.CONNECTED; b.reset() },
                         onRegistry = { registry = it; rebuild(); tidy() },
-                        onState = { s -> raw[s.entity_id] = s; if (s.entity_id in watched) rebuild() else if (s.entity_id in _followed.value) follow() },
+                        onState = { s -> raw[s.entity_id] = s; if (s.entity_id in watched) rebuild() else if (s.entity_id in _followed.value) follow(); if (s.entity_id.startsWith(AUTOMATION)) listAutomations() },
+                        onGone = ::forget,
                     )
                 } catch (e: CancellationException) {
                     throw e
@@ -113,7 +120,7 @@ class HaHomeRepository(
 
     fun stop() { job?.cancel(); job = null }
 
-    private fun markAllUnavailable() { _devices.update { m -> m.mapValues { it.value.copy(available = false) } }; follow() }
+    private fun markAllUnavailable() { _devices.update { m -> m.mapValues { it.value.copy(available = false) } }; follow(); listAutomations() }
 
     /** Keeps [followed] to what automations wait for, so the rest of Home Assistant's chatter costs nothing. */
     @Synchronized
@@ -133,6 +140,20 @@ class HaHomeRepository(
         }.toMap()
         watched = looked.toSet()
         follow()
+        listAutomations()
+    }
+
+    /** Only automations are dropped: other things come and go while Home Assistant restarts, and their tiles wait for them. */
+    internal fun forget(entityId: String) { if (entityId.startsWith(AUTOMATION) && raw.remove(entityId) != null) listAutomations() }
+
+    @Synchronized
+    private fun listAutomations() {
+        _automations.value = raw.values.filter { it.entity_id.startsWith(AUTOMATION) && registry.entities[it.entity_id]?.hidden != true }.map { s ->
+            HaAutomation(
+                s.entity_id, s.string("friendly_name") ?: HaImport.prettify(s.entity_id), s.state == "on", available = live && (s.state == "on" || s.state == "off"),
+                lastRunMs = s.string("last_triggered")?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() },
+            )
+        }.sortedBy { it.name.lowercase() }
     }
 
     private fun look(entity: String): HaState? { looked += entity; return raw[entity] }
@@ -362,6 +383,10 @@ class HaHomeRepository(
         client.callService(service.substringBefore('.'), service.substringAfter('.'), data)
     }.onFailure { if (it is CancellationException) throw it }
 
+    override suspend fun setAutomation(entityId: String, on: Boolean): Result<Unit> = runCatching {
+        client.callService("automation", if (on) "turn_on" else "turn_off", buildJsonObject { put("entity_id", entityId) })
+    }.onFailure { if (it is CancellationException) throw it }
+
     internal fun runCall(entityId: String, message: String?): Pair<String, JsonObject> {
         val service = when (val domain = entityId.substringBefore('.')) {
             "script", "scene" -> "$domain.turn_on"
@@ -379,4 +404,6 @@ class HaHomeRepository(
         val e = (d.source as? DeviceSource.Ha)?.entityId ?: return null
         return client.cameraSnapshot(e)
     }
+
+    private companion object { const val AUTOMATION = "automation." }
 }

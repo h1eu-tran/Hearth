@@ -6,12 +6,15 @@ using static Hearth.Agent.Native;
 
 namespace Hearth.Agent;
 
-/** The apps of the Start menu, which of them have a window open, and opening or closing one. */
+/** The apps of the Start menu and the web apps of the browsers, which of them have a window open, and opening or closing one. */
 internal sealed class AppCatalog(Action<string> log)
 {
     private static readonly TimeSpan Fresh = TimeSpan.FromMinutes(10);
     /** How long ended processes get to be gone before the app counts as still open. */
     private static readonly TimeSpan CloseWait = TimeSpan.FromSeconds(4);
+
+    /** How long an app gets to leave by itself before it is ended. */
+    private static readonly TimeSpan GoodbyeWait = TimeSpan.FromSeconds(3);
 
     private readonly Lock _lock = new();
     private IReadOnlyList<PcApp> _apps = [];
@@ -45,30 +48,70 @@ internal sealed class AppCatalog(Action<string> log)
 
     public static void Open(PcApp app)
     {
-        using var p = Process.Start(new ProcessStartInfo($@"shell:AppsFolder\{app.Path}") { UseShellExecute = true });
+        using var p = Process.Start(new ProcessStartInfo(app.Shortcut ?? $@"shell:AppsFolder\{app.Path}") { UseShellExecute = true });
     }
 
     /**
-     * Ends the app the way Task Manager's End task does: every process of it, also those with no window left
-     * that sit in the tray after the X button. Work it hasn't saved is lost, and it gets no chance to ask.
+     * Ends the app with every process of it, also those with no window left that sit in the tray after the X button.
+     * It is first told that Windows is closing, so it can save, let go of its tray icon and leave by itself. What is
+     * still there after that is ended the way Task Manager does. It gets no chance to ask.
+     *
+     * A web app runs inside its browser, so only its windows are closed. The same goes for the browser while one of its web apps is open.
      */
     public async Task<CloseResultDto> CloseAsync(PcApp app)
     {
-        var ended = 0;
+        var own = Own(app);
+        var pids = own.Select(p => (uint)p.Id).ToHashSet();
+        own.ForEach(p => p.Dispose());
+        var apps = Apps();
+        if (pids.Count == 0 || Windows().Any(w => pids.Contains(w.Pid) && PcApps.Owner(apps, w)?.Id != app.Id)) return await CloseWindowsAsync(app);
+
+        await Task.Run(() => SayGoodbye(pids));
+        await GoneAsync(() => Count(app), GoodbyeWait);
+        // Some start a process again when another one ends, so it looks more than once.
+        var left = await GoneAsync(() => { Kill(app); return Count(app); }, CloseWait);
+        return new CloseResultDto(pids.Count, left);
+    }
+
+    private async Task<CloseResultDto> CloseWindowsAsync(PcApp app)
+    {
+        List<PcWindow> Open() { var apps = Apps(); return [.. Windows().Where(w => PcApps.Owner(apps, w)?.Id == app.Id)]; }
+        var windows = Open();
+        foreach (var w in windows) PostMessage(w.Handle, 0x10 /* WM_CLOSE */, 0, 0);
+        return new CloseResultDto(windows.Count, windows.Count == 0 ? 0 : await GoneAsync(() => Open().Count, CloseWait));
+    }
+
+    /** Asks every 200 ms until nothing is left or the time is up. Says how many are left. */
+    private static async Task<int> GoneAsync(Func<int> count, TimeSpan wait)
+    {
+        var until = DateTime.UtcNow + wait;
+        int left;
+        while ((left = count()) > 0 && DateTime.UtcNow < until) await Task.Delay(200);
+        return left;
+    }
+
+    /** What Windows sends when someone signs out, to the hidden windows too: that is where tray icons live. */
+    private static void SayGoodbye(HashSet<uint> pids)
+    {
+        var windows = new List<nint>();
+        EnumWindows((h, _) => { GetWindowThreadProcessId(h, out var pid); if (pids.Contains(pid)) windows.Add(h); return true; }, 0);
+        const nint closeApp = 1; // ENDSESSION_CLOSEAPP
+        // Posting would lose the order. The limits keep an app that hangs from holding this up.
+        Parallel.ForEach(windows, h =>
+        {
+            SendMessageTimeout(h, 0x11 /* WM_QUERYENDSESSION */, 0, closeApp, 2 /* SMTO_ABORTIFHUNG */, 500, out var _);
+            SendMessageTimeout(h, 0x16 /* WM_ENDSESSION */, 1, closeApp, 2, 1000, out var _);
+        });
+    }
+
+    private void Kill(PcApp app)
+    {
         foreach (var p in Own(app))
         {
-            try { p.Kill(); ended++; }
+            try { p.Kill(); }
             catch (Exception e) { log($"End {app.Name}: {e.Message}"); } // run as administrator, or already gone
             finally { p.Dispose(); }
         }
-        var until = DateTime.UtcNow + CloseWait;
-        var left = Count(app);
-        while (left > 0 && DateTime.UtcNow < until)
-        {
-            await Task.Delay(200);
-            left = Count(app);
-        }
-        return new CloseResultDto(ended, left);
     }
 
     private int Count(PcApp app) { var own = Own(app); own.ForEach(p => p.Dispose()); return own.Count; }
@@ -101,6 +144,7 @@ internal sealed class AppCatalog(Action<string> log)
                     string? Prop(string name) { try { return i.ExtendedProperty(name) as string; } catch { return null; } }
                     if (PcApps.Read((string?)i.Name, (string?)i.Path, Prop("System.Link.TargetParsingPath"), Prop("System.Link.Arguments")) is { } app) list.Add(app);
                 }
+                try { list.AddRange(WebApps(shell)); } catch { /* the Start menu alone is still worth having */ }
             }
             catch (Exception e) { failed = e; }
         }) { IsBackground = true };
@@ -110,6 +154,25 @@ internal sealed class AppCatalog(Action<string> log)
         if (!t.Join(TimeSpan.FromSeconds(10))) throw new TimeoutException("Windows didn't answer");
         if (failed != null) throw failed;
         return [.. list.DistinctBy(a => a.Id).OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase)];
+    }
+
+    private static readonly string[] Browsers = [@"Google\Chrome", @"Microsoft\Edge", @"BraveSoftware\Brave-Browser", "Vivaldi", @"CocCoc\Browser", "Chromium"];
+
+    /** Each browser profile keeps the shortcuts of its web apps, also when they were taken out of the Start menu. */
+    private static List<PcApp> WebApps(dynamic shell)
+    {
+        var list = new List<PcApp>();
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        foreach (var root in Browsers.Select(b => Path.Combine(home, b, "User Data")).Where(Directory.Exists))
+        foreach (var web in Directory.GetDirectories(root).Select(p => Path.Combine(p, "Web Applications")).Where(Directory.Exists))
+        foreach (var dir in Directory.GetDirectories(web, "_crx_*"))
+        foreach (var file in Directory.GetFiles(dir, "*.lnk"))
+        {
+            dynamic? i = shell.NameSpace(dir)?.ParseName(Path.GetFileName(file));
+            string? Prop(string name) { try { return i?.ExtendedProperty(name) as string; } catch { return null; } }
+            if (PcApps.ReadWeb(Path.GetFileNameWithoutExtension(file), Prop("System.AppUserModel.ID"), Prop("System.Link.TargetParsingPath"), Prop("System.Link.Arguments"), file) is { } app) list.Add(app);
+        }
+        return list;
     }
 
     /** Windows that show on the taskbar, except the agent's own. */
@@ -130,7 +193,7 @@ internal sealed class AppCatalog(Action<string> log)
             GetWindowThreadProcessId(h, out var pid);
             if (pid == Environment.ProcessId) return true;
             var (exe, appId) = OfProcess(pid);
-            list.Add(new PcWindow(h, cls, OfWindow(h), appId, exe));
+            list.Add(new PcWindow(h, cls, OfWindow(h), appId, exe, pid));
             return true;
         }, 0);
         return list;

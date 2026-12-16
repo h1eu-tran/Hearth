@@ -1,6 +1,7 @@
 package dev.hearth.integrations.ha
 
 import dev.hearth.integrations.WireJson
+import dev.hearth.integrations.pc.WolSender
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.get
@@ -210,17 +211,33 @@ class HaClient(
         if (!r.status.isSuccess()) throw HaException("Home Assistant từ chối $domain.$service (${r.status.value})", r.status.value)
     }
 
+    /** Has Home Assistant wake a machine on its own network. Needs its Wake on LAN integration. */
+    suspend fun wake(mac: String, broadcast: String? = null, port: Int? = null) {
+        val clean = WolSender.parseMac(mac).joinToString(":") { "%02X".format(it) }
+        try {
+            callService("wake_on_lan", "send_magic_packet", buildJsonObject {
+                put("mac", clean)
+                broadcast?.let { put("broadcast_address", it) }
+                port?.let { put("broadcast_port", it) }
+            })
+        } catch (e: HaException) {
+            // What it answers for an action it doesn't know.
+            if (e.status == 400 || e.status == 404) throw HaException("Home Assistant chưa có tích hợp Wake on LAN", e.status)
+            throw e
+        }
+    }
+
     suspend fun cameraSnapshot(entityId: String): ByteArray? = runCatching {
         val r = http.get(url("/api/camera_proxy/$entityId")) { header("Authorization", "Bearer ${requireToken()}") }
         if (r.status.isSuccess()) r.readRawBytes() else null
     }.getOrNull()
 
     /**
-     * Opens the WebSocket, authenticates, subscribes to state changes and calls [onState] for each.
+     * Opens the WebSocket, authenticates, subscribes to state changes and calls [onState] for each, or [onGone] when an entity was removed.
      * Also reads which entities belong to the same device, and again when that changes.
      * Returns when the socket closes. [onConnected] runs once auth succeeds.
      */
-    suspend fun streamStates(onConnected: suspend () -> Unit, onRegistry: suspend (HaRegistry) -> Unit = {}, onState: suspend (HaState) -> Unit) {
+    suspend fun streamStates(onConnected: suspend () -> Unit, onRegistry: suspend (HaRegistry) -> Unit = {}, onGone: suspend (String) -> Unit = {}, onState: suspend (HaState) -> Unit) {
         val reg = RegistryReader(firstId = 10)
         var stale = false
         http.webSocket(wsUrl()) {
@@ -246,8 +263,11 @@ class HaClient(
                     }
                     "event" -> {
                         if (msg["id"]?.jsonPrimitive?.intOrNull in 2..4) { if (reg.busy) stale = true else reg.requests().forEach { send(Frame.Text(it)) }; continue }
-                        val newState = msg["event"]?.jsonObject?.get("data")?.jsonObject?.get("new_state")
+                        val data = msg["event"]?.jsonObject?.get("data")?.jsonObject
+                        val newState = data?.get("new_state")
                         if (newState is JsonObject) onState(WireJson.decodeFromJsonElement(HaState.serializer(), newState))
+                        // Deleted or renamed: there is no new state.
+                        else (data?.get("entity_id") as? JsonPrimitive)?.contentOrNull?.let { onGone(it) }
                     }
                 }
             }

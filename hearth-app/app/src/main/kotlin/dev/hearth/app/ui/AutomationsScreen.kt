@@ -3,6 +3,7 @@ package dev.hearth.app.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
@@ -25,6 +26,7 @@ import dev.hearth.model.AlertLevel
 import dev.hearth.model.Automation
 import dev.hearth.model.AutomationAction
 import dev.hearth.model.DeviceType
+import dev.hearth.model.HaAutomation
 import dev.hearth.model.HearthConfig
 import dev.hearth.model.HomeThing
 import dev.hearth.model.Language
@@ -101,7 +103,8 @@ internal fun AutomationsPage() {
     val shell = LocalShell.current
     val lang = LocalLang.current
     val cfg by g.config.config.state()
-    if (cfg.automations.isEmpty()) {
+    val ha by g.home.automations.state()
+    if (cfg.automations.isEmpty() && ha.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Unreachable(tr("Chưa có tự động hóa nào", "No automations yet"), tr("Chọn một sự kiện và một việc để làm, ví dụ bật đèn cổng khi hoàng hôn.", "Pick an event and something to do, such as turning on the porch light at sunset."), tr("Tạo tự động hóa", "Create one"), { shell.editAutomation(null) }, icon = "workflow", actionIcon = "plus")
         }
@@ -121,6 +124,44 @@ internal fun AutomationsPage() {
                 val (icon, text) = doing(a.action, cfg, labeler, lang)
                 RuleLine(tr("Thì", "Then"), icon, text, if (a.enabled) HearthColors.Mint else null)
             }
+        }
+        if (ha.isNotEmpty()) {
+            item(key = "ha", span = { GridItemSpan(maxLineSpan) }) {
+                Column(Modifier.padding(start = 4.dp, top = if (cfg.automations.isEmpty()) 0.dp else 10.dp)) {
+                    Text(tr("Từ Home Assistant", "From Home Assistant"), style = HearthType.Title)
+                    Text(tr("Chạy trong Home Assistant, kể cả khi tablet tắt. Muốn sửa thì sửa trong Home Assistant.", "These run in Home Assistant, even with the tablet off. Edit them there."), style = HearthType.Small)
+                }
+            }
+            items(ha, key = { "ha:" + it.id }) { HaAutomationCard(it) }
+        }
+    }
+}
+
+/** One of Home Assistant's own, marked as such. It is turned on and off there, for everyone. */
+@Composable
+private fun HaAutomationCard(a: HaAutomation) {
+    val g = LocalGraph.current
+    val ui = LocalUi.current
+    val lang = LocalLang.current
+    HearthCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(a.name, style = HearthType.Title.copy(color = if (a.enabled && a.available) HearthColors.Text else HearthColors.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(12.dp))
+            Toggle(a.enabled, { on -> ui.run { g.home.setAutomation(a.id, on) } }, enabled = a.available, label = a.name)
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            StatusPill("Home Assistant", Tone.INFO, icon = "house")
+            Spacer(Modifier.width(12.dp))
+            Text(
+                when {
+                    !a.available -> tr("Không phản hồi", "Unavailable")
+                    a.lastRunMs == null -> tr("Chưa chạy lần nào", "Never run")
+                    else -> tr("Chạy ${ago(a.lastRunMs!!, lang)}", "Ran ${ago(a.lastRunMs!!, lang)}")
+                },
+                Modifier.weight(1f), style = HearthType.Small, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            HButton(tr("Chạy ngay", "Run now"), { ui.run(lang.t("Đã chạy “${a.name}”", "Ran “${a.name}”")) { g.home.runThing(a.id) } }, enabled = a.available, compact = true)
         }
     }
 }

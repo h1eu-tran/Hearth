@@ -635,8 +635,10 @@ internal fun PcAppPicker(label: String, selected: PcApp?, onPick: (PcApp) -> Uni
         problem = null
         g.pc.apps().onSuccess { apps = it }.onFailure { problem = friendlyError(it, lang) }
     }
-    fun same(a: PcApp) = selected != null && (a.id == selected.id || a.name.equals(selected.name, ignoreCase = true))
     val list = apps
+    // By name only when the id is gone: a web app can have the name of a real one.
+    val known = list?.any { it.id == selected?.id } == true
+    fun same(a: PcApp) = selected != null && (a.id == selected.id || (!known && a.name.equals(selected.name, ignoreCase = true)))
     if (list == null) {
         // The app picked before still shows while the PC is off.
         if (selected != null) { ChipFlow { Chip(selected.name, true, {}, icon = "app-window") }; Spacer(Modifier.height(10.dp)) }
@@ -645,7 +647,7 @@ internal fun PcAppPicker(label: String, selected: PcApp?, onPick: (PcApp) -> Uni
     }
     SearchChips(
         label, tr("Gõ vài chữ, ví dụ: chrome", "Type a few letters, such as: chrome"), list.sortedByDescending { if (same(it)) 2 else if (it.running) 1 else 0 },
-        { it.name }, ::same, { if (it.running) "circle-dot" else null }, tr("Dấu tròn: đang mở.", "A dot means open."), onPick,
+        { if (it.web) "${it.name} (web)" else it.name }, ::same, { if (it.running) "circle-dot" else null }, tr("Dấu tròn: đang mở. (web): app cài từ trình duyệt.", "A dot means open. (web) means installed from a browser."), onPick,
     )
 }
 

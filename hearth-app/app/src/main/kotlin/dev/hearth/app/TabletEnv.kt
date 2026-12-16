@@ -180,7 +180,7 @@ object DemoSeed {
             listOf(
                 ActivityEntry("Cảnh Làm việc đã chạy", now - 40 * 60_000L, "wand-sparkles"),
                 ActivityEntry("Đèn phòng khách bật", now - 55 * 60_000L, "lightbulb"),
-                ActivityEntry("PC đã bật qua Blynk", now - 3 * 3600_000L, "power"),
+                ActivityEntry("PC đã bật qua Home Assistant", now - 3 * 3600_000L, "power"),
                 ActivityEntry("Máy lọc không khí chuyển sang Tự động", now - 4 * 3600_000L, "wind"),
                 ActivityEntry("Cảnh Đi ngủ đã chạy", now - 12 * 3600_000L, "moon"),
                 ActivityEntry("Camera cổng thấy người", now - 15 * 3600_000L, "scan-face"),
