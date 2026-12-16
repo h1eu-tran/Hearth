@@ -20,6 +20,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
@@ -137,6 +138,39 @@ class HaClient(
             }
         }
         return result ?: throw HaException("Home Assistant không trả danh sách thiết bị")
+    }
+
+    /** Sends one WebSocket command on a short connection of its own, for what the REST API can't do. Fails with Home Assistant's own reason. */
+    suspend fun command(body: JsonObject): JsonObject {
+        var result: JsonObject? = null
+        withTimeoutOrNull(15_000) {
+            http.webSocket(wsUrl()) {
+                for (frame in incoming) {
+                    if (frame !is Frame.Text) continue
+                    val msg = WireJson.parseToJsonElement(frame.readText()).jsonObject
+                    when (msg["type"]?.jsonPrimitive?.contentOrNull) {
+                        "auth_required" -> send(Frame.Text(buildJsonObject { put("type", "auth"); put("access_token", requireToken()) }.toString()))
+                        "auth_invalid" -> throw HaException("Token Home Assistant không đúng", 401)
+                        "auth_ok" -> send(Frame.Text(JsonObject(body + ("id" to JsonPrimitive(1))).toString()))
+                        "result" -> { result = msg; break }
+                    }
+                }
+            }
+        }
+        val r = result ?: throw HaException("Home Assistant không trả lời")
+        if ((r["success"] as? JsonPrimitive)?.booleanOrNull != true) {
+            val why = (r["error"] as? JsonObject)?.get("message")?.let { (it as? JsonPrimitive)?.contentOrNull }
+            throw HaException("Home Assistant từ chối" + (why?.let { ": $it" } ?: ""))
+        }
+        return r
+    }
+
+    /** One entity's state, or null when Home Assistant doesn't have it. */
+    suspend fun state(entityId: String): HaState? {
+        val r = http.get(url("/api/states/$entityId")) { header("Authorization", "Bearer ${requireToken()}") }
+        if (r.status.value == 404) return null
+        if (!r.status.isSuccess()) throw HaException("Home Assistant trả lỗi ${r.status.value}", r.status.value)
+        return WireJson.decodeFromString(r.bodyAsText())
     }
 
     private fun requireToken() = token()?.takeIf { it.isNotBlank() } ?: throw HaException("Chưa nhập token Home Assistant")

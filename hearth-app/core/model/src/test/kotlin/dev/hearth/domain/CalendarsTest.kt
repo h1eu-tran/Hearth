@@ -71,4 +71,34 @@ class CalendarsTest {
         val broken = s.copy(readAt = mapOf("b" to 9L), missed = setOf("a"))
         assertTrue(broken.shown(emptyList()).stale); assertFalse(broken.shown(listOf("a")).stale); assertEquals(9L, broken.shown(listOf("a")).updatedAtMs)
     }
+
+    @Test
+    fun a_month_looked_at_widens_what_is_read() {
+        assertEquals(day("2026-12-01") to day("2027-01-14"), Calendars.range(now))
+        assertEquals(day("2026-09-01") to day("2027-01-14"), Calendars.range(now, YearMonth.of(2026, 9)))
+        assertEquals(day("2026-12-01") to day("2027-04-01"), Calendars.range(now, YearMonth.of(2027, 3)))
+    }
+
+    @Test
+    fun a_day_lists_whole_days_and_carried_over_first() {
+        val trip = whole("Đi Đà Lạt", "2026-12-15", "2026-12-18")
+        val late = timed("Tiệc", "2026-12-15T22:00", "2026-12-16T01:00")
+        val morning = timed("Họp", "2026-12-16T09:00", "2026-12-16T10:00")
+        val early = timed("Chạy bộ", "2026-12-16T06:00", "2026-12-16T07:00")
+        assertEquals(listOf(trip, late, early, morning), Calendars.on(listOf(morning, late, early, trip), day("2026-12-16")))
+    }
+
+    @Test
+    fun what_a_calendar_allows_decides_change_and_delete() {
+        val google = CalendarInfo("g", "Google", canCreate = true, canDelete = true)
+        val local = CalendarInfo("l", "Local", canCreate = true, canUpdate = true, canDelete = true)
+        val holidays = CalendarInfo("h", "Holidays")
+        val s = CalendarState(listOf(google, local, holidays))
+        val one = timed("Họp", "2026-12-16T09:00", "2026-12-16T10:00", cal = "g").copy(uid = "1")
+        // Google only adds and deletes: a copy in its place would lose its guests and reminders.
+        assertFalse(s.canChange(one)); assertTrue(s.canDelete(one)); assertTrue(s.canDelete(one.copy(repeats = true)))
+        assertTrue(s.canChange(one.copy(calendarId = "l", repeats = true)))
+        assertFalse(s.canChange(one.copy(calendarId = "h"))); assertFalse(s.canDelete(one.copy(calendarId = "h")))
+        assertFalse("nothing to point Home Assistant at", s.canDelete(one.copy(uid = null)))
+    }
 }

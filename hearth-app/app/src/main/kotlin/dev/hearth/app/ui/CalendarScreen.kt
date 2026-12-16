@@ -11,6 +11,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.border
+import dev.hearth.domain.EventDraft
+import dev.hearth.domain.draft
+import java.time.LocalDateTime
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -105,30 +114,55 @@ fun CalendarScreen() {
     val today = now.toLocalDate()
     val events = s.events
     val days = Calendars.upcoming(events, now)
+    // The month on the right, and the day shown on the left; no day means the next 7 days.
+    var month by remember { mutableStateOf(YearMonth.from(today)) }
+    var day by remember { mutableStateOf<LocalDate?>(null) }
+    fun show(d: LocalDate?) { day = d; if (d != null) month = YearMonth.from(d) }
+    LaunchedEffect(month) { g.calendar.look(month.takeIf { it != YearMonth.from(today) }) }
+    DisposableEffect(Unit) { onDispose { g.scope.launch { g.calendar.look(null) } } }
+    val addable = s.calendars.filter { it.canCreate && it.id !in cfg.calendar.hidden }
+    fun add(at: LocalDateTime) {
+        val cal = addable.firstOrNull() ?: return
+        shell.sheet = SheetRequest(720.dp) { close -> EventEditor(null, EventDraft("", at, at.plusHours(1), false), cal.id, close) }
+    }
+    fun open(e: CalendarEvent, on: LocalDate) { shell.sheet = SheetRequest(560.dp) { close -> EventDetail(e, on, s, close) } }
     Row(Modifier.fillMaxSize().padding(bottom = HearthDims.Page), horizontalArrangement = Arrangement.spacedBy(HearthDims.Gap)) {
         HearthCard(Modifier.weight(1.45f).fillMaxHeight()) {
-            CardHeader("calendar", tr("7 ngày tới", "Next 7 days")) {
-                updatedText(s, lang)?.let { t ->
-                    if (s.stale) StatusPill(t, Tone.WARN, icon = "wifi-off") else Text(t, style = HearthType.Tiny)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Segmented(listOf(false to lang.t("7 ngày tới", "Next 7 days"), true to lang.t("Theo ngày", "By day")), day != null, { by -> show(if (by) day ?: today else null) })
+                day?.let { d ->
+                    Spacer(Modifier.width(6.dp))
+                    IconButtonH("chevron-left", { show(d.minusDays(1)) }, bare = true, tint = HearthColors.Muted, contentDescription = tr("Ngày trước", "Day before"))
+                    Text(dayName(d, today, lang), Modifier.weight(1f, fill = false), style = HearthType.Title.copy(color = if (d == today) HearthColors.Mint else HearthColors.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    IconButtonH("chevron-right", { show(d.plusDays(1)) }, bare = true, tint = HearthColors.Muted, contentDescription = tr("Ngày sau", "Day after"))
                 }
+                Spacer(Modifier.weight(1f))
+                if (s.stale) updatedText(s, lang)?.let { StatusPill(it, Tone.WARN, icon = "wifi-off") }
                 IconButtonH("refresh-cw", { ui.run { reloadCalendar(g, lang) } }, bare = true, tint = HearthColors.Muted, contentDescription = tr("Tải lại lịch", "Reload the calendar"))
+                if (addable.isNotEmpty()) {
+                    Spacer(Modifier.width(4.dp))
+                    HButton(tr("Thêm", "Add"), { add(newEventTime(day ?: today, now)) }, icon = "plus", compact = true)
+                }
             }
+            Spacer(Modifier.height(8.dp))
             Box(Modifier.weight(1f).fillMaxWidth()) {
+                val d = day
                 when {
+                    d != null -> DayTimeline(d, now, s, cfg.tablet.use24h, { e -> open(e, d) }, if (addable.isEmpty()) null else { t -> add(d.atTime(t)) })
                     days.isNotEmpty() -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 12.dp)) {
-                        days.forEach { d -> item(d.date.toString()) { DaySection(d, today, s, cfg.tablet.use24h) { e, day -> shell.sheet = SheetRequest(560.dp) { close -> EventDetail(e, day, s, close) } } } }
+                        days.forEach { x -> item(x.date.toString()) { DaySection(x, today, s, cfg.tablet.use24h, { show(x.date) }) { e, on -> open(e, on) } } }
                     }
                     s.calendars.isEmpty() && link != Link.CONNECTED -> Middle { Unreachable(tr("Chưa đọc được lịch", "Can't read the calendar"), tr("Home Assistant: ", "Home Assistant: ") + link.label(lang).lowercase(), tr("Kết nối", "Connections"), { shell.open(Section.TABLET, TABLET_CONNECTIONS_PAGE) }, icon = "calendar", actionIcon = null) }
                     s.calendars.isEmpty() && s.stale -> Middle { Unreachable(tr("Chưa đọc được lịch", "Can't read the calendar"), tr("Home Assistant không trả lời phần lịch.", "Home Assistant didn't answer for calendars."), tr("Thử lại", "Try again"), { ui.run { reloadCalendar(g, lang) } }, icon = "calendar") }
                     s.calendars.isEmpty() && s.updatedAtMs == null -> Middle { Text(tr("Đang tải lịch…", "Loading calendars…"), style = HearthType.Body.copy(color = HearthColors.Muted)) }
                     s.calendars.isEmpty() -> Middle { Unreachable(tr("Chưa có lịch nào", "No calendars yet"), tr("Trong Home Assistant, thêm tích hợp Google Calendar. Lịch sẽ tự hiện ở đây.", "Add the Google Calendar integration in Home Assistant. Calendars show up here by themselves."), null, {}, icon = "calendar") }
                     s.stale -> Middle { Unreachable(tr("Chưa đọc được hết lịch", "Some calendars can't be read"), tr("Có thể còn sự kiện chưa hiện ở đây.", "There may be events that aren't shown here."), tr("Thử lại", "Try again"), { ui.run { reloadCalendar(g, lang) } }, icon = "calendar") }
-                    else -> Middle { Unreachable(tr("7 ngày tới chưa có sự kiện nào", "Nothing in the next 7 days"), if (cfg.calendar.hidden.isNotEmpty()) tr("Có lịch đang ẩn, xem ở cột bên phải.", "Some calendars are hidden; see the list on the right.") else null, null, {}, icon = "calendar") }
+                    else -> Middle { Unreachable(tr("7 ngày tới chưa có sự kiện nào", "Nothing in the next 7 days"), if (cfg.calendar.hidden.isNotEmpty()) tr("Có lịch đang ẩn, xem ở cột bên phải.", "Some calendars are hidden; see the list on the right.") else null, if (addable.isEmpty()) null else tr("Thêm sự kiện", "Add an event"), { add(newEventTime(today, now)) }, icon = "calendar", actionIcon = "plus") }
                 }
             }
         }
         HearthCard(Modifier.weight(1f).fillMaxHeight()) {
-            MonthGrid(YearMonth.from(today), today, events, s, cell = 46.dp, number = HearthType.Label, title = HearthType.Title)
+            MonthGrid(month, today, events, s, cell = 46.dp, number = HearthType.Label, title = HearthType.Title, selected = day, onPick = { show(it) }, onMonth = { by -> month = if (by == 0L) YearMonth.from(today) else month.plusMonths(by) })
             Spacer(Modifier.height(18.dp))
             Divider()
             Spacer(Modifier.height(10.dp))
@@ -147,23 +181,31 @@ fun CalendarScreen() {
                         Dot(if (shown) s.color(c.id) else HearthColors.Border2, 10.dp)
                         Spacer(Modifier.width(12.dp))
                         Text(c.name, Modifier.weight(1f), style = HearthType.Small.copy(color = if (shown) HearthColors.Text else HearthColors.Faint), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (!c.canCreate && !c.canDelete) { Text(tr("chỉ xem", "view only"), style = HearthType.Tiny); Spacer(Modifier.width(10.dp)) }
                         HIcon(if (shown) "eye" else "eye-off", tint = if (shown) HearthColors.Muted else HearthColors.Faint, size = 16.dp)
                     }
                 }
             }
-            if (s.calendars.isNotEmpty()) Text(tr("Chạm vào một lịch để ẩn hoặc hiện. Chỉ đọc từ Home Assistant, không sửa sự kiện.", "Tap a calendar to hide or show it. Read from Home Assistant; events can't be changed here."), style = HearthType.Tiny)
+            if (s.calendars.isNotEmpty()) Text(tr("Chạm vào một lịch để ẩn hoặc hiện. Chạm vào một ngày để xem cả ngày đó.", "Tap a calendar to hide or show it. Tap a day to see all of it."), style = HearthType.Tiny)
         }
     }
+}
+
+/** A new event starts at the next whole hour today, at 09:00 tomorrow late at night, or at 09:00 on another day. */
+internal fun newEventTime(day: LocalDate, now: LocalDateTime): LocalDateTime = when {
+    day != now.toLocalDate() -> day.atTime(9, 0)
+    now.hour < 23 -> day.atTime(now.hour + 1, 0)
+    else -> day.plusDays(1).atTime(9, 0)
 }
 
 @Composable
 private fun Middle(content: @Composable () -> Unit) = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { content() }
 
 @Composable
-private fun DaySection(d: CalendarDay, today: LocalDate, s: CalendarState, use24h: Boolean, open: (CalendarEvent, LocalDate) -> Unit) {
+private fun DaySection(d: CalendarDay, today: LocalDate, s: CalendarState, use24h: Boolean, showDay: () -> Unit, open: (CalendarEvent, LocalDate) -> Unit) {
     val lang = LocalLang.current
     Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.pressable(showDay, shape = HearthShapeSmall).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(dayName(d.date, today, lang), style = HearthType.Title.copy(color = if (d.date == today) HearthColors.Mint else HearthColors.Text))
             if (d.date <= today.plusDays(1)) {
                 Spacer(Modifier.width(10.dp))
@@ -188,7 +230,7 @@ private fun DaySection(d: CalendarDay, today: LocalDate, s: CalendarState, use24
     }
 }
 
-/** Everything about one event. Only for reading. */
+/** Everything about one event, with a way to change or delete it where its calendar allows. */
 @Composable
 internal fun ColumnScope.EventDetail(e: CalendarEvent, day: LocalDate, s: CalendarState, close: () -> Unit) {
     val lang = LocalLang.current
@@ -214,7 +256,34 @@ internal fun ColumnScope.EventDetail(e: CalendarEvent, day: LocalDate, s: Calend
         val scroll = rememberScrollState()
         Column(Modifier.fillMaxWidth().heightIn(max = 300.dp).fadeEnd(scroll).verticalScroll(scroll)) { Text(text, style = HearthType.Body) }
     }
-    Spacer(Modifier.height(12.dp))
+    Spacer(Modifier.height(18.dp))
+    val shell = LocalShell.current
+    val ui = LocalUi.current
+    val now by g.calendar.state.state()
+    val change = now.canChange(e); val remove = now.canDelete(e)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        when {
+            !change && !remove -> Text(tr("Lịch “${s.name(e.calendarId)}” chỉ xem được, không sửa ở đây.", "“${s.name(e.calendarId)}” can only be viewed here."), Modifier.weight(1f), style = HearthType.Tiny)
+            !change -> Text(tr("Lịch này chỉ cho thêm và xóa qua Home Assistant. Muốn sửa thì sửa trên điện thoại.", "This calendar can only be added to and deleted from here. Change it on your phone."), Modifier.weight(1f), style = HearthType.Tiny)
+            else -> Spacer(Modifier.weight(1f))
+        }
+        if (remove) HButton(tr("Xóa", "Delete"), { askDeleteEvent(shell, ui, g, lang, e, now, close) }, icon = "trash-2")
+        if (change) { Spacer(Modifier.width(10.dp)); HButton(tr("Sửa", "Edit"), { shell.sheet = SheetRequest(720.dp) { c -> EventEditor(e, e.draft(), e.calendarId, c) } }, icon = "pencil", style = ButtonStyle.PRIMARY) }
+    }
+    Spacer(Modifier.height(4.dp))
+}
+
+/** Asks first: a deleted event leaves Google too. It comes back with Undo where the calendar can add. */
+private fun askDeleteEvent(shell: ShellState, ui: Ui, g: AppGraph, lang: Language, e: CalendarEvent, s: CalendarState, close: () -> Unit) {
+    val body = if (e.repeats) lang.t("Chỉ xóa lần này, các lần khác vẫn giữ.", "Only this time goes; the others stay.") else lang.t("Sự kiện bị xóa khỏi lịch “${s.name(e.calendarId)}”, cả trên điện thoại.", "It's deleted from “${s.name(e.calendarId)}”, on your phone too.")
+    val back = s.info(e.calendarId)?.canCreate == true && !e.repeats
+    shell.ask(lang.t("Xóa “${e.name(lang)}”?", "Delete “${e.name(lang)}”?"), body, lang.t("Xóa", "Delete"), hold = false) {
+        // Undo adds it back with what the tablet knows of it: title, time, place and notes.
+        val undo: (suspend () -> Unit)? = if (back) suspend { g.calendar.create(e.calendarId, e.draft()).onFailure { ui.toast.show(friendlyError(it, lang), Tone.BAD) }; Unit } else null
+        ui.run(lang.t("Đã xóa “${e.name(lang)}”", "“${e.name(lang)}” deleted"), undo = undo) {
+            g.calendar.delete(e).also { if (it.isSuccess) close() }
+        }
+    }
 }
 
 @Composable
@@ -226,12 +295,26 @@ private fun DetailRow(icon: String, text: String) = Row(Modifier.fillMaxWidth().
 
 /** One month, Monday first. Today is filled, and each day carries a dot per calendar that has something on it. */
 @Composable
-internal fun MonthGrid(month: YearMonth, today: LocalDate, events: List<CalendarEvent>, s: CalendarState, cell: Dp, number: TextStyle, title: TextStyle, modifier: Modifier = Modifier) {
+internal fun MonthGrid(
+    month: YearMonth, today: LocalDate, events: List<CalendarEvent>, s: CalendarState, cell: Dp, number: TextStyle, title: TextStyle, modifier: Modifier = Modifier,
+    /** Ringed, for the day shown beside it. */
+    selected: LocalDate? = null,
+    onPick: ((LocalDate) -> Unit)? = null,
+    /** Months to move by; 0 goes back to this month. Without it the month stays put, as on the rest screen. */
+    onMonth: ((Long) -> Unit)? = null,
+) {
     val lang = LocalLang.current
     val marks = remember(month, events) { Calendars.marks(events, month) }
     val big = cell >= 60.dp
     Column(modifier.fillMaxWidth()) {
-        Text(if (lang == Language.VI) "Tháng ${month.monthValue}, ${month.year}" else month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)), style = title)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (lang == Language.VI) "Tháng ${month.monthValue}, ${month.year}" else month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)), Modifier.weight(1f), style = title)
+            if (onMonth != null) {
+                if (month != YearMonth.from(today)) TextLink(tr("Hôm nay", "Today"), { onMonth(0) }, icon = null)
+                IconButtonH("chevron-left", { onMonth(-1) }, bare = true, tint = HearthColors.Muted, contentDescription = tr("Tháng trước", "Month before"))
+                IconButtonH("chevron-right", { onMonth(1) }, bare = true, tint = HearthColors.Muted, contentDescription = tr("Tháng sau", "Month after"))
+            }
+        }
         Spacer(Modifier.height(if (big) 18.dp else 12.dp))
         val heads = if (lang == Language.VI) listOf("T2", "T3", "T4", "T5", "T6", "T7", "CN") else listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
         Row(Modifier.fillMaxWidth()) { heads.forEach { Text(it, Modifier.weight(1f), style = number.copy(color = HearthColors.Faint, fontSize = number.fontSize * 0.8f), textAlign = TextAlign.Center) } }
@@ -239,10 +322,10 @@ internal fun MonthGrid(month: YearMonth, today: LocalDate, events: List<Calendar
         Calendars.grid(month).forEach { week ->
             Row(Modifier.fillMaxWidth()) {
                 week.forEach { d ->
-                    Column(Modifier.weight(1f).height(cell), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.weight(1f).height(cell).then(if (d != null && onPick != null) Modifier.pressable({ onPick(d) }, shape = HearthShapeSmall) else Modifier), horizontalAlignment = Alignment.CenterHorizontally) {
                         if (d == null) return@Column
                         val here = d == today
-                        Box(Modifier.size(cell * 0.68f).clip(CircleShape).background(if (here) HearthColors.Mint else Color.Transparent), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(cell * 0.68f).clip(CircleShape).background(if (here) HearthColors.Mint else Color.Transparent).then(if (d == selected && !here) Modifier.border(2.dp, HearthColors.Mint, CircleShape) else Modifier), contentAlignment = Alignment.Center) {
                             Text("${d.dayOfMonth}", style = number.copy(color = if (here) HearthColors.OnMint else if (d < today) HearthColors.Faint else HearthColors.Text, fontWeight = if (here) FontWeight.SemiBold else number.fontWeight), softWrap = false)
                         }
                         Spacer(Modifier.height(cell * 0.05f))

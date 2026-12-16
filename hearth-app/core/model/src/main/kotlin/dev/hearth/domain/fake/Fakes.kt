@@ -411,12 +411,14 @@ class FakeWeatherRepository : WeatherRepository {
 class FakeCalendarRepository(now: java.time.LocalDateTime = dev.hearth.domain.calendarNow(System.currentTimeMillis())) : dev.hearth.domain.CalendarRepository {
     private val today = now.toLocalDate()
     private fun at(day: Long, from: String, to: String, cal: String, title: String, place: String? = null, text: String? = null) =
-        dev.hearth.domain.CalendarEvent(cal, title, today.plusDays(day).atTime(java.time.LocalTime.parse(from)), today.plusDays(day).atTime(java.time.LocalTime.parse(to)), false, place, text)
+        dev.hearth.domain.CalendarEvent(cal, title, today.plusDays(day).atTime(java.time.LocalTime.parse(from)), today.plusDays(day).atTime(java.time.LocalTime.parse(to)), false, place, text, uid = "$cal/$day/$from")
     private fun days(day: Long, count: Long, cal: String, title: String, place: String? = null) =
-        dev.hearth.domain.CalendarEvent(cal, title, today.plusDays(day).atStartOfDay(), today.plusDays(day + count).atStartOfDay(), true, place)
+        dev.hearth.domain.CalendarEvent(cal, title, today.plusDays(day).atStartOfDay(), today.plusDays(day + count).atStartOfDay(), true, place, uid = "$cal/$day/all")
     override val state = MutableStateFlow(
         dev.hearth.domain.CalendarState(
-            listOf(dev.hearth.domain.CalendarInfo("calendar.ca_nhan", "Cá nhân"), dev.hearth.domain.CalendarInfo("calendar.cong_viec", "Công việc"), dev.hearth.domain.CalendarInfo("calendar.gia_dinh", "Gia đình"), dev.hearth.domain.CalendarInfo("calendar.ngay_le", "Ngày lễ")),
+            // Two that do everything, one like Google through Home Assistant (added to and deleted from, not changed), and holidays only read.
+            listOf("calendar.ca_nhan" to "Cá nhân", "calendar.cong_viec" to "Công việc").map { (id, n) -> dev.hearth.domain.CalendarInfo(id, n, canCreate = true, canUpdate = true, canDelete = true) } +
+                dev.hearth.domain.CalendarInfo("calendar.gia_dinh", "Gia đình", canCreate = true, canDelete = true) + dev.hearth.domain.CalendarInfo("calendar.ngay_le", "Ngày lễ"),
             dev.hearth.domain.Calendars.merge(listOf(listOf(
                 at(0, "23:00", "23:45", "calendar.ca_nhan", "Gọi video với Minh"),
                 at(1, "09:00", "10:00", "calendar.cong_viec", "Họp tuần nhóm sản phẩm", "Phòng họp tầng 3", "Xem lại tiến độ tuần trước.\nMang theo bản mẫu mới."),
@@ -431,4 +433,21 @@ class FakeCalendarRepository(now: java.time.LocalDateTime = dev.hearth.domain.ca
         ),
     )
     override suspend fun refresh() = Unit
+    private var made = 0
+    private fun edit(f: (List<dev.hearth.domain.CalendarEvent>) -> List<dev.hearth.domain.CalendarEvent>) = state.update { it.copy(events = dev.hearth.domain.Calendars.merge(listOf(f(it.events)))) }
+    override suspend fun create(calendarId: String, e: dev.hearth.domain.EventDraft): Result<Unit> {
+        if (state.value.info(calendarId)?.canCreate != true) return Result.failure(IllegalStateException("Lịch này chỉ đọc"))
+        edit { it + dev.hearth.domain.CalendarEvent(calendarId, e.title, e.start, e.end, e.allDay, e.location, e.description, uid = "new/${++made}") }
+        return Result.success(Unit)
+    }
+    override suspend fun update(old: dev.hearth.domain.CalendarEvent, e: dev.hearth.domain.EventDraft): Result<Unit> {
+        if (!state.value.canChange(old)) return Result.failure(IllegalStateException("Lịch này không cho sửa"))
+        edit { l -> l.map { if (it.uid == old.uid) it.copy(title = e.title, start = e.start, end = e.end, allDay = e.allDay, location = e.location, description = e.description) else it } }
+        return Result.success(Unit)
+    }
+    override suspend fun delete(e: dev.hearth.domain.CalendarEvent): Result<Unit> {
+        if (!state.value.canDelete(e)) return Result.failure(IllegalStateException("Lịch này không cho xóa"))
+        edit { l -> l.filterNot { it.uid == e.uid } }
+        return Result.success(Unit)
+    }
 }
