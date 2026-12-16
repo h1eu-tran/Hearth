@@ -74,13 +74,14 @@ object HaCalendar {
         else { put("dtstart", stamp(e.start)); put("dtend", stamp(maxOf(e.end, e.start.plusMinutes(15)))) }
         e.location?.takeIf { it.isNotBlank() }?.let { put("location", it) }
         e.description?.takeIf { it.isNotBlank() }?.let { put("description", it) }
+        e.repeat?.let { put("rrule", it.rule(e.start.toLocalDate())) }
     }
     private fun stamp(t: LocalDateTime) = t.atZone(CalendarZone).toOffsetDateTime().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
 
-    /** Which event a change or delete is about: one time only, for one that repeats. */
-    fun target(e: CalendarEvent): JsonObject = buildJsonObject {
+    /** Which event a change or delete is about: one time only for one that repeats, or all of them with [series]. */
+    fun target(e: CalendarEvent, series: Boolean = false): JsonObject = buildJsonObject {
         put("entity_id", e.calendarId); put("uid", e.uid ?: error("no uid"))
-        e.recurrenceId?.let { put("recurrence_id", it) }
+        if (!series) e.recurrenceId?.let { put("recurrence_id", it) }
     }
 
     /** Google keeps descriptions as HTML. */
@@ -161,8 +162,8 @@ class HaCalendarRepository(private val client: HaClient, private val clock: Cloc
         client.command(JsonObject(HaCalendar.target(old) + mapOf("type" to JsonPrimitive("calendar/event/update"), "event" to HaCalendar.body(e))))
     }
 
-    override suspend fun delete(e: CalendarEvent): Result<Unit> = edit {
-        client.command(JsonObject(HaCalendar.target(e) + ("type" to JsonPrimitive("calendar/event/delete"))))
+    override suspend fun delete(e: CalendarEvent, series: Boolean): Result<Unit> = edit {
+        client.command(JsonObject(HaCalendar.target(e, series) + ("type" to JsonPrimitive("calendar/event/delete"))))
     }
 
     /** Does it, then reads again so the wall shows what Home Assistant now has, also after a failure: the answer may be lost after the work was done. */

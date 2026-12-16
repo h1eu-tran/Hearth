@@ -37,7 +37,11 @@ data class CalendarEvent(
 data class CalendarDay(val date: LocalDate, val events: List<CalendarEvent>)
 
 /** What the event form fills in. [end] is exclusive, as on [CalendarEvent]. */
-data class EventDraft(val title: String, val start: LocalDateTime, val end: LocalDateTime, val allDay: Boolean, val location: String? = null, val description: String? = null)
+data class EventDraft(
+    val title: String, val start: LocalDateTime, val end: LocalDateTime, val allDay: Boolean, val location: String? = null, val description: String? = null,
+    /** Only for a new event: changing one that repeats is about a single time of it. */
+    val repeat: Repeat? = null,
+)
 
 fun CalendarEvent.draft() = EventDraft(title, start, end, allDay, location, description)
 
@@ -78,7 +82,8 @@ interface CalendarRepository {
     suspend fun look(month: YearMonth?) {}
     suspend fun create(calendarId: String, e: EventDraft): Result<Unit> = Result.failure(UnsupportedOperationException("Lịch này chỉ đọc"))
     suspend fun update(old: CalendarEvent, e: EventDraft): Result<Unit> = Result.failure(UnsupportedOperationException("Lịch này chỉ đọc"))
-    suspend fun delete(e: CalendarEvent): Result<Unit> = Result.failure(UnsupportedOperationException("Lịch này chỉ đọc"))
+    /** With [series], every time of an event that repeats, past ones too; otherwise only this one. */
+    suspend fun delete(e: CalendarEvent, series: Boolean = false): Result<Unit> = Result.failure(UnsupportedOperationException("Lịch này chỉ đọc"))
 }
 
 object Calendars {
