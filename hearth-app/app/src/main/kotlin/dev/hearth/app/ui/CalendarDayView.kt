@@ -22,6 +22,7 @@ import dev.hearth.domain.CalendarState
 import dev.hearth.domain.CalendarZone
 import dev.hearth.domain.Calendars
 import dev.hearth.domain.EventDraft
+import dev.hearth.domain.onFirstRepeat
 import dev.hearth.ui.components.*
 import dev.hearth.ui.theme.HearthColors
 import dev.hearth.ui.theme.HearthShapeSmall
@@ -203,6 +204,7 @@ internal fun androidx.compose.foundation.layout.ColumnScope.EventEditor(old: Cal
                 Stepper(clock(d.end.toLocalTime(), use24h) + after, { d = d.copy(end = maxOf(d.end.minusMinutes(STEP_MIN), d.start.plusMinutes(STEP_MIN))) }, { d = d.copy(end = minOf(d.end.plusMinutes(STEP_MIN), most)) }, label = tr("giờ kết thúc", "end time"))
             }
         }
+        if (old == null) RepeatEditor(d) { r -> d = d.copy(repeat = r) }
         Field(tr("Địa điểm", "Place"), d.location.orEmpty(), { t -> d = d.copy(location = t.ifBlank { null }) }, autosave = false)
         Field(tr("Ghi chú", "Notes"), d.description.orEmpty(), { t -> d = d.copy(description = t.ifBlank { null }) }, lines = 3, autosave = false)
     }
@@ -213,19 +215,19 @@ internal fun androidx.compose.foundation.layout.ColumnScope.EventEditor(old: Cal
         Spacer(Modifier.width(10.dp))
         HButton(if (busy) tr("Đang lưu…", "Saving…") else tr("Lưu", "Save"), {
             busy = true
-            val draft = d.copy(title = d.title.trim())
+            val draft = d.copy(title = d.title.trim()).onFirstRepeat()
             ui.run(if (old == null) lang.t("Đã thêm “${draft.title}” vào lịch", "“${draft.title}” added") else lang.t("Đã lưu “${draft.title}”", "“${draft.title}” saved")) {
                 val r = if (old == null) g.calendar.create(cal, draft) else g.calendar.update(old, draft)
                 busy = false
                 if (r.isSuccess) close()
                 r
             }
-        }, icon = "check", style = ButtonStyle.PRIMARY, enabled = d.title.isNotBlank() && !busy && (old == null || dirty))
+        }, icon = "check", style = ButtonStyle.PRIMARY, enabled = d.title.isNotBlank() && d.repeat?.times != 0 && !busy && (old == null || dirty))
     }
 }
 
 @Composable
-private fun EditRow(label: String, content: @Composable () -> Unit) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+internal fun EditRow(label: String, content: @Composable () -> Unit) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     Text(label, Modifier.weight(1f), style = HearthType.Label)
     content()
 }

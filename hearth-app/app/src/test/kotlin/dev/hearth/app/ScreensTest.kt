@@ -26,6 +26,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import dev.hearth.app.ui.EventDetail
+import dev.hearth.app.ui.EventEditor
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.hearth.app.ui.HearthRoot
@@ -372,6 +373,71 @@ class ScreensTest {
         until("back again") { renamed().size == 1 }
     }
 
+    /** A new event can repeat the usual ways or a custom one, and deleting one time keeps the others. */
+    @Test fun anEventRepeats() {
+        val g = liveHome()
+        val tuesday = java.time.LocalDate.parse("2026-12-15")
+        fun form() {
+            live.sheet = dev.hearth.app.ui.SheetRequest(720.dp) { close -> EventEditor(null, dev.hearth.domain.EventDraft("Tập gym", tuesday.atTime(6, 0), tuesday.atTime(7, 0), false), "calendar.ca_nhan", close) }
+            until("form") { sees("Không lặp lại") }
+        }
+        // The way a finger pulls the form up to what is below.
+        fun swipeUp() {
+            compose.onRoot().performTouchInput { down(androidx.compose.ui.geometry.Offset(width * 0.4f, height * 0.8f)); repeat(20) { moveBy(androidx.compose.ui.geometry.Offset(0f, -height * 0.035f), 16) }; advanceEventTime(200); up() }
+            compose.mainClock.advanceTimeBy(1_000)
+        }
+        fun tap(text: String) { compose.onAllNodes(hasText(text) and hasClickAction()).onFirst().performClick(); compose.mainClock.advanceTimeBy(300) }
+        fun ours() = g.calendar.state.value.events.filter { it.title == "Tập gym" }
+        form()
+        assertTrue(sees("Hằng tuần vào thứ 3") && sees("Hằng tháng vào thứ 3 lần thứ 3") && sees("Hằng năm vào 15/12") && sees("Thứ 2 đến thứ 6"))
+        tap("Hằng tuần vào thứ 3")
+        picture("calendar_repeat")
+        press("Lưu")
+        until("added") { ours().size > 50 && live.sheet == null }
+        assertEquals(tuesday.plusWeeks(1), ours()[1].firstDay)
+        runBlocking { g.calendar.delete(ours()[1]) }
+        assertEquals(tuesday.plusWeeks(2), ours()[1].firstDay)
+        // All the rest goes at once, after a press and hold.
+        val one = ours()[1]
+        compose.mainClock.advanceTimeBy(8_000)
+        live.sheet = dev.hearth.app.ui.SheetRequest(560.dp) { close -> EventDetail(one, one.firstDay, g.calendar.state.value, close) }
+        until("detail") { sees("Xóa lần này") && sees("Xóa cả chuỗi") && sees("Sửa") }
+        picture("calendar_repeat_detail")
+        val others = g.calendar.state.value.events.size - ours().size
+        press("Xóa cả chuỗi")
+        until("asked") { sees("Giữ để xóa") }
+        picture("calendar_repeat_delete")
+        val hold = compose.onAllNodesWithText("Giữ để xóa").onFirst()
+        hold.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(300)
+        compose.onRoot().performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(600)
+        assertTrue("a short press deletes nothing", ours().size > 50)
+        hold.performTouchInput { down(center) }
+        until("all gone") { ours().isEmpty() && live.sheet == null }
+        compose.onRoot().performTouchInput { up() }
+        assertEquals(others, g.calendar.state.value.events.size)
+
+        form()
+        tap("Tùy chỉnh…")
+        until("custom") { sees("Theo tuần") }
+        // Thursday only: the first one moves to the 17th.
+        swipeUp()
+        tap("T5"); tap("T3")
+        until("moved") { compose.onAllNodesWithText("Lần đầu tiên: ", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithContentDescription("Tăng khoảng lặp").onFirst().performClick()
+        tap("Sau số lần")
+        until("ends") { compose.onAllNodesWithText("Lần cuối: ", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        swipeUp()
+        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction() and hasText("10")).onFirst().performTextReplacement("3")
+        compose.mainClock.advanceTimeBy(500)
+        until("last") { sees("Lần cuối: 14/01/2027") }
+        picture("calendar_repeat_custom")
+        press("Lưu")
+        until("added") { ours().size == 3 && live.sheet == null }
+        assertEquals(listOf("2026-12-17", "2026-12-31", "2027-01-14"), ours().map { it.firstDay.toString() })
+    }
+
     /** One that only adds and deletes, like Google, offers Delete but never Edit. */
     @Test fun aGoogleLikeEventCanOnlyBeDeleted() {
         val g = liveHome()
@@ -391,6 +457,13 @@ class ScreensTest {
         assertEquals(0 to 60, dev.hearth.app.ui.minutesOn(ev("2026-12-15T22:00", "2026-12-16T01:00"), day))
         val placed = dev.hearth.app.ui.placeOnDay(day, listOf(ev("2026-12-16T09:00", "2026-12-16T10:00"), ev("2026-12-16T09:30", "2026-12-16T11:00"), ev("2026-12-16T12:00", "2026-12-16T13:00")))
         assertEquals(listOf(0 to 2, 1 to 2, 0 to 1), placed.map { it.lane to it.lanes })
+    }
+
+    /** A repeating one in a calendar like Google: both deletes, and above them why there is no Edit. */
+    @Test fun aRepeatingGoogleLikeEvent() = shot("calendar_repeat_google") { g ->
+        open(Section.CALENDAR)
+        val e = g.calendar.state.value.events.first { it.calendarId == "calendar.gia_dinh" }.copy(recurrenceId = "1", repeats = true)
+        sheet = dev.hearth.app.ui.SheetRequest(560.dp) { close -> EventDetail(e, e.firstDay, g.calendar.state.value, close) }
     }
 
     /** A holiday calendar is only read: its events say so and offer nothing to change. */

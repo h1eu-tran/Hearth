@@ -64,7 +64,7 @@ internal fun dayName(day: LocalDate, today: LocalDate, lang: Language): String =
     else -> weekday(day, lang) + " " + "%02d/%02d".format(day.dayOfMonth, day.monthValue)
 }
 
-private fun weekday(day: LocalDate, lang: Language) =
+internal fun weekday(day: LocalDate, lang: Language) =
     if (lang == Language.EN) day.format(DateTimeFormatter.ofPattern("EEEE", Locale.ENGLISH))
     else if (day.dayOfWeek == DayOfWeek.SUNDAY) "Chủ nhật" else "Thứ ${day.dayOfWeek.value + 1}"
 
@@ -261,13 +261,20 @@ internal fun ColumnScope.EventDetail(e: CalendarEvent, day: LocalDate, s: Calend
     val ui = LocalUi.current
     val now by g.calendar.state.state()
     val change = now.canChange(e); val remove = now.canDelete(e)
+    // One that repeats has more buttons, so what can't be done here is said above them.
+    val note = when {
+        !change && !remove -> tr("Lịch “${s.name(e.calendarId)}” chỉ xem được, không sửa ở đây.", "“${s.name(e.calendarId)}” can only be viewed here.")
+        !change -> tr("Lịch này chỉ cho thêm và xóa qua Home Assistant. Muốn sửa thì sửa trên điện thoại.", "This calendar can only be added to and deleted from here. Change it on your phone.")
+        else -> null
+    }
+    val series = remove && e.repeats
+    if (series && note != null) { Text(note, style = HearthType.Tiny); Spacer(Modifier.height(12.dp)) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        when {
-            !change && !remove -> Text(tr("Lịch “${s.name(e.calendarId)}” chỉ xem được, không sửa ở đây.", "“${s.name(e.calendarId)}” can only be viewed here."), Modifier.weight(1f), style = HearthType.Tiny)
-            !change -> Text(tr("Lịch này chỉ cho thêm và xóa qua Home Assistant. Muốn sửa thì sửa trên điện thoại.", "This calendar can only be added to and deleted from here. Change it on your phone."), Modifier.weight(1f), style = HearthType.Tiny)
-            else -> Spacer(Modifier.weight(1f))
-        }
-        if (remove) HButton(tr("Xóa", "Delete"), { askDeleteEvent(shell, ui, g, lang, e, now, close) }, icon = "trash-2")
+        if (!series && note != null) Text(note, Modifier.weight(1f), style = HearthType.Tiny) else Spacer(Modifier.weight(1f))
+        if (series) HButton(tr("Xóa cả chuỗi", "Delete all"), { askDeleteSeries(shell, ui, g, lang, e, now, close) }, icon = "trash-2", style = ButtonStyle.DANGER)
+        if (series && e.recurrenceId != null) Spacer(Modifier.width(10.dp))
+        // Without something that picks out this time, deleting it would take the others along.
+        if (remove && (!series || e.recurrenceId != null)) HButton(if (series) tr("Xóa lần này", "Delete this one") else tr("Xóa", "Delete"), { askDeleteEvent(shell, ui, g, lang, e, now, close) }, icon = "trash-2")
         if (change) { Spacer(Modifier.width(10.dp)); HButton(tr("Sửa", "Edit"), { shell.sheet = SheetRequest(720.dp) { c -> EventEditor(e, e.draft(), e.calendarId, c) } }, icon = "pencil", style = ButtonStyle.PRIMARY) }
     }
     Spacer(Modifier.height(4.dp))
@@ -284,6 +291,15 @@ private fun askDeleteEvent(shell: ShellState, ui: Ui, g: AppGraph, lang: Languag
             g.calendar.delete(e).also { if (it.isSuccess) close() }
         }
     }
+}
+
+/** Every time of an event that repeats. There is no Undo, so it takes a press and hold. */
+private fun askDeleteSeries(shell: ShellState, ui: Ui, g: AppGraph, lang: Language, e: CalendarEvent, s: CalendarState, close: () -> Unit) = shell.ask(
+    lang.t("Xóa cả chuỗi “${e.name(lang)}”?", "Delete every “${e.name(lang)}”?"),
+    lang.t("Mọi lần lặp, kể cả các lần đã qua, bị xóa khỏi lịch “${s.name(e.calendarId)}”, cả trên điện thoại. Không hoàn tác được.", "Every time it repeats, past ones too, is deleted from “${s.name(e.calendarId)}”, on your phone too. This can't be undone."),
+    lang.t("Giữ để xóa", "Hold to delete"), hold = true,
+) {
+    ui.run(lang.t("Đã xóa cả chuỗi “${e.name(lang)}”", "Every “${e.name(lang)}” deleted")) { g.calendar.delete(e, series = true).also { if (it.isSuccess) close() } }
 }
 
 @Composable

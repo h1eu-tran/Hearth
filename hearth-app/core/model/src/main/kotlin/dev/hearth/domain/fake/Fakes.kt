@@ -437,17 +437,24 @@ class FakeCalendarRepository(now: java.time.LocalDateTime = dev.hearth.domain.ca
     private fun edit(f: (List<dev.hearth.domain.CalendarEvent>) -> List<dev.hearth.domain.CalendarEvent>) = state.update { it.copy(events = dev.hearth.domain.Calendars.merge(listOf(f(it.events)))) }
     override suspend fun create(calendarId: String, e: dev.hearth.domain.EventDraft): Result<Unit> {
         if (state.value.info(calendarId)?.canCreate != true) return Result.failure(IllegalStateException("Lịch này chỉ đọc"))
-        edit { it + dev.hearth.domain.CalendarEvent(calendarId, e.title, e.start, e.end, e.allDay, e.location, e.description, uid = "new/${++made}") }
+        val one = dev.hearth.domain.CalendarEvent(calendarId, e.title, e.start, e.end, e.allDay, e.location, e.description, uid = "new/${++made}")
+        val from = e.start.toLocalDate()
+        // A repeating event fills the year ahead.
+        val all = e.repeat?.dates(from)?.takeWhile { it <= from.plusYears(1) }?.map { d ->
+            val by = java.time.temporal.ChronoUnit.DAYS.between(from, d)
+            one.copy(start = e.start.plusDays(by), end = e.end.plusDays(by), recurrenceId = d.toString(), repeats = true)
+        }?.toList() ?: listOf(one)
+        edit { it + all }
         return Result.success(Unit)
     }
     override suspend fun update(old: dev.hearth.domain.CalendarEvent, e: dev.hearth.domain.EventDraft): Result<Unit> {
         if (!state.value.canChange(old)) return Result.failure(IllegalStateException("Lịch này không cho sửa"))
-        edit { l -> l.map { if (it.uid == old.uid) it.copy(title = e.title, start = e.start, end = e.end, allDay = e.allDay, location = e.location, description = e.description) else it } }
+        edit { l -> l.map { if (it.uid == old.uid && it.recurrenceId == old.recurrenceId) it.copy(title = e.title, start = e.start, end = e.end, allDay = e.allDay, location = e.location, description = e.description) else it } }
         return Result.success(Unit)
     }
-    override suspend fun delete(e: dev.hearth.domain.CalendarEvent): Result<Unit> {
+    override suspend fun delete(e: dev.hearth.domain.CalendarEvent, series: Boolean): Result<Unit> {
         if (!state.value.canDelete(e)) return Result.failure(IllegalStateException("Lịch này không cho xóa"))
-        edit { l -> l.filterNot { it.uid == e.uid } }
+        edit { l -> l.filterNot { it.uid == e.uid && (series || it.recurrenceId == e.recurrenceId) } }
         return Result.success(Unit)
     }
 }

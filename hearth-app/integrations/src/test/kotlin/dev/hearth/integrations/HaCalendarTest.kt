@@ -3,6 +3,8 @@ package dev.hearth.integrations
 import dev.hearth.domain.CalendarInfo
 import dev.hearth.domain.Clock
 import dev.hearth.domain.EventDraft
+import dev.hearth.domain.Repeat
+import dev.hearth.domain.RepeatUnit
 import dev.hearth.integrations.ha.HaCalendar
 import dev.hearth.integrations.ha.HaCalendarRepository
 import dev.hearth.integrations.ha.HaClient
@@ -48,10 +50,13 @@ class HaCalendarTest {
         assertEquals("u1", e[0].uid); assertFalse(e[0].repeats)
         assertEquals("20261216T060000", e[1].recurrenceId); assertTrue(e[1].repeats)
         assertEquals("""{"entity_id":"calendar.a","uid":"u2","recurrence_id":"20261216T060000"}""", HaCalendar.target(e[1]).toString())
+        assertEquals("the whole series has no time of its own", """{"entity_id":"calendar.a","uid":"u2"}""", HaCalendar.target(e[1], series = true).toString())
         val timed = HaCalendar.body(EventDraft("Họp", LocalDateTime.parse("2026-12-16T09:00"), LocalDateTime.parse("2026-12-16T10:30"), false, " ", "Ghi chú"))
         assertEquals("""{"summary":"Họp","dtstart":"2026-12-16T09:00:00+07:00","dtend":"2026-12-16T10:30:00+07:00","description":"Ghi chú"}""", timed.toString())
         val whole = HaCalendar.body(EventDraft("Nghỉ", LocalDate.parse("2026-12-24").atStartOfDay(), LocalDate.parse("2026-12-26").atStartOfDay(), true, "Nhà"))
         assertEquals("""{"summary":"Nghỉ","dtstart":"2026-12-24","dtend":"2026-12-26","location":"Nhà"}""", whole.toString())
+        val often = HaCalendar.body(EventDraft("Tập", LocalDateTime.parse("2026-12-15T06:00"), LocalDateTime.parse("2026-12-15T07:00"), false, repeat = Repeat(RepeatUnit.WEEK, times = 8)))
+        assertEquals("""{"summary":"Tập","dtstart":"2026-12-15T06:00:00+07:00","dtend":"2026-12-15T07:00:00+07:00","rrule":"FREQ=WEEKLY;BYDAY=TU;COUNT=8"}""", often.toString())
         val g = HaCalendar.withFeatures(CalendarInfo("calendar.g", "G"), 3)
         assertTrue(g.canCreate && g.canDelete); assertFalse(g.canUpdate)
     }
