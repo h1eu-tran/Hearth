@@ -200,10 +200,19 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
         app.MapPost("/v1/input/keys", (KeysDto k) =>
         {
             if (!settings.AllowInput) return Error(403, "disabled", "Điều khiển bàn phím đang tắt.");
-            try { os.SendKeys(k.Combo); }
+            if (WrongApp(k.Apps) is { } front) return front.Locked
+                ? Error(403, "locked_app", $"{front.App} đang chạy bằng quyền quản trị nên Windows chặn phím từ Hearth. Mở lại app theo cách thường.")
+                : Error(409, "other_app", front.App.Length > 0 ? $"PC đang mở {front.App}, nên phím chưa được gửi." : "App này không còn ở phía trước trên PC, nên phím chưa được gửi.");
+            try { os.SendKeys(k.Combo, Math.Clamp(k.Times, 1, MaxTimes)); }
             catch (ArgumentException e) { return Error(400, "bad_keys", e.Message); }
             return Results.NoContent();
         });
+
+        app.MapGet("/v1/pointer", () => !settings.AllowInput ? Error(403, "input_off", "Điều khiển chuột và phím đang tắt trên PC.")
+            : os.Pointer() is { } at ? Results.Json(at, Wire.Json) : Error(409, "outside", "Con trỏ chuột chưa nằm trong cửa sổ đang mở trên PC."));
+
+        app.MapGet("/v1/foreground/icon", (string? process) =>
+            os.ForegroundIcon(process ?? "") is { } png ? Results.Bytes(png, "image/png") : Error(404, "not_found", "Không có icon."));
 
         app.MapGet("/v1/screen.jpg", (int? w, int? q) =>
         {
@@ -219,6 +228,20 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
             using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
             await RunSocket(ws, Pairing.Hash(BearerToken(ctx) ?? ""), ctx.RequestAborted);
         });
+    }
+
+    private const int MaxTimes = 20;
+
+    /**
+     * Null when the keys may go out. The tablet hears of another window a moment late, and by then the same keys could do
+     * harm: Shift+Delete closes a gap in Premiere and deletes files for good in Explorer. So it is checked right before sending.
+     */
+    private ForegroundDto? WrongApp(IReadOnlyList<string>? apps)
+    {
+        if (apps == null || apps.Count == 0) return null;
+        var front = os.Foreground() ?? new ForegroundDto("", "");
+        if (!apps.Contains(front.Process, StringComparer.OrdinalIgnoreCase)) return front with { Locked = false };
+        return front.Locked ? front : null;
     }
 
     private string TimerEvent() => Wire.Event("timer", new TimerDto(Timer.RemainingSec));
@@ -289,6 +312,7 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
         }
         finally
         {
+            LetGo(c);
             lock (_sockets) _sockets.Remove(c);
             Interlocked.Decrement(ref _clients);
             ClientsChanged?.Invoke();
@@ -310,8 +334,6 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
                 var m = os.ReadMedia();
                 var media = m == null ? Wire.Event("media") : Wire.Event("media", m with { PositionSec = null });
                 if (media != lastMedia) { await Send(c, m == null ? media : Wire.Event("media", m)); lastMedia = media; }
-                var fg = Wire.Event("foreground", new { app = os.ForegroundApp() });
-                if (fg != lastFg) { await Send(c, fg); lastFg = fg; }
                 if (tick % 3 == 0 && settings.AllowApps)
                 {
                     var apps = Wire.Event("apps", new RunningAppsDto([.. os.RunningApps().Select(a => new AppRefDto(a.Id, a.Name))]));
@@ -320,7 +342,23 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
             }
             catch (Exception e) when (e is not OperationCanceledException) { Log($"Pump: {e.Message}"); }
             tick++;
-            try { await Task.Delay(1000, ct); } catch (OperationCanceledException) { break; }
+            try
+            {
+                // Looked at more often than the rest, because the tablet changes its buttons with it.
+                for (var i = 0; i < 4; i++)
+                {
+                    var front = os.Foreground();
+                    var fg = Wire.Event("foreground", new { app = front?.App, process = front?.Process, locked = front?.Locked ?? false, size = os.FrontSize() });
+                    if (fg != lastFg) { await Send(c, fg); lastFg = fg; }
+                    await Task.Delay(250, ct);
+                }
+            }
+            catch (OperationCanceledException) { break; }
+            catch (Exception e)
+            {
+                Log($"Foreground: {e.Message}");
+                try { await Task.Delay(1000, ct); } catch (OperationCanceledException) { break; }
+            }
         }
     }
 
@@ -369,6 +407,51 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
         try { await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None); } catch { }
     }
 
+    // ---------- A held button ----------
+
+    // A key or button left down would make the PC unusable. So the tablet speaks up twice a second while it holds one, and
+    // silence, a lost connection or another window in front lets go.
+    internal TimeSpan HoldTimeout { get; set; } = TimeSpan.FromSeconds(2);
+    private readonly Lock _holdLock = new();
+    private bool _holding;
+    private object? _holder;
+    private IReadOnlyList<string>? _holdApps;
+    private Timer? _holdTimer;
+
+    private void Hold(object? client, IReadOnlyList<string> apps, Action hold)
+    {
+        lock (_holdLock)
+        {
+            if (_holding) os.Release();
+            (_holding, _holder, _holdApps) = (true, client, apps);
+            _holdTimer ??= new Timer(_ => LetGo(null, anyone: true));
+            _holdTimer.Change(HoldTimeout, Timeout.InfiniteTimeSpan);
+            hold();
+        }
+    }
+
+    private void Drag(object? client, Action? move)
+    {
+        lock (_holdLock)
+        {
+            if (!_holding || _holder != client) return;
+            if (WrongApp(_holdApps) != null) { LetGo(client); return; }
+            _holdTimer?.Change(HoldTimeout, Timeout.InfiniteTimeSpan);
+            move?.Invoke();
+        }
+    }
+
+    private void LetGo(object? client, bool anyone = false)
+    {
+        lock (_holdLock)
+        {
+            if (!_holding || (!anyone && _holder != client)) return;
+            (_holding, _holder, _holdApps) = (false, null, null);
+            _holdTimer?.Change(Timeout.Infinite, Timeout.Infinite);
+            os.Release();
+        }
+    }
+
     internal void Handle(object? client, string json)
     {
         try
@@ -376,6 +459,7 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
             using var doc = JsonDocument.Parse(json);
             var o = doc.RootElement;
             float F(string n) => o.TryGetProperty(n, out var v) && v.TryGetSingle(out var f) ? f : 0f;
+            SpotDto? Spot() => o.TryGetProperty("x", out _) && o.TryGetProperty("y", out _) ? new(Math.Clamp(F("x"), 0, 1), Math.Clamp(F("y"), 0, 1)) : null;
             switch (o.GetProperty("t").GetString())
             {
                 case "mouse" when settings.AllowInput: os.MouseMove(Math.Clamp(F("dx"), -500, 500), Math.Clamp(F("dy"), -500, 500)); break;
@@ -384,6 +468,24 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
                     os.Click(b is "left" or "right" or "middle" ? b : "left", o.TryGetProperty("double", out var d) && d.ValueKind == JsonValueKind.True);
                     break;
                 case "scroll" when settings.AllowInput: os.Scroll(Math.Clamp(F("dy"), -50, 50)); break;
+                // From a knob: many a second, so nothing is answered.
+                case "keys" when settings.AllowInput:
+                    var apps = o.TryGetProperty("apps", out var av) && av.ValueKind == JsonValueKind.Array ? av.EnumerateArray().Select(a => a.GetString() ?? "").ToList() : null;
+                    if (WrongApp(apps) == null) os.SendKeys(o.GetProperty("combo").GetString() ?? "", (int)Math.Clamp(F("times"), 1, MaxTimes), Spot());
+                    break;
+                case "hold" when settings.AllowInput && Spot() is { } spot:
+                    var only = o.TryGetProperty("apps", out var hv) && hv.ValueKind == JsonValueKind.Array ? hv.EnumerateArray().Select(a => a.GetString() ?? "").ToList() : null;
+                    if (only is not { Count: > 0 } || WrongApp(only) != null) break;
+                    var held = o.TryGetProperty("keys", out var kv) ? kv.GetString() : null;
+                    if (held != null && KeyCombo.Parse(held) is not [{ Wheel: null }]) break;
+                    var with = o.TryGetProperty("button", out var hb) ? hb.GetString() : null;
+                    Hold(client, only, () => os.Hold(spot, held, with is "right" or "middle" ? with : "left", o.TryGetProperty("regrip", out var rg) && rg.ValueKind == JsonValueKind.True));
+                    break;
+                case "drag" when settings.AllowInput:
+                    if (Spot() is { } to) Drag(client, () => os.DragTo(to));
+                    else Drag(client, F("dx") == 0 && F("dy") == 0 ? null : () => os.DragBy(Math.Clamp(F("dx"), -500, 500), Math.Clamp(F("dy"), -500, 500)));
+                    break;
+                case "release": LetGo(client); break;
                 case "screen":
                     if (client is Client c)
                         c.ScreenFps = o.TryGetProperty("on", out var on) && on.ValueKind == JsonValueKind.True ? (int)Math.Clamp(F("fps"), 1, 2) : 0;
@@ -396,6 +498,8 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
     public async ValueTask DisposeAsync()
     {
         Timer.Dispose();
+        LetGo(null, anyone: true);
+        _holdTimer?.Dispose();
         pairing.Changed -= DropRemoved;
         if (_app != null) { await _app.StopAsync(); await _app.DisposeAsync(); }
     }

@@ -9,7 +9,9 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
 import android.app.Application
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
@@ -20,6 +22,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -104,7 +107,7 @@ class ScreensTest {
     @Test fun homeMore() = page("home_2", Section.HOME, 1)
     @Test fun pc() = page("pc_1", Section.PC)
     @Test fun pcRemote() = page("pc_2", Section.PC, 1)
-    @Test fun pcLauncher() = page("pc_3", Section.PC, 2)
+    @Test fun pcLauncher() = page("pc_4", Section.PC, 3)
     @Test fun rooms() = page("rooms_1", Section.ROOMS)
     @Test fun rooms2() = page("rooms_2", Section.ROOMS, 1)
     @Test fun rooms3() = page("rooms_3", Section.ROOMS, 2)
@@ -225,7 +228,7 @@ class ScreensTest {
     @Test fun emptyRooms() = shot("empty_rooms", graph = empty) { open(Section.ROOMS, 0) }
     @Test fun emptyScenes() = shot("empty_scenes", graph = empty) { open(Section.SCENES, 0) }
     @Test fun emptyActions() = shot("empty_actions", graph = empty) { open(Section.ACTIONS, 0) }
-    @Test fun emptyLauncher() = shot("empty_launcher", graph = empty) { open(Section.PC, 2) }
+    @Test fun emptyLauncher() = shot("empty_launcher", graph = empty) { open(Section.PC, 3) }
 
     private val live = ShellState()
     private fun liveHome(): AppGraph {
@@ -292,6 +295,104 @@ class ScreensTest {
         picture("pc_audio_named")
         press("Tai nghe Sony")
         until("switched") { g.pc.state.value.audio.deviceId == "hp" }
+    }
+
+    private fun AppGraph.front(name: String) { runBlocking { pc.openApp("x", name) } }
+    @Test fun shortcutsGeneral() = page("pc_3", Section.PC, 2)
+    @Test fun shortcutsPremiere() = shot("pc_keys_premiere", graph = { it.front("Premiere Pro") }) { open(Section.PC, 2) }
+    @Test fun shortcutsExcel() = shot("pc_keys_excel", graph = { it.front("Excel") }) { open(Section.PC, 2) }
+    @Test fun shortcutsLargeText() = shot("pc_keys_large_text", fontScale = 1.3f, graph = { it.front("Photoshop") }) { open(Section.PC, 2) }
+    @Test fun shortcutsAfterEffects() = shot("pc_keys_aftereffects", graph = { it.front("AfterFX") }) { open(Section.PC, 2) }
+    @Test fun shortcutsIllustrator() = shot("pc_keys_illustrator", graph = { it.front("Illustrator") }) { open(Section.PC, 2) }
+    @Test fun logosAreFoundByName() {
+        fun logo(name: String) = dev.hearth.ui.icons.Logos.or(name, "none").removePrefix("logo:")
+        listOf("Adobe Photoshop 2027" to "photoshop", "Excel" to "excel", "Word" to "word", "Riot Client" to "riot", "Epic Games" to "epic games", "Epic Games Launcher" to "epic games",
+            "YouTube Music" to "youtube music", "Google Chrome" to "google chrome", "AdGuard Home" to "adguard", "Home Assistant" to "home assistant", "OBS Studio (64bit)" to "obs", "Blynk" to "blynk",
+            "Word list" to "none", "Steamed" to "none", "Lo-fi" to "none", "" to "none").forEach { (n, l) -> assertEquals(n, l, logo(n)) }
+    }
+
+    @Test fun padsDragPinchAndPullThePlayhead() {
+        val g = liveHome()
+        val pc = g.pc as dev.hearth.domain.fake.FakePcRepository
+        live.open(Section.PC, 2)
+        g.front("Photoshop")
+        fun on(what: String) = compose.onNode(androidx.compose.ui.test.hasContentDescription(what))
+        until("the canvas") { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Canvas")).fetchSemanticsNodes().isNotEmpty() }
+        compose.mainClock.advanceTimeBy(600)
+        pc.keys.clear()
+        // A tap must not take the PC's mouse.
+        on("Canvas").performTouchInput { click() }
+        assertEquals(emptyList<String>(), pc.keys)
+        on("Canvas").performTouchInput { down(center); repeat(8) { moveBy(androidx.compose.ui.geometry.Offset(30f, 12f)) }; up() }
+        assertEquals("hold Space+left", pc.keys.first())
+        assertEquals("release", pc.keys.last())
+        assertTrue(pc.keys.count { it == "drag" } >= 5)
+        pc.keys.clear()
+        on("Canvas").performTouchInput { pinch(center - androidx.compose.ui.geometry.Offset(40f, 0f), center - androidx.compose.ui.geometry.Offset(200f, 0f), center + androidx.compose.ui.geometry.Offset(40f, 0f), center + androidx.compose.ui.geometry.Offset(200f, 0f)) }
+        assertTrue(pc.keys.toString(), pc.keys.isNotEmpty() && pc.keys.none { it == "hold Space+left" && pc.keys.last() != "release" } && pc.keys.any { it.startsWith("Alt+WheelUp") })
+        assertEquals("still on the page", 2, live.pages[Section.PC])
+
+        g.front("Premiere Pro")
+        until("the ruler to pin") { sees("Ghim thước timeline") }
+        compose.mainClock.advanceTimeBy(600)
+        pc.keys.clear()
+        on("Timeline").performTouchInput { down(center); repeat(6) { moveBy(androidx.compose.ui.geometry.Offset(-40f, 0f), 60) }; up() }
+        assertTrue(pc.keys.toString(), pc.keys.isNotEmpty() && pc.keys.all { it.startsWith("Left") || it.startsWith("Shift+Left") })
+        press("Ghim thước timeline")
+        until("step 1") { compose.onAllNodes(hasText("Bước 1/2", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        picture("pc_keys_pin")
+        pc.mouseAt = dev.hearth.model.PadSpot(0.2f, 0.7f)
+        press("Ghim")
+        until("step 2") { compose.onAllNodes(hasText("Bước 2/2", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        press("Ghim")
+        until("the same place twice is refused") { compose.onAllNodes(hasText("Hai đầu quá gần", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        pc.mouseAt = dev.hearth.model.PadSpot(0.8f, 0.7f)
+        press("Ghim")
+        until("pinned") { g.config.config.value.pc.padSpots.size == 2 && sees("Ghim lại") }
+        compose.mainClock.advanceTimeBy(1_500)
+        pc.keys.clear()
+        on("Kéo playhead").performTouchInput { down(centerLeft + androidx.compose.ui.geometry.Offset(width * 0.25f, 0f)); moveTo(center); moveTo(centerRight - androidx.compose.ui.geometry.Offset(1f, 0f)); up() }
+        assertEquals(listOf("hold +left", "to 0.50", "to 0.80", "release"), pc.keys.toList())
+        picture("pc_keys_ruler")
+    }
+
+    @Test fun everyShortcutIconIsThere() = dev.hearth.model.KeyDecks.builtIn.forEach { d ->
+        (listOf(d.icon) + d.pads.map { it.icon } + d.knobs.map { it.icon } + d.groups.flatMap { g -> g.keys.map { it.icon } }).filter { it.isNotEmpty() }
+            .forEach { assertTrue("${d.id}: $it", it in dev.hearth.ui.icons.LucidePaths.all) }
+    }
+
+    @Test fun shortcutsFollowTheAppInFrontAndCanBeChanged() {
+        val g = liveHome()
+        val pc = g.pc as dev.hearth.domain.fake.FakePcRepository
+        live.open(Section.PC, 2)
+        until("the general set") { sees("Hiện desktop") && sees("Tạo bộ riêng") }
+        g.front("Photoshop")
+        until("Photoshop's set") { sees("Mặt nạ cắt") && !sees("Tạo bộ riêng") }
+        press("Mặt nạ cắt")
+        until("pressed") { pc.keys.lastOrNull() == "Ctrl+Alt+G" }
+        val strip = compose.onNode(androidx.compose.ui.test.hasContentDescription("Cỡ cọ +"))
+        strip.performClick()
+        until("one notch") { pc.keys.lastOrNull() == "] x1" }
+        // A set picked by hand, for an app that isn't in front, sends nothing.
+        // Out of view in its row. Scrolling to it would wait for a clock that the test holds still.
+        compose.onNode(hasText("Excel") and hasClickAction()).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.mainClock.advanceTimeBy(600)
+        until("Excel's set") { sees("AutoSum") }
+        val before = pc.keys.size
+        press("AutoSum")
+        compose.mainClock.advanceTimeBy(600)
+        assertEquals(before, pc.keys.size)
+        press("Theo PC")
+        until("back") { sees("Mặt nạ cắt") }
+        press("Sửa")
+        press("Mặt nạ cắt")
+        until("the form") { sees("Sửa phím tắt") }
+        picture("pc_keys_edit")
+        press("Xóa")
+        until("gone") { g.config.config.value.pc.keyDecks.singleOrNull()?.groups?.first()?.keys?.none { it.combo == "Ctrl+Alt+G" } == true }
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Sửa Cỡ cọ")).performClick()
+        compose.mainClock.advanceTimeBy(900)
+        picture("pc_keys_edit_strip")
     }
 
     /** When on the first page, then its own steps with an "if" on the second. */

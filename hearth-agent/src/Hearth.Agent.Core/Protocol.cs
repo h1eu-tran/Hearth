@@ -35,7 +35,14 @@ public sealed record RunningAppsDto(IReadOnlyList<AppRefDto> Running);
 public sealed record CloseResultDto(int Asked, int StillOpen);
 public sealed record LinkDto(string? Url);
 public sealed record TextDto(string Text);
-public sealed record KeysDto(string Combo);
+/** With [Apps], program names such as "Photoshop.exe", the keys are only sent while one of them is in front. */
+public sealed record KeysDto(string Combo, IReadOnlyList<string>? Apps = null, int Times = 1);
+/** A place in the window in front, from 0,0 at its top left to 1,1. It stays right when the window moves. */
+public sealed record SpotDto(float X, float Y);
+/** Where the mouse is now, and in which program's window. */
+public sealed record PointerDto(string Process, float X, float Y);
+/** [Process] is the file name of the program. [Locked] when it has more rights than the agent, so no key gets through. */
+public sealed record ForegroundDto(string App, string Process, bool Locked = false);
 public sealed record PeerDto(string Name, string Ip, string? Os, bool Online, bool Self = false, string? LastSeen = null);
 public sealed record TailscaleDto(bool Running, IReadOnlyList<PeerDto> Peers);
 public sealed record ErrorDto(ErrorBody Error);

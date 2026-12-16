@@ -210,6 +210,61 @@ public sealed class AgentServerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Keys_for_an_app_are_only_sent_while_it_is_in_front()
+    {
+        _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await PairAsync());
+        async Task<HttpStatusCode> Press(string combo, int times = 1) => (await _http.PostAsJsonAsync("/v1/input/keys", new { combo, times, apps = new[] { "Adobe Premiere Pro.exe" } })).StatusCode;
+        _os.Front = new("Windows Explorer", "explorer.exe");
+        Assert.Equal(HttpStatusCode.Conflict, await Press("Shift+Delete"));
+        _os.Front = null;
+        Assert.Equal(HttpStatusCode.Conflict, await Press("Shift+Delete"));
+        _os.Front = new("Adobe Premiere Pro", "adobe premiere pro.exe", Locked: true);
+        Assert.Equal(HttpStatusCode.Forbidden, await Press("Shift+Delete"));
+        Assert.DoesNotContain(_os.Calls, c => c.StartsWith("keys"));
+        _os.Front = new("Adobe Premiere Pro", "adobe premiere pro.exe");
+        Assert.Equal(HttpStatusCode.NoContent, await Press("Shift+Delete"));
+        Assert.Equal(HttpStatusCode.NoContent, await Press("Right", 500));
+        Assert.Equal(HttpStatusCode.BadRequest, await Press("Ctrl+Nope"));
+        Assert.Equal(["keys Shift+Delete", "keys Right x20"], _os.Calls.Where(c => c.StartsWith("keys")));
+        Assert.Equal(HttpStatusCode.OK, (await _http.GetAsync("/v1/foreground/icon?process=adobe%20premiere%20pro.exe")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync("/v1/foreground/icon?process=other.exe")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_held_button_is_always_let_go()
+    {
+        _os.Front = new("Photoshop", "Photoshop.exe");
+        object tablet = new(), other = new();
+        const string hold = """{"t":"hold","x":0.5,"y":0.5,"keys":"Space","button":"left","regrip":true,"apps":["Photoshop.exe"]}""";
+        List<string> Calls() { var all = _os.Calls.ToList(); return all; }
+
+        _server.Handle(tablet, hold);
+        _server.Handle(other, """{"t":"drag","dx":5,"dy":0}""");
+        _server.Handle(other, """{"t":"release"}""");
+        _server.Handle(tablet, """{"t":"drag","dx":3,"dy":4}""");
+        _server.Handle(tablet, """{"t":"release"}""");
+        _server.Handle(tablet, """{"t":"release"}""");
+        Assert.Equal(["hold Space+left at 0.5,0.5", "drag 3,4", "release"], Calls());
+
+        // Another window came in front.
+        _server.Handle(tablet, hold);
+        _os.Front = new("Windows Explorer", "explorer.exe");
+        _server.Handle(tablet, """{"t":"drag","dx":3,"dy":4}""");
+        Assert.Equal("release", Calls()[^1]);
+        var n = Calls().Count;
+        _server.Handle(tablet, hold);
+        _server.Handle(tablet, """{"t":"hold","x":0.5,"y":0.5,"button":"left"}""");
+        Assert.Equal(n, Calls().Count);
+
+        // The tablet went quiet.
+        _os.Front = new("Photoshop", "Photoshop.exe");
+        _server.HoldTimeout = TimeSpan.FromMilliseconds(80);
+        _server.Handle(tablet, hold);
+        for (var i = 0; i < 100 && Calls()[^1] != "release"; i++) await Task.Delay(20);
+        Assert.Equal("release", Calls()[^1]);
+    }
+
+    [Fact]
     public async Task Links_open_only_when_they_are_web_addresses()
     {
         async Task<HttpStatusCode> Open(string? url) => (await _http.PostAsJsonAsync("/v1/open", new { url })).StatusCode;

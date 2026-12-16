@@ -495,9 +495,18 @@ data class PcConfig(
     val blynkPollSec: Int = 120,
     /** Names and hiding chosen here for the PC's sound devices. Only those that were changed. */
     val audioDevices: List<AudioDevicePref> = emptyList(),
+    /** Shortcut sets changed or made here. The ones that come with the app are in [KeyDecks]. */
+    val keyDecks: List<KeyDeck> = emptyList(),
+    /** Places pinned in the PC's windows for the pads. The key has the window's size in it, see [spotKey]. */
+    val padSpots: Map<String, PadSpot> = emptyMap(),
 ) {
     fun audioPref(id: String?) = audioDevices.firstOrNull { it.id == id }
     fun audioName(id: String?, windowsName: String) = audioPref(id)?.label?.ifBlank { null } ?: windowsName
+
+    /** After the window gets another size the same place holds something else, so it has to be pinned for that size too. */
+    fun spotKey(deckId: String, what: String, size: String?) = "$deckId/$what@$size"
+    fun withDeck(deck: KeyDeck) = copy(keyDecks = if (keyDecks.any { it.id == deck.id }) keyDecks.map { if (it.id == deck.id) deck else it } else keyDecks + deck)
+    fun withoutDeck(id: String) = copy(keyDecks = keyDecks.filter { it.id != id })
 
     fun withAudio(pref: AudioDevicePref): PcConfig {
         val rest = audioDevices.filter { it.id != pref.id }

@@ -55,7 +55,8 @@ import kotlinx.serialization.json.jsonPrimitive
 @Serializable data class AgentClosed(val asked: Int = 0, val stillOpen: Int = 0)
 @Serializable data class AgentLink(val url: String)
 @Serializable data class AgentText(val text: String)
-@Serializable data class AgentKeys(val combo: String)
+@Serializable data class AgentPointer(val process: String, val x: Float, val y: Float)
+@Serializable data class AgentKeys(val combo: String, val apps: List<String> = emptyList())
 @Serializable data class AgentPeer(val name: String, val ip: String, val os: String? = null, val online: Boolean, val self: Boolean = false, val lastSeen: String? = null)
 @Serializable data class AgentTailscale(val running: Boolean, val peers: List<AgentPeer> = emptyList())
 @Serializable data class AgentError(val error: ErrorBody) { @Serializable data class ErrorBody(val code: String, val message: String) }
@@ -66,7 +67,7 @@ class AgentException(message: String, val status: Int? = null) : Exception(messa
 sealed interface AgentEvent {
     data class Hello(val hostname: String, val screenPreview: Boolean) : AgentEvent
     data class Stats(val stats: AgentStats) : AgentEvent
-    data class Foreground(val app: String?) : AgentEvent
+    data class Foreground(val app: String?, val process: String? = null, val locked: Boolean = false, val size: String? = null) : AgentEvent
     data class Audio(val audio: AgentAudio) : AgentEvent
     data class Media(val media: AgentMedia?) : AgentEvent
     data class Power(val state: String) : AgentEvent
@@ -113,7 +114,9 @@ class AgentClient(private val http: HttpClient, private val baseUrl: String, pri
     suspend fun closeApp(id: String, name: String): AgentClosed = WireJson.decodeFromString(post("/v1/apps/close", AgentAppRef(id, name)).bodyAsText())
     suspend fun openLink(url: String) = postJson("/v1/open", AgentLink(url))
     suspend fun text(t: String) = postJson("/v1/input/text", AgentText(t))
-    suspend fun keys(combo: String) = postJson("/v1/input/keys", AgentKeys(combo))
+    suspend fun keys(combo: String, apps: List<String>) = postJson("/v1/input/keys", AgentKeys(combo, apps))
+    suspend fun pointer(): AgentPointer = WireJson.decodeFromString(check(http.get(url("/v1/pointer")) { auth() }).bodyAsText())
+    suspend fun foregroundIcon(process: String): ByteArray = check(http.get(url("/v1/foreground/icon")) { auth(); parameter("process", process) }).readRawBytes()
 
     suspend fun tailscale(): AgentTailscale = WireJson.decodeFromString(check(http.get(url("/v1/tailscale")) { auth() }).bodyAsText())
 
@@ -147,7 +150,7 @@ class AgentClient(private val http: HttpClient, private val baseUrl: String, pri
         return when (o["t"]?.jsonPrimitive?.contentOrNull) {
             "hello" -> AgentEvent.Hello(o["hostname"]?.jsonPrimitive?.contentOrNull ?: "PC", o["screenPreview"]?.jsonPrimitive?.contentOrNull == "true")
             "stats" -> AgentEvent.Stats(dec(AgentStats.serializer()))
-            "foreground" -> AgentEvent.Foreground(o["app"]?.jsonPrimitive?.contentOrNull)
+            "foreground" -> AgentEvent.Foreground(o["app"]?.jsonPrimitive?.contentOrNull, o["process"]?.jsonPrimitive?.contentOrNull, o["locked"]?.jsonPrimitive?.contentOrNull == "true", o["size"]?.jsonPrimitive?.contentOrNull)
             "audio" -> AgentEvent.Audio(dec(AgentAudio.serializer()))
             "media" -> AgentEvent.Media(if (o.containsKey("title")) dec(AgentMedia.serializer()) else null)
             "apps" -> AgentEvent.Apps(dec(AgentOpenApps.serializer()).running)

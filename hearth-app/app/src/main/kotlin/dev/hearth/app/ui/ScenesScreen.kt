@@ -65,6 +65,7 @@ import dev.hearth.model.SunEvent
 import dev.hearth.model.Tint
 import dev.hearth.ui.components.*
 import dev.hearth.ui.icons.HIcon
+import dev.hearth.ui.icons.Logos
 import dev.hearth.ui.theme.HearthColors
 import dev.hearth.ui.theme.HearthDims
 import dev.hearth.ui.theme.HearthShapeSmall
@@ -167,15 +168,15 @@ private fun SceneList(selected: String?, m: Modifier) {
 internal fun stepIcon(s: Step, cfg: HearthConfig) = when (s) {
     is Step.PcPower -> when (s.action) { PcPowerAction.SLEEP -> "moon"; PcPowerAction.LOCK -> "lock"; PcPowerAction.SCREEN_OFF -> "monitor-off"; else -> "power" }
     is Step.DeviceSet -> cfg.device(s.deviceId)?.type?.icon() ?: "circle-alert"
-    is Step.OpenOnPc -> cfg.launch.firstOrNull { it.id == s.launchId }?.icon ?: "app-window"
-    is Step.OpenApp -> "app-window"
+    is Step.OpenOnPc -> cfg.launch.firstOrNull { it.id == s.launchId }?.let { Logos.or(it.name, it.icon) } ?: "app-window"
+    is Step.OpenApp -> Logos.or(s.name, "app-window")
     is Step.CloseApp -> "x"
     is Step.OpenLink -> "link"
     is Step.PcKeys, is Step.PcText -> "keyboard"
     is Step.PcMedia -> "music"
     is Step.HaRun -> thingIcon(s.entityId)
     is Step.Notice -> "bell-ring"
-    is Step.RunAction -> cfg.action(s.actionId)?.icon ?: "zap"
+    is Step.RunAction -> cfg.action(s.actionId)?.let { Logos.or(it.name, it.icon) } ?: "zap"
     is Step.Delay -> "timer"
     is Step.PcVolume -> "volume-2"
     is Step.TabletBrightness -> "sun-medium"
@@ -462,7 +463,7 @@ internal fun ColumnScope.StepEditor(
             StepKind.OPEN -> {
                 if (cfg.launch.isNotEmpty()) {
                     Text(tr("Trong Mở nhanh", "Quick launch"), style = HearthType.Small); Spacer(Modifier.height(8.dp))
-                    ChipFlow { cfg.launch.forEach { l -> Chip(l.name, (step as? Step.OpenOnPc)?.launchId == l.id, { step = Step.OpenOnPc(l.id) }, icon = l.icon) } }
+                    ChipFlow { cfg.launch.forEach { l -> Chip(l.name, (step as? Step.OpenOnPc)?.launchId == l.id, { step = Step.OpenOnPc(l.id) }, icon = Logos.or(l.name, l.icon)) } }
                     Spacer(Modifier.height(18.dp))
                 }
                 PcAppPicker(tr("Mọi app trên PC", "Every app on the PC"), (step as? Step.OpenApp)?.let { PcApp(it.appId, it.name) }) { step = Step.OpenApp(it.id, it.name) }
@@ -473,7 +474,7 @@ internal fun ColumnScope.StepEditor(
                 PcAppPicker(tr("Tìm app", "Find an app"), (step as? Step.CloseApp)?.let { PcApp(it.appId, it.name) }) { step = Step.CloseApp(it.id, it.name) }
             }
             StepKind.ACTION -> if (cfg.actions.isEmpty()) Text(tr("Chưa có nút nào. Tạo ở mục Nút bấm.", "No buttons yet. Create one in Actions."), style = HearthType.Small)
-                else ChipFlow { cfg.actions.forEach { a -> Chip(a.name, (step as? Step.RunAction)?.actionId == a.id, { step = Step.RunAction(a.id) }, icon = a.icon) } }
+                else ChipFlow { cfg.actions.forEach { a -> Chip(a.name, (step as? Step.RunAction)?.actionId == a.id, { step = Step.RunAction(a.id) }, icon = Logos.or(a.name, a.icon)) } }
             StepKind.DELAY -> Pick(listOf(1, 2, 3, 5, 10, 30, 60, 120), (step as? Step.Delay)?.seconds, { lang.t("$it giây", "$it s") }) { step = Step.Delay(it) }
             StepKind.VOLUME -> Amount((step as? Step.PcVolume)?.level, tr("Âm lượng", "Volume")) { step = Step.PcVolume(it) }
             StepKind.BRIGHTNESS -> Amount((step as? Step.TabletBrightness)?.percent, tr("Độ sáng", "Brightness")) { step = Step.TabletBrightness(it) }
@@ -504,7 +505,7 @@ internal fun ColumnScope.StepEditor(
 
 private enum class CustomKind(val icon: String, val vi: String, val en: String) {
     LINK("link", "Mở link trên PC", "Open a link on the PC"), KEYS("keyboard", "Nhấn phím trên PC", "Press keys on the PC"), TEXT("file-text", "Gõ chữ trên PC", "Type on the PC"),
-    MEDIA("music", "Điều khiển nhạc", "Control music"), HA("house", "Home Assistant", "Home Assistant"), NOTICE("bell-ring", "Báo trên tablet", "Notify on the tablet"),
+    MEDIA("music", "Điều khiển nhạc", "Control music"), HA("logo:home assistant", "Home Assistant", "Home Assistant"), NOTICE("bell-ring", "Báo trên tablet", "Notify on the tablet"),
 }
 
 private fun customOf(s: Step?) = when (s) {
@@ -641,13 +642,13 @@ internal fun PcAppPicker(label: String, selected: PcApp?, onPick: (PcApp) -> Uni
     fun same(a: PcApp) = selected != null && (a.id == selected.id || (!known && a.name.equals(selected.name, ignoreCase = true)))
     if (list == null) {
         // The app picked before still shows while the PC is off.
-        if (selected != null) { ChipFlow { Chip(selected.name, true, {}, icon = "app-window") }; Spacer(Modifier.height(10.dp)) }
+        if (selected != null) { ChipFlow { Chip(selected.name, true, {}, icon = Logos.or(selected.name, "app-window")) }; Spacer(Modifier.height(10.dp)) }
         Text(blocked?.let { tr("$it. Danh sách app hiện ra khi PC đã nối.", "$it. The apps show once it is connected.") } ?: problem ?: tr("Đang đọc app trên PC…", "Reading the PC's apps…"), style = HearthType.Small)
         return
     }
     SearchChips(
         label, tr("Gõ vài chữ, ví dụ: chrome", "Type a few letters, such as: chrome"), list.sortedByDescending { if (same(it)) 2 else if (it.running) 1 else 0 },
-        { if (it.web) "${it.name} (web)" else it.name }, ::same, { if (it.running) "circle-dot" else null }, tr("Dấu tròn: đang mở. (web): app cài từ trình duyệt.", "A dot means open. (web) means installed from a browser."), onPick,
+        { (if (it.web) "${it.name} (web)" else it.name) + if (it.running) " •" else "" }, ::same, { Logos.or(it.name, "").ifEmpty { null } }, tr("Dấu •: đang mở. (web): app cài từ trình duyệt.", "A dot means open. (web) means installed from a browser."), onPick,
     )
 }
 

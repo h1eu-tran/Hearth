@@ -15,7 +15,10 @@ public interface IOsBridge
     bool UseAudioDevice(string id);
     MediaDto? ReadMedia();
     Task MediaAsync(string cmd);
-    string? ForegroundApp();
+    /** The program whose window is in front. Null when there is none, or Windows hides it. */
+    ForegroundDto? Foreground();
+    /** Its icon as a PNG, but only while [process] is still in front. */
+    byte[]? ForegroundIcon(string process);
 
     /** Runs a power action. [delaySec] gives the user time to cancel on the PC. */
     void Power(string action, int delaySec);
@@ -39,7 +42,20 @@ public interface IOsBridge
     void OpenLink(Uri link);
 
     void TypeText(string text);
-    void SendKeys(string combo);
+    /** See [KeyCombo] for what can be sent. */
+    void SendKeys(string combo, int times = 1, SpotDto? at = null);
+    /** Such as "1920x1080". Places the tablet knows in a window are only right for the size they were set at. */
+    string? FrontSize();
+    /** Where the mouse is in the window in front. Null when it is outside it. */
+    PointerDto? Pointer();
+    /**
+     * Puts the mouse at a spot and holds [button] down there, with [keys] held too, until [Release]. The mouse then goes back
+     * to where it was. With [regrip], a drag that gets near the window's edge lets go and takes hold at the spot again.
+     */
+    void Hold(SpotDto spot, string? keys, string button, bool regrip);
+    void DragBy(float dx, float dy);
+    void DragTo(SpotDto spot);
+    void Release();
     void MouseMove(float dx, float dy);
     void Click(string button, bool doubleClick);
     void Scroll(float dy);

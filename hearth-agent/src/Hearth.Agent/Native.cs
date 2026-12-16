@@ -23,13 +23,22 @@ internal static partial class Native
     public const uint INPUT_MOUSE = 0, INPUT_KEYBOARD = 1;
     public const uint MOUSEEVENTF_MOVE = 0x0001, MOUSEEVENTF_LEFTDOWN = 0x0002, MOUSEEVENTF_LEFTUP = 0x0004,
         MOUSEEVENTF_RIGHTDOWN = 0x0008, MOUSEEVENTF_RIGHTUP = 0x0010, MOUSEEVENTF_MIDDLEDOWN = 0x0020, MOUSEEVENTF_MIDDLEUP = 0x0040,
-        MOUSEEVENTF_WHEEL = 0x0800;
+        MOUSEEVENTF_WHEEL = 0x0800, MOUSEEVENTF_HWHEEL = 0x1000;
     public const uint KEYEVENTF_KEYUP = 0x0002, KEYEVENTF_UNICODE = 0x0004, KEYEVENTF_EXTENDEDKEY = 0x0001;
 
     [DllImport("user32.dll", SetLastError = true)]
     public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
 
+    /** Some programs read the place of a key on the keyboard and not its code. */
+    [DllImport("user32.dll", EntryPoint = "MapVirtualKeyW")] public static extern uint MapVirtualKey(uint code, uint mapType);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+    [DllImport("user32.dll")] public static extern nint GetAncestor(nint hWnd, uint flags);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(nint hWnd, out RECT rect);
+    [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT at);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
     [DllImport("user32.dll")] public static extern bool LockWorkStation();
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
@@ -69,11 +78,50 @@ internal static partial class Native
 
     public static void Send(params INPUT[] inputs) => SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
 
+    private delegate nint HookProc(int code, nint wParam, nint lParam);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KBDLLHOOKSTRUCT { public uint vkCode; public uint scanCode; public uint flags; public uint time; public nint dwExtraInfo; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MSG { public nint hwnd; public uint message; public nint wParam; public nint lParam; public uint time; public int x; public int y; }
+    [DllImport("user32.dll", EntryPoint = "SetWindowsHookExW", SetLastError = true)] private static extern nint SetWindowsHookEx(int id, HookProc proc, nint module, uint thread);
+    [DllImport("user32.dll")] private static extern bool UnhookWindowsHookEx(nint hook);
+    [DllImport("user32.dll")] private static extern nint CallNextHookEx(nint hook, int code, nint wParam, nint lParam);
+    [DllImport("user32.dll", EntryPoint = "PeekMessageW")] private static extern bool PeekMessage(out MSG msg, nint hwnd, uint min, uint max, uint remove);
+    [DllImport("kernel32.dll", EntryPoint = "GetModuleHandleW", CharSet = CharSet.Unicode)] private static extern nint GetModuleHandle(string? name);
+
+    /** Set on the keys that [SendPastTyping] keeps from the programs that change what is typed. */
+    public const nint PastTyping = 0x48415254;
+    private static readonly Lock HookLock = new();
+    private static readonly HookProc Hook = (code, wParam, lParam) =>
+        code >= 0 && Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam).dwExtraInfo == PastTyping ? 0 : CallNextHookEx(0, code, wParam, lParam);
+
+    /**
+     * Sends keys so that a Vietnamese typing program such as UniKey leaves the marked ones alone. It would turn "]" into "ư"
+     * and "w" into "ư", and Photoshop would never see the shortcut. Windows asks the newest hook first, and when that one
+     * doesn't ask further, the older ones never hear of the key.
+     */
+    public static void SendPastTyping(params INPUT[] inputs)
+    {
+        lock (HookLock)
+        {
+            var hook = SetWindowsHookEx(13 /* WH_KEYBOARD_LL */, Hook, GetModuleHandle(null), 0);
+            try { Send(inputs); PeekMessage(out _, 0, 0, 0, 0 /* only looks, which lets waiting hook calls through */); }
+            finally { if (hook != 0) UnhookWindowsHookEx(hook); }
+        }
+    }
+
+    /** Moves to this pixel, where a relative move would be changed by the mouse's speed setting. */
+    public static INPUT MouseTo(int x, int y)
+    {
+        int left = GetSystemMetrics(76), top = GetSystemMetrics(77), w = Math.Max(2, GetSystemMetrics(78)), h = Math.Max(2, GetSystemMetrics(79));
+        return Mouse(MOUSEEVENTF_MOVE | 0x8000 /* absolute */ | 0x4000 /* over all screens */, (int)(((x - left) * 65536L + 32768) / w), (int)(((y - top) * 65536L + 32768) / h));
+    }
+
     public static INPUT Mouse(uint flags, int dx = 0, int dy = 0, int data = 0) =>
         new() { type = INPUT_MOUSE, u = new InputUnion { mi = new MOUSEINPUT { dx = dx, dy = dy, mouseData = data, dwFlags = flags } } };
 
-    public static INPUT Key(ushort vk, bool up, bool extended = false) =>
-        new() { type = INPUT_KEYBOARD, u = new InputUnion { ki = new KEYBDINPUT { wVk = vk, dwFlags = (up ? KEYEVENTF_KEYUP : 0) | (extended ? KEYEVENTF_EXTENDEDKEY : 0) } } };
+    public static INPUT Key(ushort vk, bool up, bool extended = false, nint info = 0) =>
+        new() { type = INPUT_KEYBOARD, u = new InputUnion { ki = new KEYBDINPUT { wVk = vk, wScan = (ushort)MapVirtualKey(vk, 0), dwFlags = (up ? KEYEVENTF_KEYUP : 0) | (extended ? KEYEVENTF_EXTENDEDKEY : 0), dwExtraInfo = info } } };
 
     public static INPUT Unicode(char c, bool up) =>
         new() { type = INPUT_KEYBOARD, u = new InputUnion { ki = new KEYBDINPUT { wScan = c, dwFlags = KEYEVENTF_UNICODE | (up ? KEYEVENTF_KEYUP : 0) } } };

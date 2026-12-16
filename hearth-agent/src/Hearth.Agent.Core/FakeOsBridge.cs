@@ -31,7 +31,9 @@ public sealed class FakeOsBridge : IOsBridge
     }
     public MediaDto? ReadMedia() => new("Lo-fi beats", "Hearth", "Spotify", _playing, 30, 180);
     public Task MediaAsync(string cmd) { if (cmd == "play_pause") _playing = !_playing; Calls.Add($"media {cmd}"); return Task.CompletedTask; }
-    public string? ForegroundApp() => "Visual Studio Code";
+    public ForegroundDto? Front { get; set; } = new("Visual Studio Code", "Code.exe");
+    public ForegroundDto? Foreground() => Front;
+    public byte[]? ForegroundIcon(string process) => string.Equals(Front?.Process, process, StringComparison.OrdinalIgnoreCase) ? [0x89, 0x50, 0x4E, 0x47] : null;
     public void Power(string action, int delaySec) => Calls.Add($"power {action} {delaySec}");
     public void CancelShutdown() => Calls.Add("cancel shutdown");
     public void OpenLink(Uri link) => Calls.Add($"link {link.AbsoluteUri}");
@@ -55,7 +57,13 @@ public sealed class FakeOsBridge : IOsBridge
         }
     }
     public void TypeText(string text) => Calls.Add($"text {text}");
-    public void SendKeys(string combo) => Calls.Add($"keys {combo}");
+    public void SendKeys(string combo, int times = 1, SpotDto? at = null) { KeyCombo.Parse(combo); Calls.Add($"keys {combo}" + (times == 1 ? "" : $" x{times}") + (at == null ? "" : $" at {at.X},{at.Y}")); }
+    public string? FrontSize() => Front == null ? null : "1920x1080";
+    public PointerDto? Pointer() => Front == null ? null : new(Front.Process, 0.25f, 0.75f);
+    public void Hold(SpotDto spot, string? keys, string button, bool regrip) => Calls.Add($"hold {keys}+{button} at {spot.X},{spot.Y}");
+    public void DragBy(float dx, float dy) => Calls.Add($"drag {dx},{dy}");
+    public void DragTo(SpotDto spot) => Calls.Add($"drag to {spot.X},{spot.Y}");
+    public void Release() => Calls.Add("release");
     public void MouseMove(float dx, float dy) => Calls.Add($"mouse {dx} {dy}");
     public void Click(string button, bool doubleClick) => Calls.Add($"click {button} {doubleClick}");
     public void Scroll(float dy) => Calls.Add($"scroll {dy}");

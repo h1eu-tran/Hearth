@@ -45,6 +45,7 @@ import dev.hearth.model.Scene
 import dev.hearth.model.WidgetKind
 import dev.hearth.model.WidgetSlot
 import dev.hearth.ui.components.*
+import dev.hearth.ui.icons.Logos
 import dev.hearth.ui.theme.HearthShapeTile
 import dev.hearth.ui.icons.HIcon
 import dev.hearth.ui.theme.HearthColors
@@ -538,7 +539,7 @@ fun ActionRowTile(a: CustomAction, modifier: Modifier = Modifier) {
     g.pc.state.state().value; g.network.state.state().value
     val blocked = missingRequirement(a, g, lang)
     var busy by remember(a.id) { mutableStateOf(false) }
-    RowTile(if (busy) "loader-circle" else a.icon, a.name, modifier, sub = if (busy) tr("Đang gọi…", "Calling…") else blocked, tint = a.tint.color(), on = busy, dimmed = blocked != null) {
+    RowTile(if (busy) "loader-circle" else Logos.or(a.name, a.icon), a.name, modifier, sub = if (busy) tr("Đang gọi…", "Calling…") else blocked, tint = a.tint.color(), on = busy, dimmed = blocked != null) {
         if (!busy) shell.runAction(ui, g, lang, a) { busy = it }
     }
 }
@@ -611,7 +612,7 @@ fun MediaWidget(m: Modifier, sound: Boolean = false) {
         // The PC page always has the volume; a small card on Home keeps just the mute button.
         val roomy = sound || (maxHeight >= 250.dp && maxWidth >= 230.dp)
         HearthCard(Modifier.fillMaxSize(), padding = small) {
-            CardHeader("music", tr("Đang phát", "Now playing")) {
+            CardHeader(Logos.or(media?.app.orEmpty(), "music"), tr("Đang phát", "Now playing")) {
                 if (pc.isOn && pc.audio.devices.isNotEmpty()) IconButtonH("speaker", { shell.audioDevices() }, size = 40.dp, bare = true, tint = HearthColors.Muted, contentDescription = tr("Chọn thiết bị âm thanh", "Choose the sound device"))
                 if (pc.isOn) IconButtonH(if (pc.audio.muted) "volume-x" else "volume-2", { ui.run { g.pc.setMuted(!pc.audio.muted) } }, size = 40.dp, bare = true, tint = if (pc.audio.muted) HearthColors.Amber else HearthColors.Muted,
                     contentDescription = if (pc.audio.muted) tr("Bật tiếng", "Unmute") else tr("Tắt tiếng", "Mute"))
