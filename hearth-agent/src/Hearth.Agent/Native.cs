@@ -33,6 +33,7 @@ internal static partial class Native
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
     [DllImport("user32.dll")] public static extern bool LockWorkStation();
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")] public static extern nint SendMessageTimeout(nint hWnd, uint msg, nint wParam, nint lParam, uint flags, uint timeoutMs, out nint result);
     public delegate bool WindowVisitor(nint hWnd, nint lParam);
     [DllImport("user32.dll")] public static extern bool EnumWindows(WindowVisitor visit, nint lParam);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(nint hWnd);

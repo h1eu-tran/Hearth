@@ -14,6 +14,7 @@ import dev.hearth.model.BootStep
 import dev.hearth.model.Link
 import dev.hearth.model.MediaState
 import dev.hearth.model.PcApp
+import dev.hearth.model.PcConfig
 import dev.hearth.model.PcPower
 import dev.hearth.model.PcState
 import dev.hearth.model.PcStats
@@ -43,11 +44,11 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * The real PC. Talks to the Hearth agent for everything once Windows is up, and to Blynk
- * (the ESP's V0 switch) and Wake-on-LAN to turn it on.
+ * The real PC. Talks to the Hearth agent for everything once Windows is up. Wake-on-LAN turns it on, sent by
+ * Home Assistant and, at home, by the tablet. Blynk (the ESP's V0 switch) is one more way, for those who set it up.
  *
- * Power state, in order of trust: agent heartbeat, Blynk V0 written back by the ESP,
- * smart-plug watts through Home Assistant, then a LAN reachability check.
+ * Power state, in order: agent heartbeat, smart-plug watts through Home Assistant, a LAN reachability check,
+ * then Blynk V0 written back by the ESP.
  */
 class RealPcRepository(
     private val scope: CoroutineScope,
@@ -58,6 +59,9 @@ class RealPcRepository(
     private val plugWatts: () -> Double?,
     private val backoff: () -> Backoff,
     private val agentBuilder: (baseUrl: String, certSha256: String) -> HttpClient = { _, cert -> Http.pinnedClient(cert) },
+    private val lanWake: suspend (PcConfig, mac: String) -> Unit = { p, mac -> WolSender.send(mac, p.wolBroadcast, p.wolPort) },
+    /** Asks Home Assistant to wake the PC. Tried only once it has a token. */
+    private val haWake: suspend (PcConfig, mac: String) -> Unit,
 ) : PcRepository {
     private val _state = MutableStateFlow(PcState())
     override val state: StateFlow<PcState> = _state.asStateFlow()
@@ -195,44 +199,62 @@ class RealPcRepository(
         }
     }
 
-    private fun steps(labels: List<String>, done: Int, failedAt: Int? = null, detail: String? = null) = labels.mapIndexed { i, l ->
-        BootStep(l, when {
-            failedAt == i -> StepStatus.FAILED
-            i < done -> StepStatus.DONE
-            i == done -> StepStatus.RUNNING
-            else -> StepStatus.PENDING
-        }, if (i == (failedAt ?: (done - 1))) detail else null)
+    private class Wake(val label: String, val sent: String, val send: suspend () -> Unit)
+
+    /** Every way to turn the PC on that is set up, in the order they are tried. */
+    private fun wakes(): List<Wake> {
+        val p = pcCfg
+        val lan = p.wolMac?.let { mac ->
+            listOfNotNull(
+                Wake("Gửi Wake-on-LAN qua Home Assistant", "Home Assistant đã gửi") { haWake(p, mac) }.takeIf { !vault.get(conn.haToken.name).isNullOrBlank() },
+                Wake("Gửi Wake-on-LAN từ tablet", "Đã gửi gói magic") { lanWake(p, mac) }.takeIf { atHome.value },
+            )
+        }.orEmpty()
+        if (!blynk.hasToken()) return lan
+        val pulse = p.blynkMethod == BlynkPowerMethod.RELAY_PULSE
+        val esp = Wake("Gửi lệnh bật qua Blynk ${p.blynkPowerPin}", "ESP đã nhận") {
+            blynk.write(p.blynkPowerPin, "1")
+            if (pulse) { delay(p.pulseMs.toLong()); blynk.write(p.blynkPowerPin, "0") }
+        }
+        // A pulse presses the power button, which would turn off a PC that Wake-on-LAN has just started.
+        return if (pulse) listOf(esp) + lan else lan + esp
     }
 
     override suspend fun powerOn(): Result<Unit> {
         if (_state.value.agent == Link.CONNECTED) return Result.success(Unit)
-        val labels = listOf("Gửi lệnh bật qua Blynk ${pcCfg.blynkPowerPin}", "Gửi Wake-on-LAN từ tablet", "Chờ PC có điện", "Chờ agent Hearth kết nối")
+        val wakes = wakes()
+        if (wakes.isEmpty()) return Result.failure(IllegalStateException(
+            if (pcCfg.wolMac == null) "Chưa có cách bật PC. Nhập MAC của PC ở Thiết lập PC." else "Tablet đang ở ngoài. Cần token Home Assistant để bật PC từ xa."
+        ))
         booting = true
         try {
-            _state.update { it.copy(power = PcPower.BOOTING, bootSteps = steps(labels, 0)) }
+            // One way failing doesn't matter while another gets through, so each keeps its own result.
+            val tried = mutableListOf<BootStep>()
+            fun show(vararg rest: BootStep) = _state.update { it.copy(power = PcPower.BOOTING, bootSteps = tried + rest) }
+            val power = "Chờ PC có điện"
+            val agent = "Chờ agent Hearth kết nối"
             var sent = false
-            if (blynk.hasToken()) {
-                val r = runCatching {
-                    blynk.write(pcCfg.blynkPowerPin, "1")
-                    if (pcCfg.blynkMethod == BlynkPowerMethod.RELAY_PULSE) { delay(pcCfg.pulseMs.toLong()); blynk.write(pcCfg.blynkPowerPin, "0") }
+            wakes.forEachIndexed { i, w ->
+                show(BootStep(w.label, StepStatus.RUNNING), *wakes.drop(i + 1).map { BootStep(it.label, StepStatus.PENDING) }.toTypedArray(), BootStep(power, StepStatus.PENDING), BootStep(agent, StepStatus.PENDING))
+                val why = try {
+                    if (withTimeoutOrNull(WAKE_TIMEOUT_MS) { w.send(); true } == true) null else "Không trả lời"
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    e.message ?: "Không gửi được"
                 }
-                sent = r.isSuccess
-                _state.update { it.copy(bootSteps = steps(labels, 1, detail = if (sent) "ESP đã nhận" else r.exceptionOrNull()?.message)) }
-            } else _state.update { it.copy(bootSteps = steps(labels, 1, detail = "Chưa nhập token Blynk, bỏ qua")) }
-
-            val mac = pcCfg.wolMac
-            if (mac != null && atHome.value) {
-                runCatching { WolSender.send(mac, pcCfg.wolBroadcast, pcCfg.wolPort) }.onSuccess { sent = true }
-                _state.update { it.copy(bootSteps = steps(labels, 2, detail = "Đã gửi gói magic")) }
-            } else _state.update { it.copy(bootSteps = steps(labels, 2, detail = if (mac == null) "Chưa nhập MAC" else "Không ở nhà, bỏ qua")) }
-
-            if (!sent) {
-                _state.update { it.copy(power = PcPower.OFF, bootSteps = steps(labels, 2, failedAt = 1, detail = "Không gửi được lệnh bật nào")) }
-                return Result.failure(IllegalStateException("Không gửi được lệnh bật. Kiểm tra token Blynk hoặc MAC."))
+                if (why == null) sent = true
+                tried += BootStep(w.label, if (why == null) StepStatus.DONE else StepStatus.FAILED, why ?: w.sent)
             }
 
+            if (!sent) {
+                _state.update { it.copy(power = PcPower.OFF, bootSteps = tried.toList()) }
+                return Result.failure(IllegalStateException("Không gửi được lệnh bật. ${tried.first().detail}"))
+            }
+            show(BootStep(power, StepStatus.RUNNING), BootStep(agent, StepStatus.PENDING))
+
             val deadline = now() + pcCfg.bootTimeoutSec * 1000L
-            // Wait for power: agent, Blynk V0 (polled every 10 s while booting) or the LAN.
+            // Wait for power: agent, the LAN, the plug, or Blynk V0 (read every 10 s while booting).
             while (now() < deadline && _state.value.agent != Link.CONNECTED) {
                 val up = (pcCfg.lanIp?.takeIf { atHome.value }?.let { Reach.hostUp(it, timeoutMs = 600) } == true) ||
                     runCatching { blynk.read(pcCfg.blynkPowerPin) == "1" }.getOrDefault(false) ||
@@ -240,14 +262,15 @@ class RealPcRepository(
                 if (up) break
                 delay(10_000)
             }
-            _state.update { it.copy(bootSteps = steps(labels, 3, detail = plugWatts()?.let { w -> "${w.toInt()} W" })) }
+            val powered = BootStep(power, StepStatus.DONE, plugWatts()?.let { w -> "${w.toInt()} W" })
+            show(powered, BootStep(agent, StepStatus.RUNNING))
             val ok = withTimeoutOrNull((deadline - now()).coerceAtLeast(5_000)) { state.first { it.agent == Link.CONNECTED } } != null
             return if (ok) {
-                _state.update { it.copy(power = PcPower.ON, bootSteps = steps(labels, 4)) }
+                _state.update { it.copy(power = PcPower.ON, bootSteps = tried + powered + BootStep(agent, StepStatus.DONE)) }
                 scope.launch { delay(3_000); _state.update { it.copy(bootSteps = emptyList()) } }
                 Result.success(Unit)
             } else {
-                _state.update { it.copy(power = PcPower.UNKNOWN, bootSteps = steps(labels, 3, failedAt = 3, detail = "Agent chưa trả lời sau ${pcCfg.bootTimeoutSec}s")) }
+                _state.update { it.copy(power = PcPower.UNKNOWN, bootSteps = tried + powered + BootStep(agent, StepStatus.FAILED, "Agent chưa trả lời sau ${pcCfg.bootTimeoutSec}s")) }
                 Result.failure(IllegalStateException("PC không phản hồi sau ${pcCfg.bootTimeoutSec} giây"))
             }
         } finally {
@@ -295,10 +318,10 @@ class RealPcRepository(
     override suspend fun launch(id: String) = withAgent { it.launch(id) }
     override suspend fun apps(): Result<List<PcApp>> {
         var list = emptyList<PcApp>()
-        return withAgent { c -> list = c.apps().map { PcApp(it.id, it.name, it.running) } }.map { list }
+        return withAgent { c -> list = c.apps().map { PcApp(it.id, it.name, it.running, it.web) } }.map { list }
     }
     override suspend fun openApp(id: String, name: String) = withAgent { it.openApp(id, name) }
-    override suspend fun closeApp(id: String, name: String) = withAgent { if (it.closeApp(id, name).stillOpen > 0) error("Không tắt được $name trên PC, có thể app đang chạy bằng quyền quản trị") }
+    override suspend fun closeApp(id: String, name: String) = withAgent { if (it.closeApp(id, name).stillOpen > 0) error("Không tắt được $name trên PC, có thể app đang hỏi lại, hoặc chạy bằng quyền quản trị") }
     override suspend fun openLink(url: String) = withAgent { it.openLink(url) }
     override suspend fun sendText(text: String) = withAgent { it.text(text.take(2000)) }
     override suspend fun sendKeys(combo: String) = withAgent { it.keys(combo) }
@@ -349,5 +372,5 @@ class RealPcRepository(
 
     private fun now() = System.currentTimeMillis()
 
-    private companion object { const val OFF_AFTER_MS = 60_000L }
+    private companion object { const val OFF_AFTER_MS = 60_000L; const val WAKE_TIMEOUT_MS = 8_000L }
 }

@@ -47,6 +47,36 @@ import org.junit.Test
 
 /** A four-gang Tuya switch, a Lumias fan with a lamp and a Xiaomi purifier, filed the way Home Assistant really files them. */
 class HaTidyTest {
+    @Test
+    fun home_assistants_own_automations_are_listed_and_switched_there() = runTest {
+        val sent = mutableListOf<String>()
+        val http = HttpClient(MockEngine { r ->
+            if (r.url.encodedPath == "/api/states") respond("""[
+                {"entity_id":"automation.b","state":"off","attributes":{"friendly_name":"Tưới cây","last_triggered":null}},
+                {"entity_id":"automation.a","state":"on","attributes":{"friendly_name":"Đèn hiên","last_triggered":"2026-12-16T11:00:00+00:00"}},
+                {"entity_id":"automation.c","state":"unavailable","attributes":{"friendly_name":"Hỏng"}},
+                {"entity_id":"light.x","state":"on"}
+            ]""") else { sent += r.url.encodedPath + " " + (r.body as? TextContent)?.text; respond("[]") }
+        })
+        val cfg = InMemoryConfigRepository(HearthConfig())
+        val repo = HaHomeRepository(backgroundScope, HaClient(http, { "http://x" }, { "t" }), cfg, InMemorySecretVault(), { Backoff(ReconnectPolicy.GENTLE) })
+        repo.things()
+        val all = repo.automations.value.associateBy { it.id }
+        assertEquals(setOf("automation.a", "automation.b", "automation.c"), all.keys)
+        assertTrue(all.getValue("automation.a").enabled); assertFalse(all.getValue("automation.b").enabled)
+        assertEquals(java.time.Instant.parse("2026-12-16T11:00:00Z").toEpochMilli(), all.getValue("automation.a").lastRunMs)
+        assertNull(all.getValue("automation.b").lastRunMs)
+        assertFalse(all.getValue("automation.c").available)
+        assertTrue("never copied, or it would run twice", cfg.config.value.automations.isEmpty())
+
+        assertTrue(repo.setAutomation("automation.a", false).isSuccess)
+        assertTrue(repo.runThing("automation.a").isSuccess)
+        assertEquals(listOf("/api/services/automation/turn_off {\"entity_id\":\"automation.a\"}", "/api/services/automation/trigger {\"entity_id\":\"automation.a\"}"), sent)
+
+        repo.forget("automation.b")
+        assertFalse(repo.automations.value.any { it.id == "automation.b" })
+    }
+
     private fun st(id: String, name: String, value: String, vararg attrs: Pair<String, List<String>>) = HaState(
         id, value, buildJsonObject { put("friendly_name", JsonPrimitive(name)); attrs.forEach { (k, v) -> put(k, JsonArray(v.map { JsonPrimitive(it) })) } },
     )

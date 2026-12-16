@@ -16,7 +16,7 @@ Làm theo thứ tự. Mỗi phần có dòng **Xong khi** để bạn biết đ�
      ┌─────────────┴──────────────┐
   Tablet (Hearth app)  ── Wi-Fi nhà ──  PC Windows (HearthAgent.exe, cổng 7710)
      │                                      ▲
-     └── Blynk cloud ── ESP8266 ── Wake-on-LAN / tắt máy (UDP 49999)
+     └── Home Assistant ── Wake-on-LAN        (Blynk + ESP8266: không bắt buộc)
 ```
 
 | Phần | Chi phí | Thời gian |
@@ -26,7 +26,7 @@ Làm theo thứ tự. Mỗi phần có dòng **Xong khi** để bạn biết đ�
 | 3. Tailscale | 0 đ (gói Personal) | 15 phút |
 | 4–6. Home Assistant + Tuya + Xiaomi | 0 đ | 45 phút |
 | 7–8. Agent Windows + ghép tablet | 0 đ | 15 phút |
-| 9–11. Cấu hình tablet, phòng, Blynk | 0 đ (Blynk Free) | 20 phút |
+| 9–11. Cấu hình tablet, phòng, Blynk (không bắt buộc) | 0 đ | 20 phút |
 | 12. Khóa tablet vào Hearth (kiosk) | 0 đ | 10 phút |
 
 ---
@@ -259,7 +259,9 @@ Tệp của agent: cài đặt `%APPDATA%\Hearth\agent.json`, log `%LOCALAPPDATA
   - Tab **Advanced**: *Wake on Magic Packet* = Enabled.
   - Tab **Power Management**: tích *Allow this device to wake the computer* và *Only allow a magic packet*.
 - **Control Panel → Power Options → Choose what the power buttons do** → bỏ tích **Turn on fast startup**.
-- Đặt IP tĩnh cho PC (trong router: DHCP reservation) để tablet và ESP luôn tìm thấy.
+- Đặt IP tĩnh cho PC (trong router: DHCP reservation) để tablet luôn tìm thấy.
+- Trong HA: **Settings → Devices & services → Add integration → Wake on LAN**, nhập MAC của PC. HA phải nằm **trong mạng nhà** thì gói Wake-on-LAN mới tới được PC; HA trên VM ở xa không làm được việc này.
+- Trên tablet: màn **PC → biểu tượng bánh răng (Thiết lập PC)**, nhập **MAC** và **IP tĩnh** của PC. Nút **Bật PC** gửi lệnh qua HA, và gửi thêm từ tablet khi tablet ở nhà.
 
 **Xong khi:** mở `https://localhost:7710/v1/health` trên trình duyệt PC (bỏ qua cảnh báo chứng chỉ) thấy `{"ok":true,...}`.
 
@@ -337,7 +339,7 @@ Mẹo: đặt tên thiết bị gọn trong HA (Settings → Devices → chọn 
 
 **Cảnh → Các bước → Thêm bước** có mấy loại cần app Hearth Agent bản mới trên PC:
 
-- **Mở trên PC**, **Đóng trên PC**: chọn app từ danh sách đọc thẳng từ PC. Đóng là tắt hẳn mọi tiến trình của app, như End task trong Task Manager, kể cả phần còn chạy dưới khay hệ thống. Việc chưa lưu trong app sẽ mất.
+- **Mở trên PC**, **Đóng trên PC**: chọn app từ danh sách đọc thẳng từ PC. Đóng là tắt hẳn mọi tiến trình của app, như End task trong Task Manager, kể cả phần còn chạy dưới khay hệ thống. App được báo trước 3 giây để tự thoát, nhưng việc chưa lưu vẫn có thể mất. Web app cài từ Chrome, Edge, Brave… cũng có trong danh sách, kèm chữ *(web)*; đóng web app chỉ đóng cửa sổ của nó, không tắt trình duyệt.
 - **Tùy chỉnh**: mở link web, nhấn phím, gõ chữ, điều khiển nhạc, chạy script/cảnh/nút hoặc gửi thông báo qua Home Assistant, hiện thông báo trên tablet. Nhấn phím và gõ chữ đi vào cửa sổ đang ở trước. Đừng để mật khẩu trong bước gõ chữ, vì nội dung này nằm trong file sao lưu.
 
 - **Nếu**: chọn điều kiện (PC, thiết bị đang bật hay tắt, khung giờ, Internet, tablet ở nhà), rồi thêm bước cho **Thì** và **Không thì**. Phải đúng *tất cả* điều kiện thì mới chạy phần **Thì**. App xét điều kiện đúng lúc đến lượt bước đó, nên thấy được kết quả của các bước trước. Thiết bị mất kết nối thì không tính là đang bật, cũng không tính là đang tắt, nên sẽ chạy **Không thì**. File sao lưu có bước Nếu chỉ mở được bằng app bản này trở lên.
@@ -356,6 +358,8 @@ Vài điều cần biết:
 - Nhập file sao lưu thì các tự động và lịch có bước gõ phím, mở app, mở link trên PC, chạy script hoặc chạy nút sẽ tắt sẵn. Xem lại rồi bật từng cái.
 - Tablet phải bật và app phải đang chạy.
 
+**Tự động của Home Assistant** hiện ở cuối cùng trang đó, dưới mục **Từ Home Assistant**, mỗi ô có nhãn *Home Assistant*. App tự lấy danh sách, không cần nhập tay. Ở đây bạn bật, tắt hoặc bấm **Chạy ngay** được; muốn sửa nội dung thì sửa trong HA. Chúng chạy trong HA nên tablet tắt vẫn chạy. Bật hay tắt ở đây là đổi luôn trong HA, và **Chạy ngay** bỏ qua các điều kiện của tự động đó. Cái nào bị ẩn trong HA thì không hiện.
+
 ### Lịch Google trên tablet
 1. Trong HA: **Settings → Devices & services → Add integration → Google Calendar**, đăng nhập theo hướng dẫn của HA. Mỗi lịch thành một entity `calendar.…`.
 2. Không cần nhập gì thêm trên tablet: app dùng mã truy cập Home Assistant đã có. Mục **Lịch** ở thanh bên trái hiện sự kiện 7 ngày tới, chạm vào để xem mô tả và địa điểm.
@@ -365,13 +369,15 @@ Vài điều cần biết:
 
 ---
 
-## 11. Blynk và ESP8266 (bật/tắt PC)
+## 11. Blynk và ESP8266 (không bắt buộc)
+
+Nếu đã bật được PC qua Home Assistant (phần 7a) thì **bỏ qua phần này được**. Blynk chỉ còn thêm: một đường bật PC dự phòng, cách tắt PC khi agent không chạy, và cách biết PC bật hay tắt khi bạn ở ngoài mà PC không có ổ cắm đo điện. Muốn thôi dùng: **Thiết lập PC → Blynk → Xóa** token.
 
 App dùng đúng sketch ESP hiện tại của bạn, **không cần nạp lại firmware**:
 - Ghi `1` vào **V0** → ESP gửi Wake-on-LAN. Ghi `0` → ESP gửi lệnh tắt máy qua UDP 49999.
 - ESP tự ghi trạng thái thật vào V0, chuỗi trạng thái mạng vào V2.
 
-Vào **Tablet → PC & Blynk**:
+Vào màn **PC → biểu tượng bánh răng (Thiết lập PC)**:
 
 | Ô | Điền gì |
 |---|---|
@@ -380,7 +386,7 @@ Vào **Tablet → PC & Blynk**:
 | Chân bật/tắt | `V0` |
 | Chân trạng thái | `V2` |
 | Đọc Blynk mỗi | 2 phút (mặc định) |
-| Tên PC, IP PC, MAC | IP tĩnh và MAC card mạng của PC (dùng để ping và để tablet tự gửi Wake-on-LAN khi ở nhà) |
+| Tên PC, IP PC, MAC | IP tĩnh và MAC card mạng của PC (dùng để ping và gửi Wake-on-LAN) |
 
 **Về hạn mức Blynk Free (30.000 tin/tháng):** app chỉ hỏi Blynk khi agent trên PC không trả lời (tức PC đang tắt), và hỏi ping trong mạng nhà trước. Đọc mỗi 2 phút tối đa khoảng 22.000 lượt/tháng nếu PC tắt cả tháng. Sketch ESP của bạn cũng gửi tin định kỳ (V0, V2, V3), nên nếu Blynk báo gần hết hạn mức thì tăng lên 5 phút.
 
@@ -443,7 +449,7 @@ Khi nhập file, app liệt kê mọi địa chỉ khác với hiện tại (Hom
 | Xiaomi đăng nhập xong báo lỗi trang | Sửa `homeassistant.local:8123` thành `hearth-ha:8123` trên thanh địa chỉ (phần 6) |
 | Tablet không ghép được với PC | Cửa sổ **Ghép tablet** trên PC còn mở và mã còn hạn? Cùng Wi-Fi? Rule tường lửa phần 7? Mở log agent (khay → Mở file log) |
 | Ghép được nhưng ra ngoài thì mất PC | Tailscale bật trên PC và tablet? Rule tường lửa có `100.64.0.0/10`? |
-| Bật PC không lên | Wake-on-LAN trong BIOS/card mạng, tắt Fast startup, ESP online trong Blynk Console |
+| Bật PC không lên | Các bước hiện khi bấm Bật PC cho biết đường nào lỗi. Kiểm tra MAC, tích hợp Wake on LAN trong HA, Wake-on-LAN trong BIOS/card mạng, và đã tắt Fast startup |
 | Tắt PC không được qua ESP | Có chương trình nào nghe UDP 49999 không (phần 11)? |
 | Đổi máy PC hoặc cài lại Windows | Chứng chỉ đổi, cần ghép lại tablet (phần 8) |
 

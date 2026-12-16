@@ -121,7 +121,11 @@ class AppGraph(private val context: Context, val demo: Boolean) {
             _haSnapshot.value = { id -> ha.snapshot(id) }
             haStates = { ha.entities() }
             val blynk = BlynkClient(http, { config.config.value.connections.blynkServer }, { vault.get(config.config.value.connections.blynkToken.name) })
-            val realPc = RealPcRepository(scope, config, vault, blynk, env.atHome, { plugWatts() }, policy)
+            val realPc = RealPcRepository(scope, config, vault, blynk, env.atHome, { plugWatts() }, policy) { p, mac ->
+                // Home Assistant knows its own network; only an address someone changed is passed on.
+                val plain = dev.hearth.model.PcConfig()
+                haClient.wake(mac, p.wolBroadcast.takeIf { it != plain.wolBroadcast }, p.wolPort.takeIf { it != plain.wolPort })
+            }
             pc = realPc
             val history = RoomMonitorHistory(HearthDb.create(context).monitors())
             val net = RealNetworkRepository(scope, config, ServiceProbe(http, vault), SpeedTest(Http.client(60_000)), history, alerts, env.atHome, env.wifiName) { realPc.tailscalePeers() }

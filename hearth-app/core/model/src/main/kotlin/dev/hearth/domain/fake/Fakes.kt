@@ -37,6 +37,7 @@ import dev.hearth.model.Link
 import dev.hearth.model.MediaState
 import dev.hearth.model.MonitorStatus
 import dev.hearth.model.NetState
+import dev.hearth.model.HaAutomation
 import dev.hearth.model.HomeThing
 import dev.hearth.model.PcApp
 import dev.hearth.model.PhoneState
@@ -171,7 +172,7 @@ class FakePcRepository(
 
     override suspend fun powerOn(): Result<Unit> {
         if (_state.value.power == PcPower.ON) return Result.success(Unit)
-        val labels = listOf("Gửi lệnh bật qua Blynk V0", "Gửi Wake-on-LAN từ ESP", "Khởi động Windows", "Nối agent Hearth")
+        val labels = listOf("Gửi Wake-on-LAN qua Home Assistant", "Gửi Wake-on-LAN từ tablet", "Khởi động Windows", "Nối agent Hearth")
         fun steps(done: Int, detail: String? = null) = labels.mapIndexed { i, l ->
             BootStep(l, when { i < done -> StepStatus.DONE; i == done -> StepStatus.RUNNING; else -> StepStatus.PENDING }, if (i == done - 1) detail else null)
         }
@@ -204,7 +205,7 @@ class FakePcRepository(
     }
 
     override suspend fun shutdownIn(seconds: Int) = requireOn() ?: Result.success(_state.update { it.copy(shutdownAtMs = System.currentTimeMillis() + seconds * 1000L) })
-    private val installed = listOf("Calculator", "Claude", "Discord", "Excel", "File Explorer", "Google Chrome", "Notepad", "Photoshop", "Spotify", "Steam", "Telegram", "Terminal", "VS Code", "Word", "Zalo").map { PcApp("app_" + it.lowercase().replace(' ', '_'), it) }
+    private val installed = listOf("Calculator", "Claude", "Discord", "Excel", "File Explorer", "Google Chrome", "Notepad", "Photoshop", "Spotify", "Steam", "Telegram", "Terminal", "VS Code", "Word", "Zalo").map { PcApp("app_" + it.lowercase().replace(' ', '_'), it) } + PcApp("app_web_youtube", "YouTube Music", web = true)
     override suspend fun apps() = requireOn()?.let { Result.failure(it.exceptionOrNull()!!) } ?: Result.success(installed.map { a -> a.copy(running = _state.value.openApps.orEmpty().any { it.id == a.id }) })
     override suspend fun openApp(id: String, name: String) = requireOn() ?: Result.success(_state.update { s -> s.copy(foreground = name, openApps = s.openApps.orEmpty().filter { it.id != id } + PcApp(id, name, true)) })
     override suspend fun closeApp(id: String, name: String) = requireOn() ?: Result.success(_state.update { s -> s.copy(openApps = s.openApps.orEmpty().filter { it.id != id }) })
@@ -271,6 +272,14 @@ class FakeHomeRepository(config: () -> HearthConfig) : HomeRepository {
     val ran = mutableListOf<String>()
     override suspend fun things() = Result.success(list.map { it.copy(state = followed.value[it.id] ?: it.state) })
     override suspend fun runThing(entityId: String, message: String?): Result<Unit> { ran += listOfNotNull(entityId, message).joinToString(" "); return Result.success(Unit) }
+
+    private val _automations = MutableStateFlow(listOf(
+        HaAutomation("automation.water_plants", "Tưới cây buổi sáng", true, lastRunMs = System.currentTimeMillis() - 9 * 3600_000L),
+        HaAutomation("automation.goodnight", "Tắt hết đèn lúc đi ngủ", true, lastRunMs = System.currentTimeMillis() - 20 * 3600_000L),
+        HaAutomation("automation.vacation", "Giả có người ở nhà", false),
+    ))
+    override val automations = _automations.asStateFlow()
+    override suspend fun setAutomation(entityId: String, on: Boolean): Result<Unit> { _automations.update { l -> l.map { if (it.id == entityId) it.copy(enabled = on) else it } }; return Result.success(Unit) }
 
     private fun seed(c: HearthConfig): Map<String, DeviceState> = c.devices.associate { d ->
         val s = when (d.type) {

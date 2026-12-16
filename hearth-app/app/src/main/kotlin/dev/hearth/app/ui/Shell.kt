@@ -399,8 +399,8 @@ private fun Banner() {
     val net by g.network.state.state()
     val (text, retry) = when {
         net.internet == Health.DOWN -> tr(
-            "Mất Internet. Thiết bị Tuya, Xiaomi và Blynk tạm không điều khiển được; PC trong mạng nhà vẫn dùng được.",
-            "Internet is down. Tuya, Xiaomi and Blynk devices are paused; the PC on your home network still works.",
+            "Mất Internet. Thiết bị Tuya và Xiaomi tạm không điều khiển được; PC trong mạng nhà vẫn dùng được.",
+            "Internet is down. Tuya and Xiaomi devices are paused; the PC on your home network still works.",
         ) to false
         home == Link.OFFLINE -> tr(
             "Không tới được Home Assistant. Kiểm tra Tailscale trên tablet đang bật.",

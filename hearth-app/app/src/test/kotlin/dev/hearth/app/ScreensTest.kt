@@ -257,6 +257,21 @@ class ScreensTest {
     }
     private fun picture(name: String) { compose.mainClock.advanceTimeBy(1_500); compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png") }
 
+    @Test fun homeAssistantsAutomationsAreMarkedAndSwitched() {
+        val g = liveHome()
+        val mine = g.config.config.value
+        live.open(Section.SCENES, 1)
+        until("listed") { sees("Từ Home Assistant") && sees("Tưới cây buổi sáng") && sees("Home Assistant") }
+        picture("auto_from_ha")
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Tưới cây buổi sáng") and hasClickAction()).performClick()
+        until("turned off there") { g.home.automations.value.first { it.id == "automation.water_plants" }.enabled.not() }
+        // The card cut off at the bottom is composed but not on screen.
+        val run = compose.onAllNodes(hasText("Chạy ngay") and hasClickAction())
+        run[run.fetchSemanticsNodes().indexOfFirst { it.boundsInRoot.height > 0 }].performClick()
+        until("run there") { (g.home as dev.hearth.domain.fake.FakeHomeRepository).ran.any { it.startsWith("automation.") } }
+        assertEquals("the tablet keeps no copy", mine, g.config.config.value)
+    }
+
     /** When on the first page, then its own steps with an "if" on the second. */
     @Test fun anAutomationIsMadeInTwoPages() {
         val g = liveHome()

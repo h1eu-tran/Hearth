@@ -46,7 +46,7 @@ import kotlinx.serialization.json.jsonPrimitive
 @Serializable data class AgentTimer(val inSec: Int? = null)
 @Serializable data class AgentCmd(val cmd: String)
 @Serializable data class AgentLaunch(val id: String)
-@Serializable data class AgentApp(val id: String, val name: String, val running: Boolean = false)
+@Serializable data class AgentApp(val id: String, val name: String, val running: Boolean = false, val web: Boolean = false)
 @Serializable data class AgentAppRef(val id: String, val name: String)
 @Serializable data class AgentOpenApps(val running: List<AgentAppRef> = emptyList())
 @Serializable data class AgentClosed(val asked: Int = 0, val stillOpen: Int = 0)

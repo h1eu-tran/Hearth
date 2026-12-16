@@ -155,7 +155,7 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
         {
             if (!settings.AllowApps) return AppsOff();
             var running = os.RunningApps().Select(a => a.Id).ToHashSet();
-            return Results.Json(os.Apps().Select(a => new AppDto(a.Id, a.Name, running.Contains(a.Id))).ToList(), Wire.Json);
+            return Results.Json(os.Apps().Select(a => new AppDto(a.Id, a.Name, running.Contains(a.Id), a.Web)).ToList(), Wire.Json);
         });
 
         app.MapPost("/v1/apps/open", (AppRefDto r) =>

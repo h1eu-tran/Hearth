@@ -161,7 +161,7 @@ private fun DisplayPage() {
             SettingRow(tr("Đồng hồ 24 giờ", "24-hour clock")) { Toggle(t.use24h, { v -> set { it.copy(use24h = v) } }, label = tr("Đồng hồ 24 giờ", "24-hour clock")) }
             SettingRow(tr("Cỡ giao diện", "Interface size")) { Segmented(listOf(UiSize.SMALL to lang.t("Nhỏ", "Small"), UiSize.NORMAL to lang.t("Vừa", "Medium"), UiSize.LARGE to lang.t("Lớn", "Large")), t.uiSize, { v -> set { it.copy(uiSize = v) } }) }
             SettingRow(tr("Ngôn ngữ", "Language")) { Segmented(listOf(Language.VI to "Tiếng Việt", Language.EN to "English"), t.language, { v -> set { it.copy(language = v) } }) }
-            SettingRow(tr("Nối lại khi mất kết nối", "Reconnecting"), tr("Nhẹ đỡ tốn pin và lượt gọi Blynk", "Gentle saves battery and Blynk messages")) {
+            SettingRow(tr("Nối lại khi mất kết nối", "Reconnecting"), tr("Nhẹ đỡ tốn pin", "Gentle saves battery")) {
                 Segmented(listOf(ReconnectPolicy.GENTLE to lang.t("Nhẹ", "Gentle"), ReconnectPolicy.AGGRESSIVE to lang.t("Nhanh", "Fast")), t.reconnect, { v -> set { it.copy(reconnect = v) } })
             }
         }
@@ -339,9 +339,24 @@ private fun ColumnScope.PcSetupSheet(close: () -> Unit) {
             Text(tr("Đang dùng PC giả lập. Ghép nối PC thật sau khi rời chế độ demo, ở Tablet › Kết nối.", "This is a pretend PC. Pair your real one after leaving demo mode, in Tablet › Connections."), style = HearthType.Small)
         } else AgentPairCard(Modifier.weight(1f).fillMaxHeight())
         HearthCard(Modifier.weight(1f).fillMaxHeight()) {
-            CardHeader("zap", tr("Bật PC bằng Blynk", "Power on with Blynk"))
+            CardHeader("monitor", tr("PC trong mạng nhà", "PC on the home network"))
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Spacer(Modifier.height(2.dp))
+                Field(tr("Tên hiển thị", "Display name"), p.name, { v -> setPc { it.copy(name = v) } }, key = "pn")
+                Field(tr("IP tĩnh của PC", "PC static IP"), p.lanIp.orEmpty(), { v -> setPc { it.copy(lanIp = v.trim().ifBlank { null }) } }, hint = "192.168.1.20", mono = true, key = "ip")
+                Field(tr("MAC (để bật PC qua mạng)", "MAC (to wake the PC over the network)"), p.wolMac.orEmpty(), { v -> setPc { it.copy(wolMac = v.trim().ifBlank { null }) } }, hint = "AA:BB:CC:DD:EE:FF", mono = true, key = "mac", error = { if (it.isBlank() || runCatching { dev.hearth.integrations.pc.WolSender.parseMac(it) }.isSuccess) null else lang.t("Chưa đúng. Cần 12 ký tự, ví dụ AA:BB:CC:DD:EE:FF", "Not right yet. It has 12 characters, such as AA:BB:CC:DD:EE:FF") })
+                Text(tr("Nút Bật PC gửi Wake-on-LAN qua Home Assistant (cần tích hợp Wake on LAN), và từ tablet khi ở nhà.", "Turn on PC sends Wake-on-LAN through Home Assistant (needs its Wake on LAN integration), and from the tablet at home."), style = HearthType.Tiny)
+                Field(tr("Ổ cắm đo điện của PC (entity HA, nếu có)", "PC's power plug (HA entity, optional)"), p.plugPowerEntity.orEmpty(), { v -> setPc { it.copy(plugPowerEntity = v.trim().ifBlank { null }) } }, hint = "sensor.pc_plug_power", mono = true, key = "plug")
+                SettingRow(tr("Chờ PC khởi động tối đa", "Wait for boot up to"), wide = true) {
+                    Segmented(listOf(120 to lang.t("2 phút", "2 min"), 180 to lang.t("3 phút", "3 min"), 300 to lang.t("5 phút", "5 min")), p.bootTimeoutSec, { v -> setPc { it.copy(bootTimeoutSec = v) } }, Modifier.fillMaxWidth(), fill = true)
+                }
+                Text(tr("Thứ tự đoán trạng thái PC: agent, ổ cắm đo điện, thử kết nối mạng nhà, rồi Blynk nếu có.", "Power state comes from the agent, then plug watts, the home network, and Blynk if set up."), style = HearthType.Tiny)
+            }
+        }
+        HearthCard(Modifier.weight(1f).fillMaxHeight()) {
+            CardHeader("zap", tr("Blynk (không bắt buộc)", "Blynk (optional)"))
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(tr("Thêm một cách bật PC qua ESP, và cách tắt PC khi agent không chạy. Không dùng thì để trống token.", "One more way to turn the PC on, through an ESP, and a way to turn it off when the agent isn't running. Leave the token empty if you don't use it."), style = HearthType.Tiny)
                 Field(tr("Máy chủ Blynk", "Blynk server"), c.blynkServer, { v -> g.scope.launchUpdate(g) { it.copy(connections = it.connections.copy(blynkServer = v.trim())) } }, mono = true, key = "bs")
                 SecretField(c.blynkToken.name, tr("Auth token của thiết bị", "Device auth token"))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -351,20 +366,6 @@ private fun ColumnScope.PcSetupSheet(close: () -> Unit) {
                 SettingRow(tr("Đọc trạng thái mỗi", "Read state every"), tr("Gói miễn phí có 30.000 lượt một tháng. Đọc mỗi 2 phút tốn khoảng 22.000 lượt.", "The free plan has 30,000 messages a month. Every 2 minutes uses about 22,000."), wide = true) {
                     Segmented(listOf(30 to lang.t("30 giây", "30 s"), 60 to lang.t("1 phút", "1 min"), 120 to lang.t("2 phút", "2 min"), 300 to lang.t("5 phút", "5 min")), p.blynkPollSec, { v -> setPc { it.copy(blynkPollSec = v) } }, Modifier.fillMaxWidth(), fill = true)
                 }
-            }
-        }
-        HearthCard(Modifier.weight(1f).fillMaxHeight()) {
-            CardHeader("monitor", tr("PC trong mạng nhà", "PC on the home network"))
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Spacer(Modifier.height(2.dp))
-                Field(tr("Tên hiển thị", "Display name"), p.name, { v -> setPc { it.copy(name = v) } }, key = "pn")
-                Field(tr("IP tĩnh của PC", "PC static IP"), p.lanIp.orEmpty(), { v -> setPc { it.copy(lanIp = v.trim().ifBlank { null }) } }, hint = "192.168.1.20", mono = true, key = "ip")
-                Field(tr("MAC (để bật PC qua mạng)", "MAC (to wake the PC over the network)"), p.wolMac.orEmpty(), { v -> setPc { it.copy(wolMac = v.trim().ifBlank { null }) } }, hint = "AA:BB:CC:DD:EE:FF", mono = true, key = "mac")
-                Field(tr("Ổ cắm đo điện của PC (entity HA, nếu có)", "PC's power plug (HA entity, optional)"), p.plugPowerEntity.orEmpty(), { v -> setPc { it.copy(plugPowerEntity = v.trim().ifBlank { null }) } }, hint = "sensor.pc_plug_power", mono = true, key = "plug")
-                SettingRow(tr("Chờ PC khởi động tối đa", "Wait for boot up to"), wide = true) {
-                    Segmented(listOf(120 to lang.t("2 phút", "2 min"), 180 to lang.t("3 phút", "3 min"), 300 to lang.t("5 phút", "5 min")), p.bootTimeoutSec, { v -> setPc { it.copy(bootTimeoutSec = v) } }, Modifier.fillMaxWidth(), fill = true)
-                }
-                Text(tr("Thứ tự đoán trạng thái PC: agent, Blynk V0, ổ cắm đo điện, rồi thử kết nối mạng nhà.", "Power state comes from the agent, then Blynk V0, plug watts, and the home network."), style = HearthType.Tiny)
             }
         }
     }

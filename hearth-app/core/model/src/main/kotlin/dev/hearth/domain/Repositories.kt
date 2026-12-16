@@ -8,6 +8,7 @@ import dev.hearth.model.CustomAction
 import dev.hearth.model.DeviceCommand
 import dev.hearth.model.DeviceState
 import dev.hearth.model.HearthConfig
+import dev.hearth.model.HaAutomation
 import dev.hearth.model.HomeThing
 import dev.hearth.model.Link
 import dev.hearth.model.NetState
@@ -49,7 +50,7 @@ enum class AgentPowerAction(val wire: String) {
 interface PcRepository {
     val state: StateFlow<PcState>
 
-    /** Starts the PC: Blynk relay pulse, then Wake-on-LAN if no power is seen. Progress shows in [PcState.bootSteps]. */
+    /** Starts the PC with Wake-on-LAN through Home Assistant and from the tablet, and with Blynk when it is set up. Progress shows in [PcState.bootSteps]. */
     suspend fun powerOn(): Result<Unit>
     suspend fun power(action: AgentPowerAction, delaySec: Int = 0): Result<Unit>
     /** Sets a timer on the PC itself, so it goes off even when the tablet is asleep by then. Replaces an earlier one. */
@@ -99,6 +100,10 @@ interface HomeRepository {
     suspend fun things(): Result<List<HomeThing>>
     /** Runs one of [HomeThing.RUNNABLE]. */
     suspend fun runThing(entityId: String, message: String? = null): Result<Unit>
+    /** Home Assistant's own automations, by name. Never saved on the tablet, so none can run twice. */
+    val automations: StateFlow<List<HaAutomation>>
+    /** Turns one of [automations] on or off in Home Assistant, for everyone. */
+    suspend fun setAutomation(entityId: String, on: Boolean): Result<Unit>
     suspend fun refresh()
 }
 

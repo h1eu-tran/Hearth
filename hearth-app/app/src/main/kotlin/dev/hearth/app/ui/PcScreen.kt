@@ -146,8 +146,15 @@ private fun PcPowerCard(m: Modifier) {
             Dot((if (waiting) Tone.NEUTRAL else pc.agent.tone()).color(), 7.dp); Spacer(Modifier.width(9.dp))
             Text(if (waiting) tr("Agent nối lại khi PC bật", "The agent reconnects when the PC is on") else tr("Agent ${pc.agent.label(lang).lowercase()}", "Agent ${pc.agent.label(lang).lowercase()}") + if (pc.agent == Link.CONNECTED && route.isNotEmpty()) " $route" else "", style = HearthType.Small, maxLines = 1, modifier = Modifier.weight(1f), overflow = TextOverflow.Ellipsis)
             // Says how the PC is turned on only once that is set up; otherwise it is the way to set it up.
-            val blynk = remember(cfg.connections.blynkToken, shell.sheet == null) { g.demo || g.vault.get(cfg.connections.blynkToken.name) != null }
-            if (blynk) Text(tr("Bật bằng Blynk ${cfg.pc.blynkPowerPin}", "Turns on with Blynk ${cfg.pc.blynkPowerPin}"), style = HearthType.Small, maxLines = 1)
+            val ha = remember(cfg.connections.haToken, shell.sheet == null) { g.demo || g.vault.get(cfg.connections.haToken.name) != null }
+            val blynk = remember(cfg.connections.blynkToken, shell.sheet == null) { g.vault.get(cfg.connections.blynkToken.name) != null }
+            val way = when {
+                ha && (g.demo || cfg.pc.wolMac != null) -> tr("Bật qua Home Assistant", "Turns on through Home Assistant")
+                cfg.pc.wolMac != null -> tr("Bật bằng Wake-on-LAN", "Turns on with Wake-on-LAN")
+                blynk -> tr("Bật bằng Blynk ${cfg.pc.blynkPowerPin}", "Turns on with Blynk ${cfg.pc.blynkPowerPin}")
+                else -> null
+            }
+            if (way != null) Text(way, style = HearthType.Small, maxLines = 1)
             else TextLink(tr("Cài cách bật PC", "Set up power-on"), { shell.openPcSetup() })
             IconButtonH("settings", { shell.openPcSetup() }, bare = true, tint = HearthColors.Muted, contentDescription = tr("Thiết lập PC", "PC setup"))
         }

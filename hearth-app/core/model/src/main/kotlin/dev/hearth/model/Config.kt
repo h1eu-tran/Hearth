@@ -483,8 +483,9 @@ data class PcConfig(
     /** HA entity of a smart plug that reports watts, when present. */
     val plugPowerEntity: String? = null,
     val plugOnWatts: Int = 25,
-    /** The PC's static LAN IP, used for ping and the tablet's own Wake-on-LAN. */
+    /** The PC's static LAN IP, used for ping. */
     val lanIp: String? = null,
+    /** Where Wake-on-LAN goes, sent by Home Assistant and by the tablet at home. */
     val wolMac: String? = null,
     val wolBroadcast: String = "255.255.255.255",
     val wolPort: Int = 9,
