@@ -104,6 +104,27 @@ public sealed class PcAppsTests
     }
 
     [Fact]
+    public void Riot_games_open_the_game_and_not_only_the_client()
+    {
+        const string client = @"C:\Riot Games\Riot Client\RiotClientServices.exe";
+        var lol = PcApps.ReadRiot("League of Legends", $"\"{client}\" --uninstall-product=league_of_legends --uninstall-patchline=live", "C:/Riot Games/League of Legends")!;
+        Assert.Equal(client, lol.Shortcut);
+        Assert.Equal("--launch-product=league_of_legends --launch-patchline=live --allow-direct-launch", lol.Args);
+
+        IReadOnlyList<PcApp> apps = [PcApps.Read("Riot Client", client, client, null)!, lol];
+        string? Of(string exe) => PcApps.Owner(apps, new PcWindow(0, "", null, null, exe))?.Name;
+        Assert.Equal("Riot Client", Of(client));
+        Assert.Equal("League of Legends", Of(@"C:\Riot Games\League of Legends\LeagueClientUx.exe"));
+        Assert.Equal("League of Legends", Of(@"C:\Riot Games\League of Legends\Game\League of Legends.exe"));
+        Assert.Null(Of(@"C:\Riot Games\League of Legends Other\x.exe"));
+
+        Assert.Null(PcApps.ReadRiot("Riot Client", $"\"{client}\" --uninstall-product=Riot_Client --uninstall-patchline=live", @"C:\Riot Games\Riot Client"));
+        Assert.Null(PcApps.ReadRiot("Other", @"C:\Other\unins000.exe", @"C:\Other"));
+        Assert.Null(PcApps.ReadRiot("Odd", $"\"{client}\" --uninstall-product=odd --uninstall-patchline=live", null)!.Home);
+        Assert.Null(PcApps.ReadRiot("Odd", $"\"{client}\" --uninstall-product=odd --uninstall-patchline=live", @"C:\")!.Home);
+    }
+
+    [Fact]
     public void Two_apps_of_one_name_are_not_guessed_between()
     {
         IReadOnlyList<PcApp> two = [new("1", "Quick Assist", "a"), new("2", "Quick Assist", "b")];

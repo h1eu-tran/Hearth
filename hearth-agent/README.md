@@ -17,7 +17,7 @@ keyboard and mouse, an optional screen preview, and Tailscale status.
 - Pairing only works while the pairing window is open on the PC, for 10 minutes at most. Codes are 6 digits and pair one
   tablet. 5 wrong tries pause pairing for a minute and are logged; a new tablet shows a tray notice.
 - Tokens are stored only as SHA-256 hashes. Remove a tablet from the tray menu → Tablet đã ghép; its open connection is cut at once.
-- The tablet can only open items listed in `agent.json` (`launch`) and apps of the Start menu or installed from a browser, by id. It can't send a path or a command.
+- The tablet can only open items listed in `agent.json` (`launch`) and apps of the Start menu or installed from a browser or the Riot Client, by id. It can't send a path or a command.
 - Closing an app ends all of its processes, also the ones left in the tray. It is told first that Windows is closing and gets 3 seconds to leave, then it is ended like Task Manager's End task. Work it hasn't saved can be lost.
 - A web app shares its browser's processes, so closing one closes its windows. Closing a browser while one of its web apps is open closes only the browser's windows.
 - Screen preview is off by default. Power, input and apps can be turned off from the tray menu.
@@ -46,7 +46,7 @@ Fill in `password` under `mqtt` in `agent.json`, then pick **Đọc lại cài �
 | POST | `/v1/power` | `{action: shutdown\|restart\|sleep\|hibernate\|lock\|logoff\|monitor_off, delaySec}` | 204 |
 | GET/POST/DELETE | `/v1/power/timer` | `{inSec}`, 60 to 86400 | `{inSec}`, left out when no timer is set |
 | POST | `/v1/launch` | `{id}` | 204 |
-| GET | `/v1/apps` | | `[{id, name, running, web}]`, the Start menu's apps and the browsers' web apps |
+| GET | `/v1/apps` | | `[{id, name, running, web}]`, the Start menu's apps, the browsers' web apps and Riot's games |
 | POST | `/v1/apps/open` | `{id, name?}` | 204 |
 | POST | `/v1/apps/close` | `{id, name?}` | `{asked, stillOpen}`, in processes, or in windows for web apps |
 | POST | `/v1/open` | `{url}`, http or https only | 204 |
