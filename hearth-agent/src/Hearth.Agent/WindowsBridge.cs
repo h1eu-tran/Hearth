@@ -212,9 +212,42 @@ internal sealed class WindowsBridge : IOsBridge, IDisposable
             app = app.Contains('!') ? app[..app.IndexOf('!')] : app;
             app = Path.GetFileNameWithoutExtension(app.Split('_')[0]);
             int? dur = tl.EndTime > TimeSpan.Zero ? (int)tl.EndTime.TotalSeconds : null;
+            var playing = playback.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+            // The timeline is where playback was at LastUpdatedTime, not now: browsers such as Chrome, Edge and Brave
+            // only refresh it on play, pause and seek. So while playing, add the time since.
+            var pos = tl.Position;
+            if (playing && tl.LastUpdatedTime > DateTimeOffset.MinValue)
+            {
+                var since = DateTimeOffset.Now - tl.LastUpdatedTime;
+                if (since > TimeSpan.Zero) pos += since;
+            }
+            if (pos > tl.EndTime) pos = tl.EndTime;
+            if (pos < TimeSpan.Zero) pos = TimeSpan.Zero;
+            // Naming the cover by the track is enough for the tablet to know when to fetch it again.
+            var art = props.Thumbnail == null ? null
+                : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{s.SourceAppUserModelId}|{props.Title}|{props.Artist}|{props.AlbumTitle}")))[..16];
             return new MediaDto(props.Title, string.IsNullOrWhiteSpace(props.Artist) ? null : props.Artist, app,
-                playback.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing,
-                dur != null ? (int)tl.Position.TotalSeconds : null, dur);
+                playing, dur != null ? (int)pos.TotalSeconds : null, dur, art);
+        }
+        catch { return null; }
+    }
+
+    /** Covers bigger than this are not sent: a tablet card has no use for them. */
+    private const int MaxArtBytes = 4 * 1024 * 1024;
+
+    public byte[]? MediaArt()
+    {
+        try
+        {
+            var s = _media?.GetCurrentSession();
+            if (s == null) return null;
+            var props = s.TryGetMediaPropertiesAsync().AsTask().GetAwaiter().GetResult();
+            if (props?.Thumbnail == null) return null;
+            using var stream = props.Thumbnail.OpenReadAsync().AsTask().GetAwaiter().GetResult();
+            if (stream.Size == 0 || stream.Size > MaxArtBytes) return null;
+            using var ms = new MemoryStream();
+            stream.AsStreamForRead().CopyTo(ms);
+            return ms.ToArray();
         }
         catch { return null; }
     }

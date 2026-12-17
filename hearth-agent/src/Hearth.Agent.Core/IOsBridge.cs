@@ -14,6 +14,8 @@ public interface IOsBridge
     /** Sends all sound to this device. False when it isn't there. */
     bool UseAudioDevice(string id);
     MediaDto? ReadMedia();
+    /** The cover picture of what is playing, as the player gave it (JPEG or PNG). Null when there is none. */
+    byte[]? MediaArt();
     Task MediaAsync(string cmd);
     /** The program whose window is in front. Null when there is none, or Windows hides it. */
     ForegroundDto? Foreground();
