@@ -1,5 +1,6 @@
 package dev.hearth.app.ui
 
+import dev.hearth.ui.components.rememberCardListState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -172,7 +173,7 @@ private fun ServicesCard(m: Modifier) {
             Text(if (bad == 0) tr("Tất cả đang chạy", "Everything is running") else tr("$bad cần xem lại", "$bad need a look"), style = HearthType.Small.copy(color = if (bad == 0) HearthColors.Muted else HearthColors.Rose))
         }
         Spacer(Modifier.height(10.dp))
-        LazyColumn(Modifier.weight(1f)) {
+        LazyColumn(Modifier.weight(1f), state = rememberCardListState()) {
             items(lines.chunked(2)) { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(36.dp)) {
                     row.forEach { l ->
@@ -203,7 +204,7 @@ private fun NetDevices() {
             CardHeader("shield", tr("Máy trong Tailscale", "Tailscale devices"))
             Spacer(Modifier.height(8.dp))
             if (net.peers.isEmpty()) Text(tr("Danh sách hiện sau khi ghép nối agent trên PC.", "The list shows once the PC agent is paired."), style = HearthType.Small)
-            LazyColumn {
+            LazyColumn(state = rememberCardListState()) {
                 items(net.peers.sortedByDescending { it.online }, key = { it.ip }) { p ->
                     ListRow(p.name, p.ip, dot = if (p.online) HearthColors.Mint else HearthColors.Border2) {
                         Text(if (p.self) tr("Máy này", "This one") else if (p.online) "Online" else p.lastSeen ?: "Offline", style = HearthType.Tiny)
@@ -214,7 +215,7 @@ private fun NetDevices() {
         if (net.lan.isNotEmpty()) HearthCard(Modifier.weight(1f)) {
             CardHeader("router", tr("Máy trong mạng nhà", "On the home network"))
             Spacer(Modifier.height(8.dp))
-            LazyColumn {
+            LazyColumn(state = rememberCardListState()) {
                 items(net.lan.sortedByDescending { it.online }, key = { it.ip }) { d ->
                     ListRow(d.name, d.ip, dot = if (d.online) HearthColors.Mint else HearthColors.Border2) { Text(if (d.online) "Online" else "Offline", style = HearthType.Tiny) }
                 }
@@ -224,7 +225,7 @@ private fun NetDevices() {
             CardHeader("activity", tr("Trang web đang theo dõi", "Watched websites"))
             Spacer(Modifier.height(14.dp))
             if (cfg.monitors.isEmpty()) Text(tr("Chưa theo dõi trang nào. Thêm vào mục monitors trong file sao lưu rồi nhập lại.", "Nothing watched yet. Add entries under monitors in a backup file, then import it."), style = HearthType.Small)
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(26.dp)) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(26.dp), state = rememberCardListState()) {
                 items(cfg.monitors, key = { it.id }) { mo ->
                     val st = net.monitors[mo.id]
                     val h = st?.health ?: Health.UNKNOWN

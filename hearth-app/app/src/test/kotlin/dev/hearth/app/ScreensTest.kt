@@ -104,6 +104,19 @@ class ScreensTest {
     private val off: (AppGraph) -> Unit = { it.pcUntil(PcPower.OFF) { power(AgentPowerAction.SHUTDOWN) } }
 
     @Test fun home() = page("home_1", Section.HOME)
+
+    /** A card that can't show everything opens bigger when its empty space is tapped; one that shows it all doesn't. */
+    @Test fun cardOpensBigger() {
+        lateinit var shell: ShellState
+        shot("home_card_open", tap = "Ngày mai") { shell = this; open(Section.HOME, 1) }
+        assertNotNull(shell.cards.open)
+    }
+
+    @Test fun cardThatFitsStaysPut() {
+        lateinit var shell: ShellState
+        shot("home_card_fits", tap = "Không khí trong nhà") { shell = this; open(Section.HOME, 1) }
+        assertNull(shell.cards.open)
+    }
     @Test fun homeMore() = page("home_2", Section.HOME, 1)
     @Test fun pc() = page("pc_1", Section.PC)
     @Test fun pcRemote() = page("pc_2", Section.PC, 1)

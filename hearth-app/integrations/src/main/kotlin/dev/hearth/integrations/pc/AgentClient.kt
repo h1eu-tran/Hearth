@@ -44,7 +44,7 @@ import kotlinx.serialization.json.jsonPrimitive
 @Serializable data class AgentAudio(val volume: Int, val muted: Boolean, val device: String? = null, val deviceId: String? = null, val devices: List<AgentAudioDevice>? = null)
 @Serializable data class AgentAudioDevice(val id: String, val name: String)
 @Serializable data class AgentAudioSet(val volume: Int? = null, val muted: Boolean? = null, val deviceId: String? = null)
-@Serializable data class AgentMedia(val title: String, val artist: String? = null, val app: String? = null, val playing: Boolean, val positionSec: Int? = null, val durationSec: Int? = null)
+@Serializable data class AgentMedia(val title: String, val artist: String? = null, val app: String? = null, val playing: Boolean, val positionSec: Int? = null, val durationSec: Int? = null, val art: String? = null)
 @Serializable data class AgentPower(val action: String, val delaySec: Int = 0)
 @Serializable data class AgentTimerSet(val inSec: Int)
 @Serializable data class AgentTimer(val inSec: Int? = null)
@@ -120,6 +120,7 @@ class AgentClient(private val http: HttpClient, private val baseUrl: String, pri
     suspend fun text(t: String) = postJson("/v1/input/text", AgentText(t))
     suspend fun keys(combo: String, apps: List<String>) = postJson("/v1/input/keys", AgentKeys(combo, apps))
     suspend fun pointer(): AgentPointer = WireJson.decodeFromString(check(http.get(url("/v1/pointer")) { auth() }).bodyAsText())
+    suspend fun mediaArt(): ByteArray = check(http.get(url("/v1/media/art")) { auth() }).readRawBytes()
     suspend fun foregroundIcon(process: String): ByteArray = check(http.get(url("/v1/foreground/icon")) { auth(); parameter("process", process) }).readRawBytes()
 
     suspend fun tailscale(): AgentTailscale = WireJson.decodeFromString(check(http.get(url("/v1/tailscale")) { auth() }).bodyAsText())

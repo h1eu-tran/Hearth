@@ -159,7 +159,7 @@ class RealPcRepository(
             }
             is AgentEvent.Foreground -> _state.update { it.copy(foreground = e.app, foregroundProcess = e.process, foregroundLocked = e.locked, foregroundSize = e.size) }
             is AgentEvent.Audio -> _state.update { it.copy(audio = e.audio.toState()) }
-            is AgentEvent.Media -> _state.update { it.copy(media = e.media?.let { m -> MediaState(m.title, m.artist, m.app, m.playing, m.positionSec, m.durationSec) }) }
+            is AgentEvent.Media -> _state.update { it.copy(media = e.media?.let { m -> MediaState(m.title, m.artist, m.app, m.playing, m.positionSec, m.durationSec, positionAtMs = System.currentTimeMillis(), artKey = m.art) }) }
             is AgentEvent.Power -> if (e.state == "shutting_down") _state.update { it.copy(power = PcPower.SHUTTING_DOWN) } else if (e.state == "sleeping") _state.update { it.copy(power = PcPower.SLEEPING) }
             is AgentEvent.Timer -> _state.update { it.copy(shutdownAtMs = e.inSec?.let { s -> t + s * 1000L }) }
             is AgentEvent.Apps -> _state.update { it.copy(openApps = e.open.map { a -> PcApp(a.id, a.name, true) }) }
@@ -354,6 +354,11 @@ class RealPcRepository(
     override suspend fun pointer(): Result<Pair<String, PadSpot>> {
         var at: Pair<String, PadSpot>? = null
         return withAgent { at = it.pointer().let { p -> p.process to PadSpot(p.x, p.y) } }.map { at!! }
+    }
+    override suspend fun mediaArt(): ByteArray? {
+        var art: ByteArray? = null
+        withAgent { art = it.mediaArt() }
+        return art
     }
     override suspend fun foregroundIcon(process: String): ByteArray? {
         var png: ByteArray? = null

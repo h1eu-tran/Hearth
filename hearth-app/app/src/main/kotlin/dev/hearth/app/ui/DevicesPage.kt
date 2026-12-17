@@ -1,10 +1,11 @@
 package dev.hearth.app.ui
 
+import dev.hearth.ui.components.rememberCardListState
+import dev.hearth.ui.components.cardScroll
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import dev.hearth.ui.icons.Logos
 import dev.hearth.ui.theme.HearthShapeTile
@@ -104,7 +105,7 @@ internal fun ColumnScope.RoomEditorSheet(close: () -> Unit) {
         }
         device?.let { id ->
             Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, indication = null) {}, contentAlignment = Alignment.TopCenter) {
-                Column(Modifier.widthIn(max = 640.dp).verticalScroll(rememberScrollState())) { DeviceSettings(id) { device = null } }
+                Column(Modifier.widthIn(max = 640.dp).cardScroll()) { DeviceSettings(id) { device = null } }
             }
         }
     }
@@ -207,7 +208,7 @@ private fun DevicesPage(onEditDevice: (String) -> Unit) {
             if (cfg.rooms.isEmpty()) {
                 Text(tr("Chưa có phòng nào. Bấm “Phòng mới” để tạo, rồi thêm thiết bị từ Home Assistant.", "No rooms yet. Tap New room, then add devices from Home Assistant."), style = HearthType.Small)
             }
-            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp), state = rememberCardListState()) {
                 itemsIndexed(cfg.rooms, key = { _, r -> r.id }) { i, r ->
                     val sel = r.id == room?.id
                     Column(
@@ -239,7 +240,7 @@ private fun DevicesPage(onEditDevice: (String) -> Unit) {
             when {
                 room == null -> Text(tr("Tạo một phòng trước.", "Create a room first."), style = HearthType.Small)
                 devices.isEmpty() -> Text(tr("Phòng này chưa có thiết bị. Thêm từ danh sách Home Assistant bên phải.", "No devices here yet. Add some from the Home Assistant list on the right."), style = HearthType.Small)
-                else -> LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                else -> LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp), state = rememberCardListState()) {
                     items(devices, key = { it.id }) { d ->
                         Column(Modifier.fillMaxWidth()) {
                             Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -285,7 +286,7 @@ private fun DevicesPage(onEditDevice: (String) -> Unit) {
                 error != null -> Text(error!!, style = HearthType.Small.copy(color = HearthColors.Rose))
                 candidates == null -> Text(tr("Bấm Tải để thêm đèn, quạt, điều hòa và công tắc mà Home Assistant đang có, gồm cả Tuya và Xiaomi Home.", "Tap Load to see the lights, fans, ACs and switches Home Assistant has (Tuya, Xiaomi Home)."), style = HearthType.Small)
                 candidates!!.isEmpty() -> Text(tr("Không còn thiết bị nào chưa thêm.", "Every device is already added."), style = HearthType.Small)
-                else -> LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                else -> LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp), state = rememberCardListState()) {
                     items(candidates!!, key = { it.entityId }) { e ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             HIcon(e.type.icon(), tint = HearthColors.Muted)
