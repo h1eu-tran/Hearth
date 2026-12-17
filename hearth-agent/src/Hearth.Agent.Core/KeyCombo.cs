@@ -32,6 +32,9 @@ public static partial class KeyCombo
 
     public static bool IsExtended(ushort vk) => ExtendedKeys.Contains(vk);
 
+    /** The most keys held together in one press, a wheel notch included. */
+    public const int MaxKeys = 6;
+
     /** Throws [ArgumentException] with a text for the tablet when a key isn't known. */
     public static IReadOnlyList<KeyPress> Parse(string combo)
     {
@@ -47,6 +50,8 @@ public static partial class KeyCombo
         if (text == "+") text = "plus";
         else if (text.EndsWith("++", StringComparison.Ordinal)) text = text[..^1] + "plus";
         var parts = text.Split('+');
+        // Ctrl+Alt+Shift+Win and a key is already five. More is a mistake, or 10 000 key events from one line.
+        if (parts.Length > MaxKeys) throw new ArgumentException("Phím tắt có quá nhiều phím cùng lúc");
         var keys = new List<ushort>();
         for (var i = 0; i < parts.Length; i++)
         {
