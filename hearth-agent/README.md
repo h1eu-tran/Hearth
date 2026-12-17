@@ -15,7 +15,8 @@ keyboard and mouse, an optional screen preview, and Tailscale status.
 - HTTPS on port 7710 with a self-signed certificate. The tablet pins its SHA-256 fingerprint from the pairing QR.
 - Every route except `/v1/health` and `/v1/pair` needs `Authorization: Bearer <token>`.
 - Pairing only works while the pairing window is open on the PC, for 10 minutes at most. Codes are 6 digits and pair one
-  tablet. 5 wrong tries pause pairing for a minute and are logged; a new tablet shows a tray notice.
+  tablet. 5 wrong tries from one address make that address wait a minute. 20 wrong tries from anywhere change the code,
+  pause pairing for everyone for a minute and show a tray warning. Both are logged; a new tablet shows a tray notice.
 - Tokens are stored only as SHA-256 hashes. Remove a tablet from the tray menu → Tablet đã ghép; its open connection is cut at once.
 - The tablet can only open items listed in `agent.json` (`launch`) and apps of the Start menu or installed from a browser or the Riot Client, by id. It can't send a path or a command.
 - Closing an app ends all of its processes, also the ones left in the tray. It is told first that Windows is closing and gets 3 seconds to leave, then it is ended like Task Manager's End task. Work it hasn't saved can be lost.

@@ -81,4 +81,38 @@ public sealed class PairingTests
         Assert.Equal(Pairing.Result.WrongCode, Try(Wrong));
         Assert.Single(seen);
     }
+
+    [Fact]
+    public void One_guesser_does_not_lock_out_the_owner()
+    {
+        _pairing.Open();
+        var code = _pairing.Code!;
+        for (var i = 0; i < 5; i++) Assert.Equal(Pairing.Result.WrongCode, _pairing.TryPair(Wrong, "x", "192.168.1.99").result);
+        Assert.Equal(Pairing.Result.Locked, _pairing.TryPair(code, "x", "192.168.1.99").result);
+        Assert.Equal(Pairing.Result.Ok, Try(code));
+    }
+
+    [Fact]
+    public void Many_wrong_codes_change_the_code_and_pause_everyone()
+    {
+        var warned = new List<string>();
+        _pairing.Guessing += warned.Add;
+        _pairing.Open();
+        var code = _pairing.Code!;
+        for (var i = 0; i < Pairing.InAll; i++) Assert.Equal(Pairing.Result.WrongCode, _pairing.TryPair(Wrong, "x", $"10.0.0.{i / 4}").result);
+        Assert.Equal("10.0.0.4", Assert.Single(warned));
+        Assert.NotEqual(code, _pairing.Code);
+        Assert.Equal(Pairing.Result.Locked, Try(_pairing.Code));
+        _clock.Now += TimeSpan.FromMinutes(1);
+        Assert.Equal(Pairing.Result.WrongCode, Try(code));
+        Assert.Equal(Pairing.Result.Ok, Try(_pairing.Code));
+    }
+
+    [Fact]
+    public void Invisible_and_reversing_characters_are_taken_out_of_a_name()
+    {
+        _pairing.Open();
+        _pairing.TryPair(_pairing.Code!, "\u202eevil\u200b Pad\u2028");
+        Assert.Equal("evil Pad", Assert.Single(_settings.Devices).Name);
+    }
 }

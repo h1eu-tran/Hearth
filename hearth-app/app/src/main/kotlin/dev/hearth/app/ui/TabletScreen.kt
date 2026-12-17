@@ -43,6 +43,7 @@ import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import dev.hearth.app.Kiosk
 import dev.hearth.data.BackupManager
+import dev.hearth.data.PinCheck
 import dev.hearth.model.HearthConfig
 import dev.hearth.model.Language
 import dev.hearth.model.Link
@@ -488,6 +489,11 @@ private fun UpdateCard() {
 @Composable
 private fun newer(now: String, next: String?) = if (next == null) tr("Bản $now", "Version $now") else tr("Bản $now, có bản $next", "Version $now, $next is out")
 
+private fun waitText(ms: Long, lang: Language): String {
+    val sec = ((ms + 999) / 1000).toInt()
+    return if (sec < 60) lang.t("$sec giây", "$sec seconds") else lang.t("${(sec + 59) / 60} phút", "${(sec + 59) / 60} minutes")
+}
+
 @Composable
 private fun BoxScope.PinSheet(mode: PinMode?, activity: Activity?, onClose: () -> Unit) {
     val g = LocalGraph.current
@@ -517,12 +523,19 @@ private fun BoxScope.PinSheet(mode: PinMode?, activity: Activity?, onClose: () -
                                 if (setting) {
                                     if (entry.length in 4..8) { g.prefs.setPin(entry); ui.say(lang.t("Đã lưu PIN", "PIN saved"), Tone.GOOD); onClose() } else ui.say(lang.t("PIN cần 4 đến 8 số", "Use 4 to 8 digits"), Tone.WARN)
                                 } else {
-                                    if (g.prefs.checkPin(entry)) {
-                                        if (mode == PinMode.SET) { verified = true; entry = ""; return@launch }
-                                        runCatching { activity?.stopLockTask() }
-                                        if (mode == PinMode.RELEASE) activity?.let { a -> Kiosk.release(a); ui.say(lang.t("Đã gỡ quyền Device Owner. Có thể gỡ app như bình thường.", "Device Owner removed. The app can be uninstalled normally."), Tone.GOOD) }
-                                        onClose()
-                                    } else { entry = ""; ui.say(lang.t("Sai PIN", "Wrong PIN"), Tone.BAD) }
+                                    when (val check = g.prefs.checkPin(entry)) {
+                                        PinCheck.Ok -> {
+                                            if (mode == PinMode.SET) { verified = true; entry = ""; return@launch }
+                                            runCatching { activity?.stopLockTask() }
+                                            if (mode == PinMode.RELEASE) activity?.let { a -> Kiosk.release(a); ui.say(lang.t("Đã gỡ quyền Device Owner. Có thể gỡ app như bình thường.", "Device Owner removed. The app can be uninstalled normally."), Tone.GOOD) }
+                                            onClose()
+                                        }
+                                        is PinCheck.Wrong -> {
+                                            entry = ""
+                                            ui.say(if (check.ms == 0L) lang.t("Sai PIN", "Wrong PIN") else lang.t("Sai PIN. Thử lại sau ${waitText(check.ms, lang)}", "Wrong PIN. Try again in ${waitText(check.ms, lang)}"), Tone.BAD)
+                                        }
+                                        is PinCheck.Wait -> { entry = ""; ui.say(lang.t("Nhập sai nhiều lần. Thử lại sau ${waitText(check.ms, lang)}", "Too many wrong PINs. Try again in ${waitText(check.ms, lang)}"), Tone.WARN) }
+                                    }
                                 }
                             }
                             else -> if (entry.length < 8) entry += k

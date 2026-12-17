@@ -46,5 +46,13 @@ public class KeyComboTests
         foreach (var c in combos) KeyCombo.Parse(c);
     }
 
+    [Fact]
+    public void A_press_with_too_many_keys_is_refused()
+    {
+        Assert.Equal(6, KeyCombo.Parse("Ctrl+Alt+Shift+Win+K+WheelUp")[0].Keys.Count + 1);
+        Assert.Throws<ArgumentException>(() => KeyCombo.Parse(string.Concat(Enumerable.Repeat("Ctrl+", 5000)) + "A"));
+        Assert.Throws<ArgumentException>(() => KeyCombo.Parse("Ctrl+Alt+Shift+Win+K+L+M"));
+    }
+
     private static string Here([CallerFilePath] string path = "") => path;
 }

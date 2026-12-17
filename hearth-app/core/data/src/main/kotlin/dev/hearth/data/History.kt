@@ -5,6 +5,8 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.room.Dao
@@ -21,13 +23,16 @@ import dev.hearth.domain.Backup
 import dev.hearth.domain.BackupAddresses
 import dev.hearth.domain.ConfigIssue
 import dev.hearth.domain.ConfigRepository
+import dev.hearth.domain.KioskPin
+import dev.hearth.domain.PinGuard
 import dev.hearth.domain.MonitorHistory
 import dev.hearth.domain.SaveTracker
 import dev.hearth.model.HearthConfig
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import java.security.MessageDigest
+import kotlinx.coroutines.withContext
 
 @Entity(tableName = "monitor_sample", indices = [Index("monitorId", "atMs")])
 data class MonitorSample(
@@ -78,6 +83,8 @@ private val Context.prefs: DataStore<Preferences> by preferencesDataStore("heart
 class AppPrefs(private val context: Context) {
     private val demoKey = booleanPreferencesKey("demo_mode")
     private val pinKey = stringPreferencesKey("kiosk_pin_sha256")
+    private val pinFailsKey = intPreferencesKey("kiosk_pin_failures")
+    private val pinWaitKey = longPreferencesKey("kiosk_pin_wait_until")
     private val toldUpdateKey = stringPreferencesKey("told_about_update")
     private val onboardedKey = booleanPreferencesKey("onboarded")
 
@@ -93,15 +100,37 @@ class AppPrefs(private val context: Context) {
     suspend fun toldAboutUpdate(): String? = context.prefs.data.first()[toldUpdateKey]
     suspend fun setToldAboutUpdate(version: String) { context.prefs.edit { it[toldUpdateKey] = version } }
 
-    /** The kiosk exit PIN is stored only as a salted hash. */
+    /** The kiosk exit PIN is stored only as a hash with a salt of its own, see [KioskPin]. */
     suspend fun setPin(pin: String?) {
-        context.prefs.edit { if (pin.isNullOrBlank()) it.remove(pinKey) else it[pinKey] = hash(pin) }
+        val hash = pin?.takeIf { it.isNotBlank() }?.let { withContext(Dispatchers.Default) { KioskPin.hash(it) } }
+        context.prefs.edit { if (hash == null) it.remove(pinKey) else it[pinKey] = hash; it.remove(pinFailsKey); it.remove(pinWaitKey) }
     }
-    suspend fun checkPin(pin: String): Boolean {
-        val stored = context.prefs.data.first()[pinKey] ?: return true
-        return MessageDigest.isEqual(stored.toByteArray(), hash(pin).toByteArray())
+
+    /** Checks a PIN, unless wrong ones came too fast: then the PIN isn't even looked at. Counts survive a restart of the app. */
+    suspend fun checkPin(pin: String, now: Long = System.currentTimeMillis()): PinCheck {
+        val p = context.prefs.data.first()
+        val stored = p[pinKey] ?: return PinCheck.Ok
+        val waitUntil = p[pinWaitKey] ?: 0L
+        // A clock set back must not leave the wait longer than the longest one.
+        if (now < waitUntil && waitUntil - now <= PinGuard.waitAfter(Int.MAX_VALUE)) return PinCheck.Wait(waitUntil - now)
+        if (withContext(Dispatchers.Default) { KioskPin.matches(pin, stored) }) {
+            val again = if (KioskPin.isOld(stored)) withContext(Dispatchers.Default) { KioskPin.hash(pin) } else null
+            context.prefs.edit { it.remove(pinFailsKey); it.remove(pinWaitKey); if (again != null) it[pinKey] = again }
+            return PinCheck.Ok
+        }
+        val fails = (p[pinFailsKey] ?: 0) + 1
+        val wait = PinGuard.waitAfter(fails)
+        context.prefs.edit { it[pinFailsKey] = fails; it[pinWaitKey] = now + wait }
+        return PinCheck.Wrong(wait)
     }
-    private fun hash(pin: String) = MessageDigest.getInstance("SHA-256").digest("hearth-pin:$pin".toByteArray()).joinToString("") { "%02x".format(it) }
+}
+
+sealed interface PinCheck {
+    data object Ok : PinCheck
+    /** Wrong, and the next try waits [ms]. */
+    data class Wrong(val ms: Long) : PinCheck
+    /** Not checked: still [ms] to wait after earlier wrong ones. */
+    data class Wait(val ms: Long) : PinCheck
 }
 
 /** Export and import of the setup as JSON. Secrets are never included. */

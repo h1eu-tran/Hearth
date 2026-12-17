@@ -51,6 +51,8 @@ internal sealed class TrayApp : ApplicationContext
         _icon.DoubleClick += (_, _) => ShowPairing();
         _pairing.Changed += () => _ui.BeginInvoke(RefreshDevices);
         _pairing.Paired += d => _ui.BeginInvoke(() => ShowPaired(d));
+        _pairing.Guessing += from => _ui.BeginInvoke(() => _icon.ShowBalloonTip(10_000, "Hearth Agent",
+            $"Có máy trong mạng nhập sai mã ghép nối nhiều lần (lần cuối từ {from}). Mã đã được đổi, ghép nối tạm dừng 1 phút. Nếu không phải bạn, hãy đóng cửa sổ ghép nối.", ToolTipIcon.Warning));
         _server.Timer.Changed += () => _ui.BeginInvoke(RefreshTimer);
         _server.ClientsChanged += () => _ui.BeginInvoke(RefreshStatus);
 
