@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -111,17 +112,20 @@ fun HearthCard(
     padding: PaddingValues = PaddingValues(HearthDims.Pad),
     background: Color = HearthColors.Card,
     borderColor: Color = Color.Transparent,
+    /** With no [onClick], tapping the card's empty space opens it bigger: see [CardExpand]. */
+    expand: CardExpand = CardExpand.AUTO,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val fit = remember { CardFit() }
+    val open = if (onClick == null) rememberExpandTap(expand, fit, padding, background, content) else null
     Column(
         modifier
             .appear(shape = HearthShape)
-            .pressable(onClick, onLongClick)
+            .pressable(onClick ?: open, onLongClick)
             .glass(HearthShape, background)
             .border(HearthDims.Stroke, borderColor, HearthShape)
             .padding(padding),
-        content = content,
-    )
+    ) { CompositionLocalProvider(LocalCardFit provides fit) { content() } }
 }
 
 /** Card header: a bare muted icon, the title, and an optional action on the right. */

@@ -30,6 +30,7 @@ public sealed class FakeOsBridge : IOsBridge
         Calls.Add($"audio {volume} {muted}");
     }
     public MediaDto? ReadMedia() => new("Lo-fi beats", "Hearth", "Spotify", _playing, 30, 180);
+    public byte[]? MediaArt() => null;
     public Task MediaAsync(string cmd) { if (cmd == "play_pause") _playing = !_playing; Calls.Add($"media {cmd}"); return Task.CompletedTask; }
     public ForegroundDto? Front { get; set; } = new("Visual Studio Code", "Code.exe");
     public ForegroundDto? Foreground() => Front;

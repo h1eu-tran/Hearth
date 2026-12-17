@@ -1,5 +1,6 @@
 package dev.hearth.app.ui
 
+import dev.hearth.ui.components.cardScroll
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.Image
@@ -11,7 +12,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.verticalScroll
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -236,7 +236,7 @@ fun ColumnScope.DevicePanel(d: Device, onClose: (() -> Unit)?) {
     val plain = d.channels.isNotEmpty() || d.type == DeviceType.PLUG || (d.type == DeviceType.LIGHT && s?.dimmable == false)
     // Whatever doesn't fit scrolls, so the line under it is never squeezed out.
     val scroll = remember(d.id) { ScrollState(0) }
-    Column(Modifier.weight(1f).fillMaxWidth().fadeEnd(scroll).verticalScroll(scroll)) { when {
+    Column(Modifier.weight(1f).fillMaxWidth().fadeEnd(scroll).cardScroll(scroll)) { when {
         plain -> {
             PowerPad(d, s, on, tint ?: HearthColors.Mint, ::send)
             s?.let { Channels(it, ::send) }

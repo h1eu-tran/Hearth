@@ -1,5 +1,6 @@
 package dev.hearth.app.ui
 
+import dev.hearth.ui.components.cardScroll
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -26,7 +27,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -164,7 +164,11 @@ private fun DisplayPage() {
             SettingRow(tr("Đồng hồ 24 giờ", "24-hour clock")) { Toggle(t.use24h, { v -> set { it.copy(use24h = v) } }, label = tr("Đồng hồ 24 giờ", "24-hour clock")) }
             SettingRow(tr("Cỡ giao diện", "Interface size")) { Segmented(listOf(UiSize.SMALL to lang.t("Nhỏ", "Small"), UiSize.NORMAL to lang.t("Vừa", "Medium"), UiSize.LARGE to lang.t("Lớn", "Large")), t.uiSize, { v -> set { it.copy(uiSize = v) } }) }
             SettingRow(tr("Ngôn ngữ", "Language")) { Segmented(listOf(Language.VI to "Tiếng Việt", Language.EN to "English"), t.language, { v -> set { it.copy(language = v) } }) }
-            SettingRow(tr("Nối lại khi mất kết nối", "Reconnecting"), tr("Nhẹ đỡ tốn pin", "Gentle saves battery")) {
+            SettingRow(
+                tr("Nối lại khi mất kết nối", "Reconnecting"),
+                if (t.reconnect == ReconnectPolicy.AGGRESSIVE) lang.t("Thử lại dày hơn, nối lại nhanh hơn nhưng tốn pin hơn", "Retries more often: back sooner, but uses more battery")
+                else lang.t("Thử lại thưa dần, đỡ tốn pin", "Retries less and less often, saving battery"),
+            ) {
                 Segmented(listOf(ReconnectPolicy.GENTLE to lang.t("Nhẹ", "Gentle"), ReconnectPolicy.AGGRESSIVE to lang.t("Nhanh", "Fast")), t.reconnect, { v -> set { it.copy(reconnect = v) } })
             }
         }
@@ -248,7 +252,7 @@ private fun ConnectionsPage(onRestart: () -> Unit) {
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(HearthDims.Gap)) {
         HearthCard(Modifier.weight(1f)) {
             CardHeader(Logos.or("Home Assistant", "house"), "Home Assistant") { StatusPill(home.label(lang), home.tone()) }
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.cardScroll(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Spacer(Modifier.height(2.dp))
                 Field(tr("Địa chỉ (qua Tailscale)", "Address (over Tailscale)"), c.haUrl, { v -> g.scope.launchUpdate(g) { it.copy(connections = it.connections.copy(haUrl = v.trim())) } }, hint = "http://100.x.y.z:8123", mono = true, key = "ha")
                 SecretField(c.haToken.name, tr("Mã truy cập dài hạn", "Long-lived access token"))
@@ -297,7 +301,7 @@ internal fun AgentPairCard(modifier: Modifier) {
     }
 HearthCard(modifier) {
         CardHeader("monitor", tr("Agent trên PC", "PC agent")) { StatusPill(pc.agent.label(lang), pc.agent.tone()) }
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.cardScroll(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Spacer(Modifier.height(2.dp))
             if (c.agentCertSha256.isNotBlank()) Text(tr("Đã ghép nối. Mạng nhà ${c.agentLanHost.ifBlank { "–" }}, Tailscale ${c.agentTailscaleHost.ifBlank { "–" }}", "Paired. Home network ${c.agentLanHost.ifBlank { "–" }}, Tailscale ${c.agentTailscaleHost.ifBlank { "–" }}"), style = HearthType.Small)
             HButton(tr("Quét mã QR trên PC", "Scan the QR on the PC"), {
@@ -343,7 +347,7 @@ private fun ColumnScope.PcSetupSheet(close: () -> Unit) {
         } else AgentPairCard(Modifier.weight(1f).fillMaxHeight())
         HearthCard(Modifier.weight(1f).fillMaxHeight()) {
             CardHeader("monitor", tr("PC trong mạng nhà", "PC on the home network"))
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f).cardScroll(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Spacer(Modifier.height(2.dp))
                 Field(tr("Tên hiển thị", "Display name"), p.name, { v -> setPc { it.copy(name = v) } }, key = "pn")
                 Field(tr("IP tĩnh của PC", "PC static IP"), p.lanIp.orEmpty(), { v -> setPc { it.copy(lanIp = v.trim().ifBlank { null }) } }, hint = "192.168.1.20", mono = true, key = "ip")
@@ -358,7 +362,7 @@ private fun ColumnScope.PcSetupSheet(close: () -> Unit) {
         }
         HearthCard(Modifier.weight(1f).fillMaxHeight()) {
             CardHeader(Logos.or("Blynk", "zap"), tr("Blynk (không bắt buộc)", "Blynk (optional)"))
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f).cardScroll(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(tr("Thêm một cách bật PC qua ESP, và cách tắt PC khi agent không chạy. Không dùng thì để trống token.", "One more way to turn the PC on, through an ESP, and a way to turn it off when the agent isn't running. Leave the token empty if you don't use it."), style = HearthType.Tiny)
                 Field(tr("Máy chủ Blynk", "Blynk server"), c.blynkServer, { v -> g.scope.launchUpdate(g) { it.copy(connections = it.connections.copy(blynkServer = v.trim())) } }, mono = true, key = "bs")
                 SecretField(c.blynkToken.name, tr("Auth token của thiết bị", "Device auth token"))
@@ -366,12 +370,19 @@ private fun ColumnScope.PcSetupSheet(close: () -> Unit) {
                     Field(tr("Chân bật/tắt PC", "PC switch pin"), p.blynkPowerPin, { v -> setPc { it.copy(blynkPowerPin = v.trim()) } }, Modifier.weight(1f), hint = "V0", key = "bp")
                     Field(tr("Chân trạng thái mạng", "Network status pin"), p.blynkStatusPin.orEmpty(), { v -> setPc { it.copy(blynkStatusPin = v.trim().ifBlank { null }) } }, Modifier.weight(1f), hint = "V2", key = "bst")
                 }
-                SettingRow(tr("Đọc trạng thái mỗi", "Read state every"), tr("Gói miễn phí có 30.000 lượt một tháng. Đọc mỗi 2 phút tốn khoảng 22.000 lượt.", "The free plan has 30,000 messages a month. Every 2 minutes uses about 22,000."), wide = true) {
+                val perMonth = blynkReadsPerMonth(p.blynkPollSec, lang)
+                SettingRow(tr("Đọc trạng thái mỗi", "Read state every"), lang.t("Gói miễn phí có 30.000 lượt một tháng. Mức này tốn khoảng $perMonth lượt.", "The free plan has 30,000 messages a month. This uses about $perMonth."), wide = true) {
                     Segmented(listOf(30 to lang.t("30 giây", "30 s"), 60 to lang.t("1 phút", "1 min"), 120 to lang.t("2 phút", "2 min"), 300 to lang.t("5 phút", "5 min")), p.blynkPollSec, { v -> setPc { it.copy(blynkPollSec = v) } }, Modifier.fillMaxWidth(), fill = true)
                 }
             }
         }
     }
+}
+
+/** Blynk messages a month of polling every [sec] seconds, rounded to the thousand and grouped the way [lang] writes numbers. */
+private fun blynkReadsPerMonth(sec: Int, lang: Language): String {
+    val n = Math.round(30L * 24 * 3600 / sec.coerceAtLeast(1) / 1000.0) * 1000
+    return String.format(java.util.Locale.US, "%,d", n).let { if (lang == Language.VI) it.replace(',', '.') else it }
 }
 
 @Composable

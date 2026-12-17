@@ -52,7 +52,20 @@ data class MediaState(
     val playing: Boolean,
     val positionSec: Int? = null,
     val durationSec: Int? = null,
-)
+    /** When [positionSec] was read, in epoch ms. Set, the position counts on by itself while [playing]; null, it is kept up to date by whoever reports it. */
+    val positionAtMs: Long? = null,
+    /** Names the cover picture and changes with it; null when the player gives none. */
+    val artKey: String? = null,
+) {
+    /** Where playback is at [nowMs]: the reported position plus the time since, while playing, up to the end. */
+    fun positionAt(nowMs: Long): Int? {
+        val pos = positionSec ?: return null
+        val at = positionAtMs
+        if (!playing || at == null) return pos
+        val live = pos + ((nowMs - at).coerceAtLeast(0) / 1000).toInt()
+        return durationSec?.let { minOf(live, it) } ?: live
+    }
+}
 
 /** An app of the PC's Start menu. */
 data class PcApp(val id: String, val name: String, val running: Boolean = false, /** Installed from a browser. */ val web: Boolean = false)

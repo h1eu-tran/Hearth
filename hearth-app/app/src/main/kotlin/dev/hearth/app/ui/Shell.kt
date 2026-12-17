@@ -1,5 +1,9 @@
 package dev.hearth.app.ui
 
+import androidx.compose.ui.draw.blur
+import dev.hearth.ui.components.LocalCardExpander
+import dev.hearth.ui.components.CardExpandHost
+import dev.hearth.ui.components.CardExpander
 import dev.hearth.ui.theme.LocalResting
 import android.app.Activity
 import androidx.compose.animation.AnimatedContent
@@ -102,6 +106,8 @@ class ShellState {
     /** The rest screen is showing, whether asked for or after a while without a touch. */
     var covered by mutableStateOf(false)
     var deviceSheet by mutableStateOf<String?>(null)
+    /** A card opened bigger over the page. */
+    val cards = CardExpander()
     var confirm by mutableStateOf<ConfirmRequest?>(null)
     var sheet by mutableStateOf<SheetRequest?>(null)
     /** The open sheet holds changes that only its Save button keeps. */
@@ -137,7 +143,7 @@ fun HearthRoot(g: AppGraph, systemReduceMotion: Boolean, onRestart: () -> Unit, 
     val toast = rememberToastState()
     val scope = rememberCoroutineScope()
     val ui = remember { Ui(scope, toast) { g.config.config.value.tablet.language } }
-    CompositionLocalProvider(LocalGraph provides g, LocalLang provides cfg.tablet.language, LocalUi provides ui, LocalShell provides shell, LocalResting provides shell.covered) {
+    CompositionLocalProvider(LocalGraph provides g, LocalLang provides cfg.tablet.language, LocalUi provides ui, LocalShell provides shell, LocalResting provides shell.covered, LocalCardExpander provides shell.cards) {
         HearthTheme(reduceMotion = cfg.tablet.reduceMotion || systemReduceMotion) {
             FitToTablet(cfg.tablet.uiSize) {
                 val touch = remember { TouchLight() }
@@ -154,7 +160,9 @@ fun HearthRoot(g: AppGraph, systemReduceMotion: Boolean, onRestart: () -> Unit, 
                 )
                 // Light swells under the glass wherever a finger lands.
                 Box(Modifier.fillMaxSize().touchSource(touch, enabled = !reduce0).touchGlow(touch))
-                Row(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - rest }) {
+                // An opened card blurs the page behind it.
+                val blur by androidx.compose.animation.core.animateDpAsState(if (shell.cards.open != null && !reduce0) 18.dp else 0.dp, HearthMotion.normal(), label = "blur")
+                Row(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - rest }.then(if (blur > 0.dp) Modifier.blur(blur) else Modifier)) {
                     Rail(shell)
                     Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = HearthDims.Page)) {
                         // Home has its own clock and greeting, so it gets the whole height.
@@ -188,6 +196,7 @@ fun HearthRoot(g: AppGraph, systemReduceMotion: Boolean, onRestart: () -> Unit, 
                         }
                     }
                 }
+                CardExpandHost(shell.cards, tr("Đóng", "Close"))
                 DeviceSheet(shell.deviceSheet) { shell.deviceSheet = null }
                 AlertsDrawer(shell.alertsOpen) { shell.alertsOpen = false }
                 CommandPalette(shell.paletteOpen) { shell.paletteOpen = false }

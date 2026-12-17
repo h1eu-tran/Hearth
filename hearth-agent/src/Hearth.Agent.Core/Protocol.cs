@@ -20,7 +20,8 @@ public sealed record DiskDto(string Kind, double TotalGb, double FreeGb);
 public sealed record AudioDto(int Volume, bool Muted, string? Device, string? DeviceId = null, IReadOnlyList<AudioDeviceDto>? Devices = null);
 public sealed record AudioDeviceDto(string Id, string Name);
 public sealed record AudioSetDto(int? Volume, bool? Muted, string? DeviceId = null);
-public sealed record MediaDto(string Title, string? Artist, string? App, bool Playing, int? PositionSec, int? DurationSec);
+/** [Art] names the cover picture, from GET /v1/media/art, and changes with it. Null when the player gives none. */
+public sealed record MediaDto(string Title, string? Artist, string? App, bool Playing, int? PositionSec, int? DurationSec, string? Art = null);
 public sealed record PowerDto(string Action, int DelaySec = 0);
 public sealed record TimerSetDto(int InSec);
 /** [InSec] counts from now, so the clocks of the PC and the tablet need not agree. Null when no timer is set. */

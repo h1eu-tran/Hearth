@@ -233,6 +233,9 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
         app.MapGet("/v1/foreground/icon", (string? process) =>
             os.ForegroundIcon(process ?? "") is { } png ? Results.Bytes(png, "image/png") : Error(404, "not_found", "Không có icon."));
 
+        app.MapGet("/v1/media/art", () =>
+            os.MediaArt() is { } art ? Results.Bytes(art, ImageType(art)) : Error(404, "not_found", "Bài đang phát không có ảnh bìa."));
+
         app.MapGet("/v1/screen.jpg", (int? w, int? q) =>
         {
             if (!settings.AllowScreenPreview) return Error(403, "disabled", "Xem trước màn hình đang tắt trong Hearth Agent.");
@@ -338,10 +341,23 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
         }
     }
 
+    /** PNG or JPEG, by the first bytes: players hand covers over in either. */
+    internal static string ImageType(byte[] b) => b.Length > 3 && b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47 ? "image/png" : "image/jpeg";
+
+    /** Whether the position moved away from where the tablet counts it to be [elapsed] after [sent], by more than a few seconds. */
+    internal static bool Seeked(MediaDto? sent, MediaDto? now, TimeSpan elapsed)
+    {
+        if (sent?.PositionSec is not int from || now?.PositionSec is not int pos) return false;
+        var expected = from + (sent.Playing ? elapsed.TotalSeconds : 0);
+        if (sent.DurationSec is int len) expected = Math.Min(expected, len);
+        return Math.Abs(pos - expected) > 3;
+    }
+
     /** Pushes stats every 2 s and audio, media, the foreground app and the open apps whenever they change. */
     private async Task Pump(Client c, CancellationToken ct)
     {
         string? lastAudio = null, lastMedia = null, lastFg = null, lastApps = null;
+        MediaDto? sentMedia = null; var sentAt = DateTime.UtcNow;
         var tick = 0;
         while (!ct.IsCancellationRequested && c.Ws.State == WebSocketState.Open)
         {
@@ -352,7 +368,12 @@ public sealed class AgentServer(AgentSettings settings, Pairing pairing, IOsBrid
                 if (audio != lastAudio) { await Send(c, audio); lastAudio = audio; }
                 var m = os.ReadMedia();
                 var media = m == null ? Wire.Event("media") : Wire.Event("media", m with { PositionSec = null });
-                if (media != lastMedia) { await Send(c, m == null ? media : Wire.Event("media", m)); lastMedia = media; }
+                // The tablet counts the position on by itself, so it is sent again only when that count would be wrong: a seek.
+                if (media != lastMedia || Seeked(sentMedia, m, DateTime.UtcNow - sentAt))
+                {
+                    await Send(c, m == null ? media : Wire.Event("media", m));
+                    lastMedia = media; sentMedia = m; sentAt = DateTime.UtcNow;
+                }
                 if (tick % 3 == 0 && settings.AllowApps)
                 {
                     var apps = Wire.Event("apps", new RunningAppsDto([.. os.RunningApps().Select(a => new AppRefDto(a.Id, a.Name))]));

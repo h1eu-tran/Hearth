@@ -1,5 +1,7 @@
 package dev.hearth.app.ui
 
+import dev.hearth.ui.components.rememberCardListState
+import dev.hearth.ui.components.cardScroll
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,7 +20,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberUpdatedState
@@ -148,7 +149,7 @@ private fun SceneList(selected: String?, m: Modifier) {
     val cfg by g.config.config.state()
     val run by g.scenes.current.state()
     HearthCard(m, padding = PaddingValues(HearthDims.PadSmall)) {
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp), state = rememberCardListState()) {
             items(cfg.scenes, key = { it.id }) { s ->
                 val running = run?.sceneId == s.id && run?.finished == false
                 RowTile(
@@ -441,7 +442,7 @@ internal fun ColumnScope.StepEditor(
         Chip(lang.t(k.vi, k.en), kind == k, { if (kind != k) { others[kind] = step; kind = k; step = others[k] ?: emptyIf.takeIf { k == StepKind.IF } } }, icon = k.icon)
     } }
     Spacer(Modifier.height(18.dp))
-    Column(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(min = 220.dp, max = 420.dp).fadeEnd(scroll).verticalScroll(scroll)) {
+    Column(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(min = 220.dp, max = 420.dp).fadeEnd(scroll).cardScroll(scroll)) {
         when (kind) {
             StepKind.DEVICE -> {
                 val cur = step as? Step.DeviceSet

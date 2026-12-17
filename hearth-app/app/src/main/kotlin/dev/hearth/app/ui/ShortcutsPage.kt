@@ -1,5 +1,6 @@
 package dev.hearth.app.ui
 
+import dev.hearth.ui.components.cardScroll
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -9,7 +10,6 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -135,7 +135,7 @@ fun PcShortcuts() {
             val perRow = if (deck.pads.isEmpty()) 4 else 3
             HearthCard(Modifier.weight(1f).fillMaxWidth()) {
                 key(deck.id) {
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Column(Modifier.fillMaxSize().cardScroll(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         deck.groups.forEachIndexed { gi, group ->
                             if (group.keys.isEmpty() && !editing) return@forEachIndexed
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -289,7 +289,7 @@ private fun ColumnScope.KeyForm(deck: KeyDeck, group: Int, index: Int?, close: (
     var icon by remember { mutableStateOf(old?.icon ?: "keyboard") }
     Text(if (old == null) tr("Thêm phím tắt", "Add a shortcut") else tr("Sửa phím tắt", "Edit the shortcut"), style = HearthType.Title)
     Spacer(Modifier.height(14.dp))
-    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+    Column(Modifier.weight(1f, fill = false).cardScroll()) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Field(tr("Tên", "Name"), name, { name = it.take(30) }, Modifier.weight(1f))
             ComboField(tr("Tổ hợp phím", "Keys"), combo, { combo = it }, Modifier.weight(1f))
@@ -330,7 +330,7 @@ private fun ColumnScope.KnobForm(deck: KeyDeck, index: Int, close: () -> Unit) {
     Text(tr("Sửa thanh trượt", "Edit the strip"), style = HearthType.Title)
     Text(tr("Mỗi nấc khi kéo là một lần bấm phím. Kéo nhanh thì dùng phím ở hàng dưới.", "Every notch is one press. Dragging quickly uses the keys in the lower row."), style = HearthType.Small, textAlign = TextAlign.Start)
     Spacer(Modifier.height(14.dp))
-    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.weight(1f, fill = false).cardScroll(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Field(tr("Tên", "Name"), name, { name = it.take(30) })
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ComboField(tr("Kéo sang trái", "To the left"), keys[0], set(0), Modifier.weight(1f))

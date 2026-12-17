@@ -1,11 +1,11 @@
 package dev.hearth.app.ui
 
+import dev.hearth.ui.components.cardScroll
 import dev.hearth.domain.Backup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -153,7 +153,7 @@ private fun ColumnScope.ActionEditor(initial: CustomAction, isNew: Boolean, clos
         HearthCard(Modifier.weight(1f).fillMaxHeight()) {
             CardHeader("palette", tr("Nút", "Button"))
             Spacer(Modifier.height(14.dp))
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Column(Modifier.weight(1f).cardScroll()) {
                 Field(tr("Tên", "Name"), a.name, { v -> edit { it.copy(name = v) } }, key = a.id)
                 Label(tr("Biểu tượng", "Icon"))
                 IconPicker(actionIcons, a.icon, { v -> edit { it.copy(icon = v) } })
@@ -172,7 +172,7 @@ private fun ColumnScope.ActionEditor(initial: CustomAction, isNew: Boolean, clos
         HearthCard(Modifier.weight(1.25f).fillMaxHeight()) {
             CardHeader("send", tr("Yêu cầu gửi đi", "Request"))
             Spacer(Modifier.height(14.dp))
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(Modifier.weight(1f).cardScroll(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Segmented(HttpMethod.entries.map { it to it.name }, a.method, { v -> edit { it.copy(method = v) } }, Modifier.fillMaxWidth(), fill = true)
                 Field(tr("Địa chỉ", "Address"), a.url, { v -> edit { it.copy(url = v.trim()) } }, mono = true, hint = "https://n8n.example/webhook/…", key = a.id)
                 Field(tr("Header, mỗi dòng một cái", "Headers, one per line"), a.headers.entries.joinToString("\n") { "${it.key}: ${it.value}" }, { v -> edit { it.copy(headers = parseHeaders(v)) } }, lines = 2, mono = true, hint = "Content-Type: application/json", key = a.id, error = { t -> t.lines().firstOrNull { it.isNotBlank() && (it.indexOf(':') < 1) }?.let { lang.t("Dòng “${it.take(24)}” chưa lưu. Viết dạng Tên: giá trị", "“${it.take(24)}” isn't saved. Write it as Name: value") } })
@@ -230,7 +230,7 @@ private fun ColumnScope.TestCard(a: CustomAction) {
         Spacer(Modifier.height(10.dp))
         Box(Modifier.weight(1f).fillMaxWidth().clip(HearthShapeSmall).background(HearthColors.Bg).border(1.dp, HearthColors.Border, HearthShapeSmall).padding(12.dp)) {
             val r = result
-            Text(if (r == null) curl else r.message + r.bodyPreview?.let { "\n\n" + it.take(600) }.orEmpty(), style = HearthType.Mono.copy(color = HearthColors.Muted), modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()))
+            Text(if (r == null) curl else r.message + r.bodyPreview?.let { "\n\n" + it.take(600) }.orEmpty(), style = HearthType.Mono.copy(color = HearthColors.Muted), modifier = Modifier.fillMaxSize().cardScroll())
         }
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

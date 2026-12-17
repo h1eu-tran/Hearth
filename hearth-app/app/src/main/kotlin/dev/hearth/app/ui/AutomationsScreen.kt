@@ -1,5 +1,6 @@
 package dev.hearth.app.ui
 
+import dev.hearth.ui.components.cardScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -7,7 +8,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -381,7 +381,7 @@ private fun ColumnScope.AutomationEditor(initial: Automation, isNew: Boolean, cl
     key(page) {
         val scroll = scrolls.getValue(page)
         // The same height on both pages, so the buttons stay where they are.
-        Column(Modifier.fillMaxWidth().weight(1f, fill = false).height(430.dp).fadeEnd(scroll).verticalScroll(scroll)) {
+        Column(Modifier.fillMaxWidth().weight(1f, fill = false).height(430.dp).fadeEnd(scroll).cardScroll(scroll)) {
             if (page == AutomationPage.WHEN) {
                 if (choosingWhen) TriggerChips(cfg, t.takeIf { whenPicked }) {
                     // The one already picked keeps its time, device or level instead of starting over.

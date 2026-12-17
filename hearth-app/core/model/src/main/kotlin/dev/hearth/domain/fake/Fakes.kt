@@ -261,6 +261,7 @@ class FakePcRepository(
     var mouseAt = PadSpot(0.2f, 0.7f)
     override suspend fun pointer() = Result.success((_state.value.foregroundProcess ?: "") to mouseAt)
     override suspend fun foregroundIcon(process: String): ByteArray? = null
+    override suspend fun mediaArt(): ByteArray? = null
     private fun PcState.inFront(name: String) = copy(foreground = name, foregroundProcess = when (name) { "Excel" -> "EXCEL.EXE"; "Word" -> "WINWORD.EXE"; "Premiere Pro" -> "Adobe Premiere Pro.exe"; else -> "$name.exe" })
     override fun mouseMove(dx: Float, dy: Float) = Unit
     override fun click(button: MouseButton, double: Boolean) = Unit

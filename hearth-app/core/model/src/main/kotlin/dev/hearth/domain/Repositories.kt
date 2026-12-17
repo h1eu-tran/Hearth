@@ -87,6 +87,8 @@ interface PcRepository {
     suspend fun pointer(): Result<Pair<String, PadSpot>>
     /** The icon of the program in front, as a picture file. Null when it is no longer in front or has none. */
     suspend fun foregroundIcon(process: String): ByteArray?
+    /** The cover of what the PC is playing. Null when there is none or the PC can't be reached. */
+    suspend fun mediaArt(): ByteArray?
     fun mouseMove(dx: Float, dy: Float)
     fun click(button: MouseButton, double: Boolean = false)
     fun scroll(dy: Float)

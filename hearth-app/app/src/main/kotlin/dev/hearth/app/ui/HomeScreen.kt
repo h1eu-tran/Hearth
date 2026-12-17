@@ -1,7 +1,10 @@
 package dev.hearth.app.ui
 
+import dev.hearth.ui.components.LocalCardExpanded
+import dev.hearth.ui.components.CardExpand
+import dev.hearth.ui.components.ReportClipped
+import dev.hearth.ui.components.cardScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -22,6 +25,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.foundation.shape.RoundedCornerShape
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -37,6 +43,7 @@ import dev.hearth.model.DeviceType
 import dev.hearth.model.Health
 import dev.hearth.model.HomeLayout
 import dev.hearth.model.Language
+import dev.hearth.model.MediaState
 import dev.hearth.model.PcDisk
 import dev.hearth.model.PcPower
 import dev.hearth.model.PcPowerAction
@@ -304,7 +311,8 @@ fun <T> FitGrid(
         val shown = if (overflow) items else items.take(if (cut) cols * fit - 1 else cols * fit)
         val rows = ceil((shown.size + if (cut) 1 else 0) / cols.toFloat()).toInt()
         val h = if (overflow) minHeight else minOf((this.maxHeight - gap * (rows - 1)) / rows, maxHeight)
-        Column(if (overflow) Modifier.verticalScroll(rememberScrollState()) else Modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
+        ReportClipped(shown.size < items.size)
+        Column(if (overflow) Modifier.cardScroll() else Modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
             val cells: List<T?> = if (cut) shown + null else shown
             cells.chunked(cols).forEach { row ->
                 Row(Modifier.fillMaxWidth().height(h), horizontalArrangement = Arrangement.spacedBy(gap)) {
@@ -608,10 +616,13 @@ fun MediaWidget(m: Modifier, sound: Boolean = false) {
     val cfg by g.config.config.state()
     val shell = LocalShell.current
     val media = pc.media
-    BoxWithConstraints(m) {
+    HearthCard(m, padding = small) {
+        // Measured inside the card, so the same card opened bigger lays itself out for its own size.
+        BoxWithConstraints(Modifier.fillMaxSize()) {
         // The PC page always has the volume; a small card on Home keeps just the mute button.
-        val roomy = sound || (maxHeight >= 250.dp && maxWidth >= 230.dp)
-        HearthCard(Modifier.fillMaxSize(), padding = small) {
+        val roomy = sound || (maxHeight >= 250.dp - HearthDims.PadSmall * 2 && maxWidth >= 230.dp - HearthDims.PadSmall * 2)
+        ReportClipped(!roomy)
+        Column(Modifier.fillMaxSize()) {
             CardHeader(Logos.or(media?.app.orEmpty(), "music"), tr("Đang phát", "Now playing")) {
                 if (pc.isOn && pc.audio.devices.isNotEmpty()) IconButtonH("speaker", { shell.audioDevices() }, size = 40.dp, bare = true, tint = HearthColors.Muted, contentDescription = tr("Chọn thiết bị âm thanh", "Choose the sound device"))
                 if (pc.isOn) IconButtonH(if (pc.audio.muted) "volume-x" else "volume-2", { ui.run { g.pc.setMuted(!pc.audio.muted) } }, size = 40.dp, bare = true, tint = if (pc.audio.muted) HearthColors.Amber else HearthColors.Muted,
@@ -619,14 +630,18 @@ fun MediaWidget(m: Modifier, sound: Boolean = false) {
             }
             Spacer(Modifier.height(6.dp))
             val why = pc.blocked(lang)
-            if (why != null) { WidgetEmpty(tr("$why. Nhạc trên PC sẽ hiện ở đây.", "$why. Music on the PC shows up here.")); return@HearthCard }
-            Text(media?.title ?: tr("Không có gì đang phát", "Nothing playing"), style = HearthType.Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(media?.artist ?: media?.app ?: tr("Mở nhạc trên PC rồi điều khiển từ đây.", "Start music on the PC, then control it here."), style = HearthType.Tiny, maxLines = if (media == null) 2 else 1, overflow = TextOverflow.Ellipsis)
-            val pos = media?.positionSec; val len = media?.durationSec
-            if (pos != null && len != null && len > 0) {
-                Spacer(Modifier.height(10.dp)); Meter(pos / len.toFloat(), color = HearthColors.Text.copy(alpha = 0.7f), height = 4.dp)
-                if (roomy) Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text(mmss(pos), style = HearthType.Tiny); Text(mmss(len), style = HearthType.Tiny) }
+            if (why != null) { WidgetEmpty(tr("$why. Nhạc trên PC sẽ hiện ở đây.", "$why. Music on the PC shows up here.")); return@Column }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                rememberMediaArt(media?.artKey)?.let { art ->
+                    Image(art, null, Modifier.size(if (LocalCardExpanded.current) 120.dp else if (roomy) 64.dp else 48.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop)
+                    Spacer(Modifier.width(12.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(media?.title ?: tr("Không có gì đang phát", "Nothing playing"), style = HearthType.Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(media?.artist ?: media?.app ?: tr("Mở nhạc trên PC rồi điều khiển từ đây.", "Start music on the PC, then control it here."), style = HearthType.Tiny, maxLines = if (media == null) 2 else 1, overflow = TextOverflow.Ellipsis)
+                }
             }
+            if (media != null) MediaProgress(media, roomy)
             Spacer(Modifier.weight(1f))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, if (roomy) Alignment.CenterHorizontally else Alignment.Start), verticalAlignment = Alignment.CenterVertically) {
                 IconButtonH("skip-back", { ui.run { g.pc.media(MediaCmd.PREV) } }, contentDescription = tr("Bài trước", "Previous"), enabled = media != null)
@@ -639,7 +654,38 @@ fun MediaWidget(m: Modifier, sound: Boolean = false) {
                 HSlider(vol, { vol = it }, label = pc.audio.device?.let { cfg.pc.audioName(pc.audio.deviceId, it) } ?: tr("Âm lượng", "Volume"), color = HearthColors.Sky, onDone = { v -> ui.run { g.pc.setVolume(v.toInt()) } })
             }
         }
+        }
     }
+}
+
+/** The cover of what the PC plays, fetched again only when [key] changes. Scaled down on decode: the card shows it small. */
+@Composable
+private fun rememberMediaArt(key: String?): ImageBitmap? {
+    val g = LocalGraph.current
+    var img by remember(key) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(key) {
+        if (key == null) return@LaunchedEffect
+        val b = runCatching { g.pc.mediaArt() }.getOrNull() ?: return@LaunchedEffect
+        img = withContext(Dispatchers.Default) {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(b, 0, b.size, bounds)
+            var sample = 1
+            while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 192) sample *= 2
+            BitmapFactory.decodeByteArray(b, 0, b.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+        }
+    }
+    return img
+}
+
+/** How far into the track the PC is. Its own composable, so the once-a-second tick redraws only the bar. */
+@Composable
+private fun MediaProgress(media: MediaState, roomy: Boolean) {
+    val len = media.durationSec ?: return
+    if (len <= 0) return
+    val now = if (media.playing && media.positionAtMs != null) rememberNow(1000) else System.currentTimeMillis()
+    val pos = media.positionAt(now) ?: return
+    Spacer(Modifier.height(10.dp)); Meter(pos / len.toFloat(), color = HearthColors.Text.copy(alpha = 0.7f), height = 4.dp)
+    if (roomy) Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text(mmss(pos), style = HearthType.Tiny); Text(mmss(len), style = HearthType.Tiny) }
 }
 
 @Composable
@@ -727,9 +773,10 @@ private fun CameraWidget(m: Modifier, arg: String?) {
         }
         return
     }
-    HearthCard(m, onClick = { shell.deviceSheet = cam.id }, padding = PaddingValues(0.dp)) {
+    // A tap shows the picture over the whole screen; press and hold opens the camera's controls.
+    HearthCard(m, onLongClick = { shell.deviceSheet = cam.id }, padding = PaddingValues(0.dp), expand = CardExpand.FULL) {
         Box(Modifier.fillMaxSize()) {
-            if (img != null) Image(img, cam.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (img != null) Image(img, cam.name, Modifier.fillMaxSize(), contentScale = if (LocalCardExpanded.current) ContentScale.Fit else ContentScale.Crop)
             else Column(Modifier.fillMaxSize().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Spacer(Modifier.height(24.dp))
                 IconBadge("cctv", null, 44.dp)
@@ -765,6 +812,7 @@ private fun UpcomingWidget(m: Modifier) {
         if (all.isEmpty()) WidgetEmpty(tr("Chưa có gì hẹn giờ. Đặt lịch cho một cảnh để nó tự chạy.", "Nothing scheduled. Give a scene a time and it runs by itself."), tr("Đặt lịch", "Set a schedule")) { shell.open(Section.SCENES, 0) }
         else BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             var left = maxHeight
+            var shown = 0
             Column {
                 for ((day, items) in all.groupBy { it.at.toLocalDate() }) {
                     if (left < 84.dp) break
@@ -773,6 +821,7 @@ private fun UpcomingWidget(m: Modifier) {
                     for (u in items) {
                         if (left < 48.dp) break
                         left -= 48.dp
+                        shown++
                         Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                             IconBadge(u.icon, u.tint?.color(), 34.dp)
                             Spacer(Modifier.width(12.dp))
@@ -783,6 +832,7 @@ private fun UpcomingWidget(m: Modifier) {
                     }
                 }
             }
+            ReportClipped(shown < all.size)
         }
     }
 }

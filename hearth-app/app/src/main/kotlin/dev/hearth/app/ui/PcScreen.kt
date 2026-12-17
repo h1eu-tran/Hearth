@@ -1,5 +1,6 @@
 package dev.hearth.app.ui
 
+import dev.hearth.ui.components.cardScroll
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -12,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -489,7 +489,7 @@ private fun PcLauncher() {
         val rows = groups.sumOf { (it.second.size + 3) / 4 }
         // Tiles grow to fill the page; only an unusually long list scrolls.
         val h = ((maxHeight - 36.dp * groups.size - 18.dp * (groups.size - 1) - 10.dp * (rows - groups.size)) / rows).coerceIn(64.dp, 118.dp)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(Modifier.fillMaxSize().cardScroll(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             groups.forEach { (name, list) ->
                 Column {
                     Text(name, style = HearthType.Title, modifier = Modifier.height(36.dp))

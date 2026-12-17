@@ -1,12 +1,13 @@
 package dev.hearth.app.ui
 
+import dev.hearth.ui.components.rememberCardListState
+import dev.hearth.ui.components.cardScroll
 import dev.hearth.app.AppGraph
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -149,7 +150,7 @@ fun CalendarScreen() {
                 val d = day
                 when {
                     d != null -> DayTimeline(d, now, s, cfg.tablet.use24h, { e -> open(e, d) }, if (addable.isEmpty()) null else { t -> add(d.atTime(t)) })
-                    days.isNotEmpty() -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 12.dp)) {
+                    days.isNotEmpty() -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 12.dp), state = rememberCardListState()) {
                         days.forEach { x -> item(x.date.toString()) { DaySection(x, today, s, cfg.tablet.use24h, { show(x.date) }) { e, on -> open(e, on) } } }
                     }
                     s.calendars.isEmpty() && link != Link.CONNECTED -> Middle { Unreachable(tr("Chưa đọc được lịch", "Can't read the calendar"), tr("Home Assistant: ", "Home Assistant: ") + link.label(lang).lowercase(), tr("Kết nối", "Connections"), { shell.open(Section.TABLET, TABLET_CONNECTIONS_PAGE) }, icon = "calendar", actionIcon = null) }
@@ -168,7 +169,7 @@ fun CalendarScreen() {
             Spacer(Modifier.height(10.dp))
             val scroll = rememberScrollState()
             // The legend is also where a calendar is shown or hidden: tap its name.
-            Column(Modifier.weight(1f).fadeEnd(scroll).verticalScroll(scroll)) {
+            Column(Modifier.weight(1f).fadeEnd(scroll).cardScroll(scroll)) {
                 s.calendars.forEach { c ->
                     val shown = c.id !in cfg.calendar.hidden
                     Row(
@@ -254,7 +255,7 @@ internal fun ColumnScope.EventDetail(e: CalendarEvent, day: LocalDate, s: Calend
     e.description?.let { text ->
         Spacer(Modifier.height(12.dp))
         val scroll = rememberScrollState()
-        Column(Modifier.fillMaxWidth().heightIn(max = 300.dp).fadeEnd(scroll).verticalScroll(scroll)) { Text(text, style = HearthType.Body) }
+        Column(Modifier.fillMaxWidth().heightIn(max = 300.dp).fadeEnd(scroll).cardScroll(scroll)) { Text(text, style = HearthType.Body) }
     }
     Spacer(Modifier.height(18.dp))
     val shell = LocalShell.current
